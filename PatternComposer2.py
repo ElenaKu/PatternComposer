@@ -32,6 +32,7 @@ Install:
 
 Usage:
     python PatternComposer2.py D:\\motifs\\nordic_flora
+    python PatternComposer2.py D:\\motifs\\nordic_flora --port 8762
 """
 
 import io
@@ -1050,14 +1051,24 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__)
         return
-    root = Path(' '.join(sys.argv[1:]).strip().strip('"\''))
+    args, port = sys.argv[1:], PORT
+    if '--port' in args:                       # optional: --port 8762
+        at = args.index('--port')
+        try:
+            port = int(args[at + 1])
+        except (IndexError, ValueError):
+            raise SystemExit('Usage: --port NUMBER, e.g. --port 8762')
+        del args[at:at + 2]
+    root = Path(' '.join(args).strip().strip('"\''))
+    if not root.is_dir() and root.parent.is_dir() and (
+            root.is_file() or any(root.parent.glob(root.name + '.*'))):
+        root = root.parent                     # a motif file was given: use its folder
     if not root.is_dir():
         raise SystemExit(f'Folder not found: {root}')
     composer = Composer(root)
     if not composer.motifs:
         raise SystemExit(f'No SVG or PNG motifs found in {root}')
     print(f'{len(composer.motifs)} motifs found in {root} (subfolders included)')
-    port = PORT
     while True:
         try:
             server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(composer))
