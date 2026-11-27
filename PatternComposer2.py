@@ -1,0 +1,1077 @@
+#!/usr/bin/env python3
+"""
+PatternComposer 2 - seamless PNG patterns from a folder of motifs (SVG + PNG).
+
+You pick motifs in the browser, choose one of three styles and press
+"Compose". The program builds many layouts, scores every one of them against
+surface-pattern design rules and shows only the best six.
+
+What is decided automatically:
+  * motif roles (hero / medium / filler) from visual complexity
+  * motif sizes, rotation (upright motifs only tilt), mirroring
+  * placement on a torus - every layout is seamless by construction
+  * real-silhouette collisions, gap filling with small motifs
+  * background colours taken from the motif palette, contrast-checked
+  * quality score: holes, stripes ("tracking"), density, repeats of the same
+    motif side by side, colour balance, hero spacing, size hierarchy
+
+Styles: Dense, Airy, Grid, Symmetry and Mosaic. Symmetry keeps every motif
+whole and repeats it by turns and mirrors (pinwheel, half-turn, mirror,
+rosette). Mosaic works like Repper: a piece of a
+scattered layout is mirrored over the plane (mirror, square, hexagon and
+triangle kaleidoscopes); the best piece for every tiling is picked by score.
+Hexagon and triangle tiles are rectangular, not square - that is correct.
+
+Output (click a result, then "Save PNG"):
+  <folder>/composed_patterns/<name>.png              4096 px tile, 300 DPI
+  <folder>/composed_patterns/previews/<name>_3x3.png 3 x 3 repeat
+  <folder>/composed_patterns/layouts/<name>.json     layout (re-render later)
+
+Install:
+    pip install pillow numpy scipy resvg-py      (resvg-py only for SVG motifs)
+
+Usage:
+    python PatternComposer2.py D:\\motifs\\nordic_flora
+"""
+
+import io
+import json
+import math
+import random
+import re
+import sys
+import threading
+import time
+import webbrowser
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageOps
+from scipy import ndimage
+
+# --------------------------------------------------------------------------
+# Constants (not user settings - tuned once)
+# --------------------------------------------------------------------------
+TILE_PX = 4096              # final tile size
+PREVIEW_PX = 640            # tile size of the on-screen previews
+REPEAT_TILE_PX = 1024       # per-tile size in the saved 3 x 3 preview
+MASTER_PX = 1400            # longest side of a motif kept in memory
+SMALL_PX = 360              # motif copy used for fast previews
+THUMB_PX = 96               # alpha thumbnail used for layout masks
+GRID = 160                  # layout grid resolution (cells per tile side)
+CANDIDATES = 40             # layouts built per "Compose"
+RESULTS = 6                 # layouts shown
+OUTPUT_DIR = 'composed_patterns'
+PORT = 8765
+
+# size = longest motif side as a share of the tile side
+STYLES = {
+    'dense': dict(coverage=0.56, hero=0.30, medium=0.19, filler=0.085,
+                  margin=0.010, hole=0.085),
+    'airy': dict(coverage=0.33, hero=0.25, medium=0.155, filler=0.07,
+                 margin=0.028, hole=0.15),
+    'grid': dict(coverage=0.40, hero=0.0, medium=0.0, filler=0.0,
+                 margin=0.0, hole=0.16),
+}
+SQRT3 = math.sqrt(3.0)
+# Mosaic (kaleidoscope) tilings, Repper-style: a piece of a scattered layout is
+# mirrored over the plane. name: (period x, period y, source size per unit)
+TILINGS = {
+    'mirror': (2.0, 2.0, 0.5),          # two mirrors (pmm), 4 reflections
+    'square': (2.0, 2.0, 0.5),          # square kaleidoscope (p4m), 8 reflections
+    'hexagon': (1.0, SQRT3, 0.72),      # hexagon kaleidoscope (p6m), 12 reflections
+    'triangle': (3.0, SQRT3, 0.42),     # triangle kaleidoscope (p3m1), 6 reflections
+}
+# Symmetry layouts: whole motifs (never cut) repeated by turns / mirrors.
+# name: hero and medium size factor (more copies -> smaller motifs)
+SYMMETRIES = {
+    'pinwheel': 0.80,       # four quarter-turns about the tile centre (p4)
+    'halfturn': 1.00,       # half-turn (p2)
+    'mirror': 0.80,         # two mirrors, motifs flipped not cut (pmm)
+    'rosette': 0.62,        # quarter-turns + mirrors (p4m)
+}
+ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}
+
+
+# --------------------------------------------------------------------------
+# Colour helpers (sRGB <-> CIE Lab, numpy)
+# --------------------------------------------------------------------------
+def rgb_to_lab(rgb):
+    rgb = np.asarray(rgb, dtype=np.float64) / 255.0
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    m = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722],
+                  [0.0193, 0.1192, 0.9505]])
+    xyz = lin @ m.T / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]),
+                     200 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def lch_to_rgb(l, c, h_deg):
+    a, b = c * math.cos(math.radians(h_deg)), c * math.sin(math.radians(h_deg))
+    fy = (l + 16) / 116
+    f = np.array([fy + a / 500, fy, fy - b / 200])
+    xyz = np.where(f ** 3 > 0.008856, f ** 3, (f - 16 / 116) / 7.787)
+    xyz = xyz * np.array([0.95047, 1.0, 1.08883])
+    m = np.array([[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415],
+                  [0.0557, -0.2040, 1.0570]])
+    lin = np.clip(m @ xyz, 0, 1)
+    srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
+    return tuple(int(round(v * 255)) for v in np.clip(srgb, 0, 1))
+
+
+# --------------------------------------------------------------------------
+# Motif loading
+# --------------------------------------------------------------------------
+def render_svg(path, longest):
+    """Render an SVG file to an RGBA image with the given longest side."""
+    try:
+        import resvg_py
+    except ImportError:
+        raise RuntimeError('SVG motifs need: pip install resvg-py')
+    text = Path(path).read_text(encoding='utf-8', errors='replace')
+    root = ET.fromstring(text)
+    num = lambda v: float(re.findall(r'-?\d*\.?\d+', v or '0')[0]) if re.findall(
+        r'-?\d*\.?\d+', v or '') else 0.0
+    box = [float(v) for v in re.findall(r'-?\d*\.?\d+(?:[eE][-+]?\d+)?',
+                                        root.get('viewBox') or '')]
+    if len(box) == 4 and box[2] > 0 and box[3] > 0:
+        w, h = box[2], box[3]
+    else:
+        w, h = num(root.get('width')) or 1000.0, num(root.get('height')) or 1000.0
+        root.set('viewBox', f'0 0 {w:g} {h:g}')
+    k = longest / max(w, h)
+    root.set('width', str(max(1, round(w * k))))
+    root.set('height', str(max(1, round(h * k))))
+    ET.register_namespace('', 'http://www.w3.org/2000/svg')
+    ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
+    svg = ET.tostring(root, encoding='unicode')
+    try:
+        data = resvg_py.svg_to_bytes(svg_string=svg)
+    except TypeError:
+        data = resvg_py.svg_to_bytes(svg)
+    return Image.open(io.BytesIO(bytes(data))).convert('RGBA')
+
+
+def remove_flat_background(image):
+    """Opaque image: make the flat backdrop connected to the border transparent."""
+    data = np.asarray(image).copy()
+    rgb = data[..., :3].astype(np.int32)
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    backdrop = np.median(border, axis=0)
+    if np.mean(np.abs(border - backdrop).sum(axis=1) < 40) < 0.9:
+        return image                      # border is not a flat colour: keep
+    close = np.abs(rgb - backdrop).sum(axis=-1) < 40
+    labels, _ = ndimage.label(close)
+    edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    data[np.isin(labels, edge[edge > 0]), 3] = 0
+    return Image.fromarray(data, 'RGBA')
+
+
+def fit(image, longest):
+    k = longest / max(image.size)
+    if k >= 1:
+        return image
+    return image.resize((max(1, round(image.width * k)), max(1, round(image.height * k))),
+                        Image.LANCZOS)
+
+
+class Motif:
+    def __init__(self, index, path, root):
+        self.index = index
+        self.path = path
+        self.name = path.stem
+        relative = path.parent.relative_to(root)
+        self.group = '' if str(relative) == '.' else relative.as_posix()
+        self.loaded = False
+
+    def load(self):
+        if self.loaded:
+            return
+        if self.path.suffix.lower() == '.svg':
+            image = render_svg(self.path, MASTER_PX)
+        else:
+            image = Image.open(self.path).convert('RGBA')
+        if np.asarray(image)[..., 3].min() == 255:
+            image = remove_flat_background(image)
+        box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
+        if box is None:
+            raise ValueError('image is empty')
+        image = fit(image.crop(box), MASTER_PX)
+        self.master = image
+        self.small = fit(image, SMALL_PX)
+        thumb = fit(image, THUMB_PX)
+        pixels = np.asarray(thumb).astype(np.float64)
+        alpha = pixels[..., 3] / 255.0
+        solid = alpha > 0.5
+        self.alpha_thumb = thumb.getchannel('A')
+        self.aspect = image.width / image.height
+        # share of the bounding square (longest side squared) that is painted
+        self.fill = float(alpha.sum()) / (max(thumb.size) ** 2)
+        colors = pixels[..., :3][solid] if solid.any() else pixels[..., :3].reshape(-1, 3)
+        self.lab_pixels = rgb_to_lab(colors)
+        self.lab = self.lab_pixels.mean(axis=0)
+        # visual complexity: detail drawn inside the silhouette (a plain dot has
+        # none) plus how far the outline is from a simple blob
+        inside = ndimage.binary_erosion(solid, iterations=2)
+        ring = solid & ~inside               # the rim decides if a motif reads on a bg
+        self.lab_edge = rgb_to_lab(pixels[..., :3][ring]) if ring.any() else self.lab_pixels
+        edges = sum(np.hypot(*np.gradient(pixels[..., ch])) for ch in range(3)) / 3.0
+        detail = float((edges * inside).sum() / 255.0 / max(thumb.size))
+        outline = float((solid & ~ndimage.binary_erosion(solid)).sum())
+        lobes = outline ** 2 / (4 * math.pi * max(1.0, float(solid.sum()))) - 1.0
+        self.complexity = detail + 0.6 * max(0.0, lobes)
+        # upright test (heuristic): left-right mirror symmetry clearly better than
+        # top-bottom, or a compact shape whose outline runs along the x / y axes
+        iou = lambda a, b: (a & b).sum() / max(1, (a | b).sum())
+        symmetric = iou(solid, solid[:, ::-1]) - iou(solid, solid[::-1]) > 0.07
+        gy, gx = np.gradient(alpha)
+        strength = np.hypot(gx, gy)
+        angle = np.degrees(np.arctan2(gy, gx)) % 90.0
+        axis_share = float(strength[(angle < 9) | (angle > 81)].sum() / max(strength.sum(), 1e-9))
+        boxy = axis_share > 0.38 and 0.6 < self.aspect < 1.7
+        self.upright = bool(symmetric or boxy)
+        self._rotated = {}
+        self._masks = {}
+        self.loaded = True
+
+    def mask(self, size_px, angle, flip, margin_px=0):
+        """Boolean silhouette on the layout grid (cached)."""
+        key = (size_px, angle, flip, margin_px)
+        if key not in self._masks:
+            rkey = (angle, flip)
+            if rkey not in self._rotated:
+                base = ImageOps.mirror(self.alpha_thumb) if flip else self.alpha_thumb
+                self._rotated[rkey] = base.rotate(angle, resample=Image.BICUBIC, expand=True)
+            rotated = self._rotated[rkey]
+            k = size_px / max(self.alpha_thumb.size)
+            small = rotated.resize((max(1, round(rotated.width * k)),
+                                    max(1, round(rotated.height * k))), Image.BILINEAR)
+            mask = np.asarray(small) > 90
+            if margin_px:
+                mask = ndimage.binary_dilation(np.pad(mask, margin_px), iterations=margin_px)
+            self._masks[key] = mask
+        return self._masks[key]
+
+
+def scan_folder(root):
+    paths = sorted(p for p in root.rglob('*')
+                   if p.is_file() and p.suffix.lower() in ('.svg', '.png')
+                   and OUTPUT_DIR not in p.relative_to(root).parts)
+    return [Motif(i, p, root) for i, p in enumerate(paths)]
+
+
+# --------------------------------------------------------------------------
+# Torus grid helpers
+# --------------------------------------------------------------------------
+def wrap_index(mask, cx, cy):
+    h, w = mask.shape
+    ys = (np.arange(h) + int(round(cy)) - h // 2) % GRID
+    xs = (np.arange(w) + int(round(cx)) - w // 2) % GRID
+    return np.ix_(ys, xs)
+
+
+def torus_delta(a, b):
+    d = np.abs(np.asarray(a) - np.asarray(b))
+    return np.minimum(d, 1.0 - d)
+
+
+def torus_dist(ax, ay, bx, by):
+    dx, dy = abs(ax - bx), abs(ay - by)
+    return math.hypot(min(dx, 1 - dx), min(dy, 1 - dy))
+
+
+def free_distance(occupied):
+    """Distance (grid cells) from every free cell to the nearest motif, wrapped."""
+    pad = min(occupied.shape) // 2
+    padded = np.pad(~occupied, pad, mode='wrap')
+    return ndimage.distance_transform_edt(padded)[pad:-pad, pad:-pad]
+
+
+# --------------------------------------------------------------------------
+# Roles
+# --------------------------------------------------------------------------
+def assign_roles(motifs):
+    ranked = sorted(motifs, key=lambda m: -m.complexity)
+    n = len(ranked)
+    heroes = ranked[:max(1, math.ceil(n / 3))]
+    fillers = ranked[n - n // 3:] if n >= 3 else []
+    mediums = [m for m in ranked if m not in heroes and m not in fillers]
+    if not mediums:
+        mediums = heroes if n < 3 else fillers
+    if not fillers:
+        fillers = mediums
+    return {'hero': heroes, 'medium': mediums, 'filler': fillers}
+
+
+def pick_angle(motif, rng):
+    if motif.upright:
+        return rng.choice((-10, -5, 0, 0, 5, 10))
+    return rng.randrange(0, 360, 15)
+
+
+def orbit(symmetry, x, y, angle, flip, size):
+    """All copies of one placement under the layout symmetry (whole motifs)."""
+    points = [(x, y, angle, flip)]
+    dx, dy = x - 0.5, y - 0.5
+    if symmetry == 'halfturn':
+        points = [(x, y, angle, flip), (1 - x, 1 - y, angle + 180, flip)]
+    elif symmetry == 'mirror':
+        points = [(x, y, angle, flip), (1 - x, y, -angle, not flip),
+                  (x, 1 - y, 180 - angle, not flip), (1 - x, 1 - y, angle + 180, flip)]
+    elif symmetry in ('pinwheel', 'rosette'):
+        points = [(0.5 + dx, 0.5 + dy, angle, flip), (0.5 + dy, 0.5 - dx, angle + 90, flip),
+                  (0.5 - dx, 0.5 - dy, angle + 180, flip),
+                  (0.5 - dy, 0.5 + dx, angle + 270, flip)]
+        if symmetry == 'rosette':
+            points += [(1 - px, py, -pa, not pf) for px, py, pa, pf in points]
+    if len(points) == 1:
+        return points
+    # copies that land on each other (motif on an axis or a centre) become one
+    kept = []
+    for px, py, pa, pf in points:
+        for k in kept:
+            ox, oy = (px - k[0] + 0.5) % 1.0 - 0.5, (py - k[1] + 0.5) % 1.0 - 0.5
+            if math.hypot(ox, oy) < 0.75 * size:
+                k[4].append((ox, oy))
+                break
+        else:
+            kept.append([px, py, pa, pf, [(0.0, 0.0)]])
+    return [((px + sum(o[0] for o in offs) / len(offs)) % 1.0,
+             (py + sum(o[1] for o in offs) / len(offs)) % 1.0, int(pa) % 360, pf)
+            for px, py, pa, pf, offs in kept]
+
+
+class Layout:
+    def __init__(self, style):
+        self.style = style
+        self.symmetry = None
+        self.items = []                         # dicts, positions in tile units
+        self.occupied = np.zeros((GRID, GRID), bool)
+        self.blocked = np.zeros((GRID, GRID), bool)   # occupied + margins
+
+    def fits(self, mask, x, y):
+        return not (self.blocked[wrap_index(mask, x * GRID, y * GRID)] & mask).any()
+
+    def orbit_fits(self, motif, size_px, points, margin_px):
+        if len(points) == 1:
+            x, y, angle, flip = points[0]
+            return self.fits(motif.mask(size_px, angle, flip), x, y)
+        taken = np.zeros_like(self.blocked)
+        for x, y, angle, flip in points:
+            mask = motif.mask(size_px, angle, flip)
+            index = wrap_index(mask, x * GRID, y * GRID)
+            if (self.blocked[index] & mask).any() or (taken[index] & mask).any():
+                return False
+            wide = motif.mask(size_px, angle, flip, margin_px)
+            taken[wrap_index(wide, x * GRID, y * GRID)] |= wide
+        return True
+
+    def add_orbit(self, motif, role, points, size, margin_px):
+        for x, y, angle, flip in points:
+            self.add(motif, role, x, y, size, angle, flip, margin_px)
+
+    def add(self, motif, role, x, y, size, angle, flip, margin_px):
+        size_px = max(3, round(size * GRID))
+        mask = motif.mask(size_px, angle, flip)
+        self.occupied[wrap_index(mask, x * GRID, y * GRID)] |= mask
+        wide = motif.mask(size_px, angle, flip, margin_px) if margin_px else mask
+        self.blocked[wrap_index(wide, x * GRID, y * GRID)] |= wide
+        self.items.append(dict(motif=motif.index, role=role, x=x % 1.0, y=y % 1.0,
+                               size=size_px / GRID, angle=angle, flip=flip,
+                               area=float(mask.sum()) / GRID ** 2))
+
+
+# --------------------------------------------------------------------------
+# Layout builders
+# --------------------------------------------------------------------------
+def build_scatter(roles, style_name, rng, symmetry=None):
+    style = dict(STYLES[style_name])
+    layout = Layout(style_name)
+    layout.symmetry = symmetry
+    copies = len(orbit(symmetry, 0.31, 0.17, 0, False, 0.01))
+    if symmetry:
+        style['hero'] *= SYMMETRIES[symmetry]
+        style['medium'] *= SYMMETRIES[symmetry]
+    margin_px = max(1, round(style['margin'] * GRID))
+    jitter = lambda: rng.uniform(0.88, 1.12)
+
+    def cycle(pool):
+        order = pool[:]
+        rng.shuffle(order)
+        i = 0
+        while True:
+            yield order[i % len(order)]
+            i += 1
+            if i % len(order) == 0:
+                rng.shuffle(order)
+
+    def same_motif_gap(motif, x, y):
+        gaps = [torus_dist(x, y, it['x'], it['y']) for it in layout.items
+                if it['motif'] == motif.index]
+        return min(gaps) if gaps else 1.0
+
+    # 1. heroes: best-candidate sampling -> even spread, no rows / columns
+    heroes = roles['hero']
+    hero_area = np.mean([m.fill for m in heroes]) * style['hero'] ** 2
+    hero_count = int(np.clip(round(0.5 * style['coverage'] / hero_area / copies),
+                             2 if copies == 1 else 1, 7))
+    source = cycle(heroes)
+    for _ in range(hero_count):
+        motif = next(source)
+        size = style['hero'] * jitter()
+        best = None
+        for _try in range(60):
+            x, y = rng.random(), rng.random()
+            angle, flip = pick_angle(motif, rng), rng.random() < 0.5
+            points = orbit(symmetry, x, y, angle, flip, size)
+            if not layout.orbit_fits(motif, round(size * GRID), points, margin_px):
+                continue
+            others = [it for it in layout.items if it['role'] == 'hero']
+            spread = min([torus_dist(x, y, o['x'], o['y']) for o in others] or [1.0])
+            aligned = min([min(torus_delta(x, o['x']), torus_delta(y, o['y']))
+                           for o in others] or [1.0])
+            value = spread + 0.8 * min(aligned, 0.12) + 0.3 * same_motif_gap(motif, x, y)
+            if best is None or value > best[0]:
+                best = (value, points)
+        if best:
+            layout.add_orbit(motif, 'hero', best[1], size, margin_px)
+
+    # 2. mediums: drop into the widest gaps, away from copies of themselves
+    mediums = roles['medium']
+    medium_area = np.mean([m.fill for m in mediums]) * style['medium'] ** 2
+    medium_count = int(np.clip(round(0.35 * style['coverage'] / medium_area / copies),
+                               3 if copies == 1 else 1, 18))
+    source = cycle(mediums)
+    for _ in range(medium_count):
+        motif = next(source)
+        size = style['medium'] * jitter()
+        for shrink in (1.0, 0.85):
+            size_px = round(size * shrink * GRID)
+            distance = free_distance(layout.blocked)
+            ys, xs = np.nonzero(distance >= 0.33 * size_px)
+            if not len(ys):
+                continue
+            weights = distance[ys, xs] ** 2
+            picks = rng.choices(range(len(ys)), weights=weights.tolist(), k=24)
+            best = None
+            for p in picks:
+                x, y = (xs[p] + 0.5) / GRID, (ys[p] + 0.5) / GRID
+                angle, flip = pick_angle(motif, rng), rng.random() < 0.5
+                points = orbit(symmetry, x, y, angle, flip, size * shrink)
+                if not layout.orbit_fits(motif, size_px, points, margin_px):
+                    continue
+                value = min(same_motif_gap(motif, x, y), 0.45) \
+                    + 0.5 * distance[ys[p], xs[p]] / GRID
+                if best is None or value > best[0]:
+                    best = (value, points)
+            if best:
+                layout.add_orbit(motif, 'medium', best[1], size * shrink, margin_px)
+                break
+
+    # 3. fillers: close every hole wider than the style allows
+    fillers = roles['filler']
+    source = cycle(fillers)
+    dead = np.zeros((GRID, GRID), bool)
+    for _ in range(70):
+        distance = free_distance(layout.blocked | dead)
+        y, x = np.unravel_index(np.argmax(distance), distance.shape)
+        hole = 2 * distance[y, x] / GRID
+        if hole < style['hole'] * 0.75:
+            break
+        motif = next(source)
+        size = float(np.clip(hole * 0.95, style['filler'] * 0.7, style['filler'] * 1.5))
+        placed = False
+        for _try in range(5):
+            angle, flip = pick_angle(motif, rng), rng.random() < 0.5
+            cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
+            points = orbit(symmetry, cx, cy, angle, flip, size)
+            if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
+                layout.add_orbit(motif, 'filler', points, size, margin_px)
+                placed = True
+                break
+            size *= 0.88
+        if not placed:
+            dead[max(0, y - 2):y + 3, max(0, x - 2):x + 3] = True
+    return layout
+
+
+def build_grid(roles, rng):
+    """Ordered repeat: half-drop (preferred), brick or straight lattice."""
+    layout = Layout('grid')
+    mains = list(dict.fromkeys(roles['hero'] + roles['medium']))
+    fillers = [m for m in roles['filler'] if m not in mains]
+    kind = rng.choices(('halfdrop', 'brick', 'straight'), weights=(5, 3, 2))[0]
+    cells = rng.choice((4, 4, 6)) if len(mains) > 2 else rng.choice((2, 4, 4))
+    cell = 1.0 / cells
+    # equal visual weight: same painted area for every motif, capped by the cell
+    target_area = (0.50 * cell) ** 2
+    order = []
+    while len(order) < cells * cells:
+        block = mains[:]
+        rng.shuffle(block)
+        order += block
+    mirror = rng.random() < 0.5
+    k = 0
+    for row in range(cells):
+        for col in range(cells):
+            x, y = (col + 0.5) * cell, (row + 0.5) * cell
+            if kind == 'halfdrop' and col % 2:
+                y += cell / 2
+            if kind == 'brick' and row % 2:
+                x += cell / 2
+            motif = order[k]
+            k += 1
+            size = min(math.sqrt(target_area / max(motif.fill, 0.05)), 0.70 * cell)
+            flip = mirror and (row + col) % 2 == 1
+            layout.add(motif, 'medium', x % 1.0, y % 1.0, size, 0, flip, 1)
+    if fillers:
+        # one small motif in every gap of the lattice - all of them or none
+        points = []
+        for row in range(cells):
+            for col in range(cells):
+                if kind == 'halfdrop':
+                    points.append(((col + 0.5) * cell, row * cell + (cell / 2 if col % 2 else 0)))
+                elif kind == 'brick':
+                    points.append((col * cell + (cell / 2 if row % 2 else 0), (row + 0.5) * cell))
+                else:
+                    points.append((col * cell, row * cell))
+        offset = rng.randrange(len(fillers))
+        for size in (0.24 * cell, 0.19 * cell, 0.15 * cell):
+            plan = [(fillers[(i + offset) % len(fillers)], x % 1.0, y % 1.0)
+                    for i, (x, y) in enumerate(points)]
+            if all(layout.fits(m.mask(max(3, round(size * GRID)), 0, False, 1), x, y)
+                   for m, x, y in plan):
+                for m, x, y in plan:
+                    layout.add(m, 'filler', x, y, size, 0, False, 0)
+                break
+    return layout
+
+
+# --------------------------------------------------------------------------
+# Quality score (0..100) - the design rules live here
+# --------------------------------------------------------------------------
+def score_layout(layout, motifs_by_index):
+    style = STYLES[layout.style]
+    items, occupied = layout.items, layout.occupied
+    if len(items) < 2:
+        return 0.0, {}
+    is_grid = layout.style == 'grid'
+    coverage = occupied.mean()
+    bad = {}
+
+    # holes: widest empty circle
+    hole = 2 * free_distance(occupied).max() / GRID
+    bad['holes'] = np.clip((hole - style['hole']) / style['hole'], 0, 1.5)
+
+    # tracking: stripes of emptiness / density along rows, columns, diagonals
+    field = occupied.astype(np.float64)
+    profiles = [field.mean(axis=0), field.mean(axis=1)]
+    idx = np.arange(GRID)
+    shifted = np.stack([np.roll(field[i], -i) for i in idx])
+    profiles += [shifted.mean(axis=0),
+                 np.stack([np.roll(field[i], i) for i in idx]).mean(axis=0)]
+    cv = max(ndimage.uniform_filter1d(p, 5, mode='wrap').std() for p in profiles) \
+        / max(coverage, 1e-6)
+    bad['tracking'] = 0.0 if is_grid else np.clip(cv / 0.50, 0, 1.5)
+
+    # density: blurred coverage must be flat (no clumps, no bald areas)
+    blur = ndimage.gaussian_filter(field, GRID * 0.11, mode='wrap')
+    bad['density'] = np.clip(blur.std() / max(coverage, 1e-6) / 0.36, 0, 1.5)
+
+    # the same motif must not sit next to itself
+    xs = np.array([it['x'] for it in items])
+    ys = np.array([it['y'] for it in items])
+    ids = np.array([it['motif'] for it in items])
+    dist = np.hypot(torus_delta(xs[:, None], xs[None]), torus_delta(ys[:, None], ys[None]))
+    np.fill_diagonal(dist, 9)
+    main = [i for i, it in enumerate(items) if it['role'] != 'filler']
+    bad['twins'] = 0.0
+    if len(main) > 2 and len(set(ids[main])) > 1:      # fillers may repeat freely
+        sub = dist[np.ix_(main, main)]
+        bad['twins'] = float(np.mean(ids[main][sub.argmin(axis=1)] == ids[main]))
+
+    # colour balance: every part of the tile close to the overall colour mix
+    labs = np.array([motifs_by_index[i].lab for i in ids])
+    areas = np.array([it['area'] for it in items])
+    overall = (labs * areas[:, None]).sum(axis=0) / areas.sum()
+    deltas = []
+    for cx in (1 / 6, 0.5, 5 / 6):
+        for cy in (1 / 6, 0.5, 5 / 6):
+            w = areas * np.exp(-(torus_delta(xs, cx) ** 2 + torus_delta(ys, cy) ** 2) / 0.045)
+            if w.sum() > 1e-9:
+                deltas.append(np.linalg.norm((labs * w[:, None]).sum(axis=0) / w.sum()
+                                             - overall))
+    bad['colour'] = np.clip(np.mean(deltas) / 35.0, 0, 1.5)
+
+    # heroes: spread evenly, never lined up in a row or a column
+    heroes = [i for i, it in enumerate(items) if it['role'] == 'hero']
+    bad['hero_spread'] = bad['hero_rows'] = 0.0
+    if len(heroes) > 1 and not is_grid:
+        sub = dist[np.ix_(heroes, heroes)]
+        ideal = 0.9 * math.sqrt(1.0 / len(heroes))
+        bad['hero_spread'] = np.clip(1 - sub.min() / ideal, 0, 1)
+        pairs = aligned = 0
+        for a in range(len(heroes)):
+            for b in range(a + 1, len(heroes)):
+                pairs += 1
+                i, j = heroes[a], heroes[b]
+                aligned += min(torus_delta(xs[i], xs[j]), torus_delta(ys[i], ys[j])) < 0.035
+        bad['hero_rows'] = aligned / pairs
+
+    # target coverage and size hierarchy (heroes carry 40-60 % of the paint)
+    bad['coverage'] = np.clip(abs(coverage - style['coverage']) / style['coverage'] / 0.4,
+                              0, 1.5)
+    bad['hierarchy'] = 0.0
+    if not is_grid:
+        share = areas[heroes].sum() / areas.sum() if heroes else 0.0
+        bad['hierarchy'] = np.clip(max(0.40 - share, share - 0.60, 0) / 0.3, 0, 1)
+
+    if layout.symmetry:
+        bad['twins'] = bad['hero_rows'] = bad['hero_spread'] = 0.0
+    weights = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
+                   hero_spread=8, hero_rows=6, coverage=6, hierarchy=4)
+    total = 100.0 - sum(weights[k] * float(v) for k, v in bad.items())
+    return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
+
+
+# --------------------------------------------------------------------------
+# Backgrounds from the motif palette
+# --------------------------------------------------------------------------
+def pick_backgrounds(motifs):
+    lab = np.concatenate([m.lab_pixels for m in motifs])
+    lightness = lab[:, 0]
+    chroma = np.hypot(lab[:, 1], lab[:, 2])
+    hue = math.degrees(math.atan2((np.sin(np.arctan2(lab[:, 2], lab[:, 1])) * chroma).sum(),
+                                  (np.cos(np.arctan2(lab[:, 2], lab[:, 1])) * chroma).sum()))
+    colourful = chroma.mean() > 8
+    options = [
+        ('light', (95.5, 5 if colourful else 2, hue if colourful else 85)),
+        ('cream', (91.0, 11, 85)),
+        ('muted', (80.0, 17, hue + 180) if colourful else (82.0, 8, 250)),
+        ('mid', (62.0, 20, hue + 180) if colourful else (62.0, 8, 250)),
+        ('deep', (30.0, 22, hue + 180) if colourful else (30.0, 10, 250)),
+        ('dark', (15.0, 9, hue if colourful else 270)),
+    ]
+    ranked = []
+    for name, (l, c, h) in options:
+        rgb = lch_to_rgb(l, c, h)
+        bg = rgb_to_lab(np.array(rgb, dtype=np.float64))
+        # per motif: how much of its rim (mostly) and body melts into this colour
+        lost = [0.7 * float(np.mean(np.linalg.norm(m.lab_edge - bg, axis=1) < 20))
+                + 0.3 * float(np.mean(np.linalg.norm(m.lab_pixels - bg, axis=1) < 20))
+                for m in motifs]
+        ranked.append((max(lost), l, name, rgb))
+    good = [r for r in ranked if r[0] < 0.35] or [min(ranked)]
+    good.sort(key=lambda r: -r[1])          # light -> dark
+    if len(good) > 3:                       # keep the widest range of moods
+        good = [good[0], good[len(good) // 2], good[-1]]
+    return [(name, rgb) for _, _, name, rgb in good]
+
+
+# --------------------------------------------------------------------------
+# Rendering
+# --------------------------------------------------------------------------
+def render_tile(items, motifs_by_index, background, tile_px):
+    canvas = Image.new('RGB', (tile_px, tile_px), background)
+    for item in sorted(items, key=lambda it: ROLE_ORDER[it['role']]):
+        motif = motifs_by_index[item['motif']]
+        target = item['size'] * tile_px
+        source = motif.small if target <= SMALL_PX else motif.master
+        if item['flip']:
+            source = ImageOps.mirror(source)
+        k = target / max(source.size)
+        image = source.resize((max(1, round(source.width * k)),
+                               max(1, round(source.height * k))), Image.LANCZOS)
+        if item['angle']:
+            image = image.rotate(item['angle'], resample=Image.BICUBIC, expand=True)
+        x0 = round(item['x'] * tile_px - image.width / 2)
+        y0 = round(item['y'] * tile_px - image.height / 2)
+        for dx in (-tile_px, 0, tile_px):
+            for dy in (-tile_px, 0, tile_px):
+                x, y = x0 + dx, y0 + dy
+                if x < tile_px and y < tile_px and x + image.width > 0 and y + image.height > 0:
+                    canvas.paste(image, (x, y), image)
+    return canvas
+
+
+# --------------------------------------------------------------------------
+# Mosaic tilings: fold the plane into one mirror cell, sample the source there
+# --------------------------------------------------------------------------
+def fold(name, x, y):
+    """Map tiling coordinates to the fundamental (mirror) cell."""
+    if name in ('mirror', 'square'):
+        x, y = np.mod(x, 2.0), np.mod(y, 2.0)
+        x, y = np.where(x > 1, 2 - x, x), np.where(y > 1, 2 - y, y)
+        if name == 'square':
+            x, y = np.maximum(x, y), np.minimum(x, y)
+        return x, y
+    if name == 'hexagon':
+        x, y = np.mod(x, 1.0), np.mod(y, SQRT3)
+        best = np.full(x.shape, np.inf)
+        dx, dy = np.zeros_like(x), np.zeros_like(y)
+        for cx, cy in ((0, 0), (1, 0), (0, SQRT3), (1, SQRT3), (0.5, SQRT3 / 2)):
+            d = (x - cx) ** 2 + (y - cy) ** 2
+            near = d < best
+            best = np.where(near, d, best)
+            dx, dy = np.where(near, x - cx, dx), np.where(near, y - cy, dy)
+        radius = np.hypot(dx, dy)
+        theta = np.mod(np.arctan2(dy, dx), math.pi / 3)
+        theta = np.where(theta > math.pi / 6, math.pi / 3 - theta, theta)
+        return radius * np.cos(theta), radius * np.sin(theta)
+    # triangle: reflect across the three sides until the point is inside
+    x, y = np.mod(x, 3.0), np.mod(y, SQRT3)
+    sides = ((0.0, 0.0, 0.0, 1.0), (0.0, 0.0, SQRT3 / 2, -0.5), (1.0, 0.0, -SQRT3 / 2, -0.5))
+    for _ in range(14):
+        for px, py, nx, ny in sides:
+            d = np.minimum((x - px) * nx + (y - py) * ny, 0.0)
+            x, y = x - 2 * d * nx, y - 2 * d * ny
+    return x, y
+
+
+def tiling_size(name, width):
+    period_x, period_y, _ = TILINGS[name]
+    return width, max(1, round(width * period_y / period_x))
+
+
+def tiling_coords(tiling, width, height, row0, row1):
+    """Source coordinates (in source tile units) for output rows row0..row1."""
+    period_x, period_y, unit = TILINGS[tiling['name']]
+    u = ((np.arange(width, dtype=np.float32) + 0.5) / width * period_x)[None, :]
+    v = ((np.arange(row0, row1, dtype=np.float32) + 0.5) / height * period_y)[:, None]
+    fx, fy = fold(tiling['name'], u + 0 * v, v + 0 * u)
+    c, s = math.cos(math.radians(tiling['angle'])), math.sin(math.radians(tiling['angle']))
+    return (tiling['ox'] + (fx * c - fy * s) * unit,
+            tiling['oy'] + (fx * s + fy * c) * unit)
+
+
+def tile_image(source, tiling, width):
+    """Build the seamless mosaic tile from a seamless square source image."""
+    width, height = tiling_size(tiling['name'], width)
+    pixels = np.asarray(source)
+    res = pixels.shape[0]
+    out = np.empty((height, width, 3), np.uint8)
+    for row0 in range(0, height, 256):
+        row1 = min(height, row0 + 256)
+        sx, sy = tiling_coords(tiling, width, height, row0, row1)
+        coords = [sy * res - 0.5, sx * res - 0.5]
+        for ch in range(3):
+            out[row0:row1, :, ch] = ndimage.map_coordinates(
+                pixels[..., ch], coords, order=1, mode='grid-wrap')
+    return Image.fromarray(out, 'RGB')
+
+
+def tile_mask(occupied, tiling):
+    period_x, _, unit = TILINGS[tiling['name']]
+    width, height = tiling_size(tiling['name'], max(8, round(GRID * period_x * unit)))
+    sx, sy = tiling_coords(tiling, width, height, 0, height)
+    return occupied[np.floor(sy * GRID).astype(int) % GRID,
+                    np.floor(sx * GRID).astype(int) % GRID]
+
+
+def score_mosaic(mask):
+    """Mirrors cut motifs: reject slivers, holes and uneven density."""
+    coverage = max(float(mask.mean()), 1e-6)
+    hole = 2 * free_distance(mask).max() / GRID
+    blur = ndimage.gaussian_filter(mask.astype(np.float64), GRID * 0.11, mode='wrap')
+    labels, count = ndimage.label(np.tile(mask, (2, 2)))
+    slivers = 0.0
+    if count:
+        sizes = ndimage.sum(np.ones_like(labels), labels, range(1, count + 1))
+        edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0],
+                                             labels[:, -1]])))
+        inner = [sizes[i] for i in range(count) if (i + 1) not in edge]
+        if inner:
+            slivers = float(np.mean(np.array(inner) < 28))
+    bad = dict(slivers=np.clip(slivers / 0.35, 0, 1.5),
+               holes=np.clip((hole - 0.12) / 0.12, 0, 1.5),
+               density=np.clip(blur.std() / coverage / 0.36, 0, 1.5),
+               coverage=np.clip(abs(coverage - 0.5) / 0.3, 0, 1.5))
+    weights = dict(slivers=40, holes=25, density=20, coverage=15)
+    total = 100.0 - sum(weights[k] * float(v) for k, v in bad.items())
+    return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
+
+
+def render_result(result, motifs_by_index, width):
+    tiling = result.get('tiling')
+    if not tiling:
+        return render_tile(result['items'], motifs_by_index, result['background'], width)
+    period_x, _, unit = TILINGS[tiling['name']]
+    res = min(TILE_PX, round(width / (period_x * unit)))
+    source = render_tile(result['items'], motifs_by_index, result['background'], res)
+    return tile_image(source, tiling, width)
+
+
+# --------------------------------------------------------------------------
+# Composer: candidates -> score -> best six
+# --------------------------------------------------------------------------
+class Composer:
+    def __init__(self, root):
+        self.root = root
+        self.motifs = scan_folder(root)
+        self.by_index = {m.index: m for m in self.motifs}
+        self.results = {}
+        self.counter = 0
+        self.lock = threading.Lock()
+
+    def compose(self, indices, style_name):
+        motifs = []
+        for i in indices:
+            motif = self.by_index[i]
+            try:
+                motif.load()
+                motifs.append(motif)
+            except Exception as error:
+                print(f'  skipped {motif.path.name}: {error}')
+        if not motifs:
+            raise ValueError('No usable motifs selected.')
+        roles = assign_roles(motifs)
+        backgrounds = pick_backgrounds(motifs)
+        started = time.time()
+        scored = []           # (score, detail, items, tiling or None, label or None)
+
+        def best_of_each(groups):
+            # winner of every kind first, then the runners-up
+            for place in (0, 1):
+                scored.extend(sorted((g[place] for g in groups if len(g) > place),
+                                     key=lambda c: -c[0]))
+
+        if style_name == 'mosaic':
+            sources = []
+            for _ in range(CANDIDATES // 2):
+                layout = build_scatter(roles, 'dense', random.Random(random.getrandbits(48)))
+                sources.append((score_layout(layout, self.by_index)[0], layout))
+            sources.sort(key=lambda c: -c[0])
+            groups = []
+            for name in TILINGS:
+                group = []
+                for _ in range(16):
+                    layout = random.choice(sources[:4])[1]
+                    tiling = dict(name=name, ox=random.random(), oy=random.random(),
+                                  angle=random.choice((0, 0, 15, 30, 45, 60, 75)))
+                    score, detail = score_mosaic(tile_mask(layout.occupied, tiling))
+                    group.append((score, detail, layout.items, tiling, name))
+                groups.append(sorted(group, key=lambda c: -c[0]))
+            best_of_each(groups)
+        elif style_name == 'symmetry':
+            groups = []
+            for name in SYMMETRIES:
+                group = []
+                for _ in range(CANDIDATES // 4):
+                    layout = build_scatter(roles, 'dense',
+                                           random.Random(random.getrandbits(48)), name)
+                    score, detail = score_layout(layout, self.by_index)
+                    group.append((score, detail, layout.items, None, name))
+                groups.append(sorted(group, key=lambda c: -c[0]))
+            best_of_each(groups)
+        else:
+            for _ in range(CANDIDATES):
+                rng = random.Random(random.getrandbits(48))
+                layout = build_grid(roles, rng) if style_name == 'grid' \
+                    else build_scatter(roles, style_name, rng)
+                score, detail = score_layout(layout, self.by_index)
+                scored.append((score, detail, layout.items, None, None))
+            scored.sort(key=lambda c: -c[0])
+        print(f'  {len(scored)} layouts in {time.time() - started:.1f}s, best score '
+              f'{scored[0][0]:.0f}, roles: '
+              + ', '.join(f'{r}={len(v)}' for r, v in roles.items()))
+        output = []
+        for rank, (score, detail, items, tiling, kind) in enumerate(scored[:RESULTS]):
+            name, background = backgrounds[rank % len(backgrounds)]
+            self.counter += 1
+            key = str(self.counter)
+            result = dict(items=items, background=background, background_name=name,
+                          style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
+                          detail=detail)
+            buffer = io.BytesIO()
+            render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
+            result['preview'] = buffer.getvalue()
+            self.results[key] = result
+            label = f'{kind} {round(score)}' if kind else str(round(score))
+            output.append(dict(id=key, score=round(score), label=label, background=name))
+        return output
+
+    def save(self, key):
+        result = self.results[key]
+        out = self.root / OUTPUT_DIR
+        for directory in (out, out / 'previews', out / 'layouts'):
+            directory.mkdir(parents=True, exist_ok=True)
+        stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+        number = 1
+        while (out / f'{stem}_{result["style"]}_{number:03d}.png').exists():
+            number += 1
+        name = f'{stem}_{result["style"]}_{number:03d}'
+        width = TILE_PX
+        if result.get('tiling'):
+            period_x, _, unit = TILINGS[result['tiling']['name']]
+            width = min(TILE_PX, round(TILE_PX * period_x * unit))
+        tile = render_result(result, self.by_index, width)
+        tile.save(out / f'{name}.png', dpi=(300, 300))
+        small = tile.resize((REPEAT_TILE_PX, round(REPEAT_TILE_PX * tile.height / tile.width)),
+                            Image.LANCZOS)
+        sheet = Image.new('RGB', (small.width * 3, small.height * 3))
+        for r in range(3):
+            for c in range(3):
+                sheet.paste(small, (c * small.width, r * small.height))
+        sheet.save(out / 'previews' / f'{name}_3x3.png')
+        data = dict(name=name, style=result['style'], tile_px=list(tile.size),
+                    kind=result.get('kind'), tiling=result.get('tiling'), score=result['score'],
+                    score_detail=result['detail'],
+                    background='#%02x%02x%02x' % result['background'],
+                    items=[dict(it, file=self.by_index[it['motif']].path.relative_to(
+                        self.root).as_posix()) for it in result['items']])
+        (out / 'layouts' / f'{name}.json').write_text(json.dumps(data, indent=1),
+                                                      encoding='utf-8')
+        print(f'  saved {out / (name + ".png")}')
+        return str(out / f'{name}.png')
+
+
+# --------------------------------------------------------------------------
+# Browser UI
+# --------------------------------------------------------------------------
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>PatternComposer 2</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#f4f2ee;color:#26221d;display:flex;height:100vh}
+#side{width:380px;min-width:380px;background:#fff;border-right:1px solid #ddd8cf;display:flex;flex-direction:column}
+#bar{padding:12px;border-bottom:1px solid #ddd8cf}
+#gallery{overflow:auto;padding:8px 12px;flex:1}
+h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#7a7266;cursor:pointer}
+.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.t{aspect-ratio:1;border:2px solid transparent;border-radius:8px;background:#f1eee8 center/82% no-repeat;cursor:pointer}
+.t.on{border-color:#c2552d;background-color:#fbe9e1}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tab{flex:1;padding:8px 0;text-align:center;border:1px solid #cfc8bb;border-radius:8px;cursor:pointer;background:#faf8f4}
+.tab.on{background:#26221d;color:#fff;border-color:#26221d}
+button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c2552d;color:#fff;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+#main{flex:1;overflow:auto;padding:16px}
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{aspect-ratio:1;border-radius:10px;background-size:50% auto;cursor:pointer;position:relative;box-shadow:0 1px 4px #0002}
+.card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
+#status{margin:0 0 12px;color:#7a7266;min-height:20px}
+#zoom{position:fixed;inset:0;display:none;background-size:34% auto;z-index:5}
+#zoombar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
+#zoombar .ghost{background:#eee8de;color:#26221d}
+</style></head><body>
+<div id="side"><div id="bar">
+<div class="tabs"><div class="tab on" data-s="dense">Dense</div><div class="tab" data-s="airy">Airy</div><div class="tab" data-s="grid">Grid</div><div class="tab" data-s="symmetry">Symmetry</div><div class="tab" data-s="mosaic">Mosaic</div></div>
+<button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
+<div id="gallery"></div></div>
+<div id="main"><p id="status">Pick motifs on the left, choose a style, press Compose.</p><div id="cards"></div></div>
+<div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
+<script>
+let style='dense',picked=new Set(),current=null;
+const $=s=>document.querySelector(s),status=t=>$('#status').textContent=t;
+function refresh(){$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
+ $('#go').textContent=$('#cards').children.length?'More':'Compose';}
+fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
+ list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
+ for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
+  const box=document.createElement('div');box.className='thumbs';
+  groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;
+   d.style.backgroundImage='url(/thumb/'+m.id+')';
+   d.onclick=()=>{picked.has(m.id)?picked.delete(m.id):picked.add(m.id);d.classList.toggle('on');$('#cards').innerHTML='';refresh();};box.append(d);});
+  h.onclick=()=>{const all=[...box.children],on=all.every(d=>d.classList.contains('on'));
+   all.forEach(d=>{if(d.classList.contains('on')===on)d.click();});};
+  $('#gallery').append(h,box);}});
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+ t.classList.add('on');style=t.dataset.s;$('#cards').innerHTML='';refresh();});
+$('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style})});const data=await r.json();
+ if(data.error){status(data.error);refresh();return;}
+ $('#cards').innerHTML='';data.forEach(c=>{const d=document.createElement('div');d.className='card';
+  d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
+  d.onclick=()=>{current=c.id;$('#zoom').style.backgroundImage=d.style.backgroundImage;$('#zoom').style.display='block';};
+  $('#cards').append(d);});
+ status('Best '+data.length+' layouts. Click one to see the repeat and save it.');refresh();};
+$('#close').onclick=()=>$('#zoom').style.display='none';
+$('#save').onclick=async()=>{$('#save').disabled=true;$('#save').textContent='Saving...';
+ const r=await fetch('/api/save',{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
+ $('#save').disabled=false;$('#save').textContent='Save PNG';$('#zoom').style.display='none';
+ status(data.error||('Saved: '+data.path));};
+</script></body></html>"""
+
+
+def make_handler(composer):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, body, kind='application/json', code=200):
+            if not isinstance(body, bytes):
+                body = (body if isinstance(body, str) else json.dumps(body)).encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            try:
+                if self.path == '/':
+                    self.send(PAGE, 'text/html; charset=utf-8')
+                elif self.path == '/api/motifs':
+                    self.send([dict(id=m.index, name=m.name, group=m.group)
+                               for m in composer.motifs])
+                elif self.path.startswith('/thumb/'):
+                    motif = composer.by_index[int(self.path.split('/')[-1])]
+                    with composer.lock:
+                        motif.load()
+                    buffer = io.BytesIO()
+                    fit(motif.small, 160).save(buffer, 'PNG')
+                    self.send(buffer.getvalue(), 'image/png')
+                elif self.path.startswith('/tile/'):
+                    self.send(composer.results[self.path.split('/')[-1]]['preview'],
+                              'image/png')
+                else:
+                    self.send('not found', 'text/plain', 404)
+            except Exception as error:
+                self.send(str(error), 'text/plain', 500)
+
+        def do_POST(self):
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+                with composer.lock:
+                    if self.path == '/api/compose':
+                        self.send(composer.compose(data['ids'], data['style']))
+                    elif self.path == '/api/save':
+                        self.send(dict(path=composer.save(data['id'])))
+                    else:
+                        self.send(dict(error='unknown request'), code=404)
+            except Exception as error:
+                self.send(dict(error=str(error)))
+
+    return Handler
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return
+    root = Path(' '.join(sys.argv[1:]).strip().strip('"\''))
+    if not root.is_dir():
+        raise SystemExit(f'Folder not found: {root}')
+    composer = Composer(root)
+    if not composer.motifs:
+        raise SystemExit(f'No SVG or PNG motifs found in {root}')
+    print(f'{len(composer.motifs)} motifs found in {root} (subfolders included)')
+    port = PORT
+    while True:
+        try:
+            server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(composer))
+            break
+        except OSError:
+            port += 1
+    url = f'http://127.0.0.1:{port}/'
+    print(f'Open {url}   (Ctrl+C to stop)')
+    threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print('Stopped.')
+
+
+if __name__ == '__main__':
+    main()
