@@ -9,6 +9,7 @@ surface-pattern design rules and shows only the best six.
 What is decided automatically:
   * motif roles (hero / medium / filler) from visual complexity
   * motif sizes, rotation (upright motifs only tilt), mirroring
+    (two optional overrides: Size S/M/L/XL and Rotation Auto/Off/Tilt/Free)
   * placement on a torus - every layout is seamless by construction
   * real-silhouette collisions, gap filling with small motifs
   * background colours taken from the motif palette, contrast-checked
@@ -307,9 +308,15 @@ def assign_roles(motifs):
     return {'hero': heroes, 'medium': mediums, 'filler': fillers}
 
 
-def pick_angle(motif, rng):
-    if motif.upright:
-        return rng.choice((-10, -5, 0, 0, 5, 10))
+ROTATIONS = ('auto', 'off', 'tilt', 'free')
+
+
+def pick_angle(motif, rng, rotation='auto'):
+    """auto: upright motifs only tilt, others turn freely; or force one mode."""
+    if rotation == 'off':
+        return 0
+    if rotation == 'tilt' or (rotation == 'auto' and motif.upright):
+        return rng.choice((-12, -6, 0, 0, 6, 12))
     return rng.randrange(0, 360, 15)
 
 
@@ -388,7 +395,7 @@ class Layout:
 # --------------------------------------------------------------------------
 # Layout builders
 # --------------------------------------------------------------------------
-def build_scatter(roles, style_name, rng, symmetry=None):
+def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='auto'):
     style = dict(STYLES[style_name])
     layout = Layout(style_name)
     layout.symmetry = symmetry
@@ -396,6 +403,8 @@ def build_scatter(roles, style_name, rng, symmetry=None):
     if symmetry:
         style['hero'] *= SYMMETRIES[symmetry]
         style['medium'] *= SYMMETRIES[symmetry]
+    for role in ('hero', 'medium', 'filler'):          # user size: S / M / L / XL
+        style[role] = min(style[role] * scale, 0.62)
     margin_px = max(1, round(style['margin'] * GRID))
     jitter = lambda: rng.uniform(0.88, 1.12)
 
@@ -426,7 +435,7 @@ def build_scatter(roles, style_name, rng, symmetry=None):
         best = None
         for _try in range(60):
             x, y = rng.random(), rng.random()
-            angle, flip = pick_angle(motif, rng), rng.random() < 0.5
+            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
             points = orbit(symmetry, x, y, angle, flip, size)
             if not layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                 continue
@@ -460,7 +469,7 @@ def build_scatter(roles, style_name, rng, symmetry=None):
             best = None
             for p in picks:
                 x, y = (xs[p] + 0.5) / GRID, (ys[p] + 0.5) / GRID
-                angle, flip = pick_angle(motif, rng), rng.random() < 0.5
+                angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
                 points = orbit(symmetry, x, y, angle, flip, size * shrink)
                 if not layout.orbit_fits(motif, size_px, points, margin_px):
                     continue
@@ -486,7 +495,7 @@ def build_scatter(roles, style_name, rng, symmetry=None):
         size = float(np.clip(hole * 0.95, style['filler'] * 0.7, style['filler'] * 1.5))
         placed = False
         for _try in range(5):
-            angle, flip = pick_angle(motif, rng), rng.random() < 0.5
+            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
             cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
             points = orbit(symmetry, cx, cy, angle, flip, size)
             if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
@@ -499,16 +508,21 @@ def build_scatter(roles, style_name, rng, symmetry=None):
     return layout
 
 
-def build_grid(roles, rng):
+def build_grid(roles, rng, scale=1.0, rotation='auto'):
     """Ordered repeat: half-drop (preferred), brick or straight lattice."""
     layout = Layout('grid')
     mains = list(dict.fromkeys(roles['hero'] + roles['medium']))
     fillers = [m for m in roles['filler'] if m not in mains]
     kind = rng.choices(('halfdrop', 'brick', 'straight'), weights=(5, 3, 2))[0]
-    cells = rng.choice((4, 4, 6)) if len(mains) > 2 else rng.choice((2, 4, 4))
+    # equal visual weight: same painted area for every motif; the lattice gets
+    # fewer, larger cells when the user asks for bigger motifs
+    wanted = 0.125 * scale
+    fitting = [n for n in (2, 4, 6, 8) if 0.36 <= wanted * n <= 0.74]
+    cells = rng.choice(fitting) if fitting else (2 if wanted > 0.2 else 8)
     cell = 1.0 / cells
-    # equal visual weight: same painted area for every motif, capped by the cell
-    target_area = (0.50 * cell) ** 2
+    target_area = wanted ** 2
+    turning = rotation in ('tilt', 'free')             # grid stays straight on auto
+    limit = (0.70 if turning else 0.90) * cell
     order = []
     while len(order) < cells * cells:
         block = mains[:]
@@ -525,9 +539,10 @@ def build_grid(roles, rng):
                 x += cell / 2
             motif = order[k]
             k += 1
-            size = min(math.sqrt(target_area / max(motif.fill, 0.05)), 0.70 * cell)
+            size = min(math.sqrt(target_area / max(motif.fill, 0.05)), limit)
             flip = mirror and (row + col) % 2 == 1
-            layout.add(motif, 'medium', x % 1.0, y % 1.0, size, 0, flip, 1)
+            angle = pick_angle(motif, rng, rotation) if turning else 0
+            layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, flip, 1)
     if fillers:
         # one small motif in every gap of the lattice - all of them or none
         points = []
@@ -817,7 +832,7 @@ class Composer:
         self.counter = 0
         self.lock = threading.Lock()
 
-    def compose(self, indices, style_name):
+    def compose(self, indices, style_name, scale=1.0, rotation='auto'):
         motifs = []
         for i in indices:
             motif = self.by_index[i]
@@ -842,7 +857,8 @@ class Composer:
         if style_name == 'mosaic':
             sources = []
             for _ in range(CANDIDATES // 2):
-                layout = build_scatter(roles, 'dense', random.Random(random.getrandbits(48)))
+                layout = build_scatter(roles, 'dense', random.Random(random.getrandbits(48)),
+                                       None, scale, rotation)
                 sources.append((score_layout(layout, self.by_index)[0], layout))
             sources.sort(key=lambda c: -c[0])
             groups = []
@@ -862,7 +878,8 @@ class Composer:
                 group = []
                 for _ in range(CANDIDATES // 4):
                     layout = build_scatter(roles, 'dense',
-                                           random.Random(random.getrandbits(48)), name)
+                                           random.Random(random.getrandbits(48)), name,
+                                           scale, rotation)
                     score, detail = score_layout(layout, self.by_index)
                     group.append((score, detail, layout.items, None, name))
                 groups.append(sorted(group, key=lambda c: -c[0]))
@@ -870,8 +887,8 @@ class Composer:
         else:
             for _ in range(CANDIDATES):
                 rng = random.Random(random.getrandbits(48))
-                layout = build_grid(roles, rng) if style_name == 'grid' \
-                    else build_scatter(roles, style_name, rng)
+                layout = build_grid(roles, rng, scale, rotation) if style_name == 'grid' \
+                    else build_scatter(roles, style_name, rng, None, scale, rotation)
                 score, detail = score_layout(layout, self.by_index)
                 scored.append((score, detail, layout.items, None, None))
             scored.sort(key=lambda c: -c[0])
@@ -945,6 +962,10 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .tabs{display:flex;gap:6px;margin-bottom:10px}
 .tab{flex:1;padding:8px 0;text-align:center;border:1px solid #cfc8bb;border-radius:8px;cursor:pointer;background:#faf8f4}
 .tab.on{background:#26221d;color:#fff;border-color:#26221d}
+.row{display:flex;gap:4px;align-items:center;margin-bottom:8px;font-size:12px}
+.row b{width:58px;font-weight:500;color:#7a7266}
+.opt{flex:1;padding:4px 0;text-align:center;border:1px solid #cfc8bb;border-radius:6px;cursor:pointer;background:#faf8f4}
+.opt.on{background:#7a7266;color:#fff;border-color:#7a7266}
 button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c2552d;color:#fff;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
 #main{flex:1;overflow:auto;padding:16px}
@@ -958,12 +979,14 @@ button:disabled{opacity:.45;cursor:default}
 </style></head><body>
 <div id="side"><div id="bar">
 <div class="tabs"><div class="tab on" data-s="dense">Dense</div><div class="tab" data-s="airy">Airy</div><div class="tab" data-s="grid">Grid</div><div class="tab" data-s="symmetry">Symmetry</div><div class="tab" data-s="mosaic">Mosaic</div></div>
+<div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
+<div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a style, press Compose.</p><div id="cards"></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null;
+let style='dense',picked=new Set(),current=null,opts={scale:'1',rotation:'auto'};
 const $=s=>document.querySelector(s),status=t=>$('#status').textContent=t;
 function refresh(){$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
@@ -979,8 +1002,11 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
   $('#gallery').append(h,box);}});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
  t.classList.add('on');style=t.dataset.s;$('#cards').innerHTML='';refresh();});
+document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentElement;
+ row.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));o.classList.add('on');
+ opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation})});const data=await r.json();
  if(data.error){status(data.error);refresh();return;}
  $('#cards').innerHTML='';data.forEach(c=>{const d=document.createElement('div');d.className='card';
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
@@ -1036,7 +1062,11 @@ def make_handler(composer):
                 data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
                 with composer.lock:
                     if self.path == '/api/compose':
-                        self.send(composer.compose(data['ids'], data['style']))
+                        scale = min(2.5, max(0.5, float(data.get('scale', 1.0))))
+                        rotation = data.get('rotation', 'auto')
+                        rotation = rotation if rotation in ROTATIONS else 'auto'
+                        self.send(composer.compose(data['ids'], data['style'],
+                                                   scale, rotation))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
                     else:
