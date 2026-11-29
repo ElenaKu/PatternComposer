@@ -10,6 +10,14 @@ What is decided automatically:
   * motif roles (hero / medium / filler) from visual complexity
   * motif sizes, rotation (upright motifs only tilt), mirroring
     (two optional overrides: Size S/M/L/XL and Rotation Auto/Off/Tilt/Free)
+
+Per motif (corner badge on its thumbnail, remembered in
+composed_patterns/motif_settings.json):
+  * upright only - the motif is never turned, whatever Rotation says
+  * bottom / top end hidden - upright, and that end (e.g. a cut stem) is
+    always placed under another motif, which is drawn on top of it.
+    Dense, Airy and Symmetry styles; Grid keeps such motifs upright only,
+    Mosaic mirrors the whole tile and cannot keep them upright.
   * placement on a torus - every layout is seamless by construction
   * real-silhouette collisions, gap filling with small motifs
   * background colours taken from the motif palette, contrast-checked
@@ -95,6 +103,15 @@ SYMMETRIES = {
     'rosette': 0.62,        # quarter-turns + mirrors (p4m)
 }
 ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}
+# per-motif setting (chosen in the browser, kept in motif_settings.json):
+#   ''        turns as the Rotation option says
+#   'upright' never turned (mirrored left-right at most)
+#   'bottom'  upright + the bottom end (a cut stem) is tucked under another motif
+#   'top'     upright + the top end is tucked under another motif
+MOTIF_MODES = ('', 'upright', 'bottom', 'top')
+SETTINGS_FILE = 'motif_settings.json'
+TIP_SHARE = 0.12            # height share of the end that must be hidden
+MAX_HIDDEN = 0.40           # a tucked motif may hide at most this share of itself
 
 
 # --------------------------------------------------------------------------
@@ -187,7 +204,19 @@ class Motif:
         self.name = path.stem
         relative = path.parent.relative_to(root)
         self.group = '' if str(relative) == '.' else relative.as_posix()
+        self.key = path.relative_to(root).as_posix()
+        self.mode = ''
         self.loaded = False
+
+    @property
+    def fixed(self):
+        """Never rotated (the user marked it upright-only)."""
+        return self.mode in ('upright', 'bottom', 'top')
+
+    @property
+    def tuck(self):
+        """'bottom' / 'top': that end must hide under another motif."""
+        return self.mode if self.mode in ('bottom', 'top') else None
 
     def load(self):
         if self.loaded:
@@ -237,6 +266,7 @@ class Motif:
         self.upright = bool(symmetric or boxy)
         self._rotated = {}
         self._masks = {}
+        self._tips = {}
         self.loaded = True
 
     def mask(self, size_px, angle, flip, margin_px=0):
@@ -256,6 +286,35 @@ class Motif:
                 mask = ndimage.binary_dilation(np.pad(mask, margin_px), iterations=margin_px)
             self._masks[key] = mask
         return self._masks[key]
+
+    def reach(self, size_px, flip):
+        """Upright silhouette that keeps thin parts (stems), same shape as mask().
+
+        mask() drops lines thinner than a grid cell; a tucked stem must not."""
+        key = ('reach', size_px, flip)
+        if key not in self._tips:
+            h, w = self.mask(size_px, 0, flip).shape
+            alpha = self.small.getchannel('A')
+            if flip:
+                alpha = ImageOps.mirror(alpha)
+            self._tips[key] = np.asarray(alpha.resize((w, h), Image.BOX)) > 10
+        return self._tips[key]
+
+    def tip(self, size_px, flip):
+        """Upright silhouette cut to its tucked end + the end's centre offset."""
+        key = (size_px, flip, self.tuck)
+        if key not in self._tips:
+            mask = self.reach(size_px, flip)
+            rows = np.nonzero(mask.any(axis=1))[0]
+            band = max(2, round(TIP_SHARE * len(rows)))
+            keep = rows[-band:] if self.tuck == 'bottom' else rows[:band]
+            tip = np.zeros_like(mask)
+            tip[keep] = mask[keep]
+            ys, xs = np.nonzero(tip)
+            h, w = mask.shape
+            offset = (xs.mean() - w // 2, ys.mean() - h // 2)
+            self._tips[key] = (tip, offset)
+        return self._tips[key]
 
 
 def scan_folder(root):
@@ -313,7 +372,7 @@ ROTATIONS = ('auto', 'off', 'tilt', 'free')
 
 def pick_angle(motif, rng, rotation='auto'):
     """auto: upright motifs only tilt, others turn freely; or force one mode."""
-    if rotation == 'off':
+    if rotation == 'off' or motif.fixed:
         return 0
     if rotation == 'tilt' or (rotation == 'auto' and motif.upright):
         return rng.choice((-12, -6, 0, 0, 6, 12))
@@ -352,6 +411,12 @@ def orbit(symmetry, x, y, angle, flip, size):
             for px, py, pa, pf, offs in kept]
 
 
+def motif_orbit(motif, symmetry, x, y, angle, flip, size):
+    """orbit(), but upright-only motifs stay upright in every copy."""
+    points = orbit(symmetry, x, y, angle, flip, size)
+    return [(px, py, 0, pf) for px, py, pa, pf in points] if motif.fixed else points
+
+
 class Layout:
     def __init__(self, style):
         self.style = style
@@ -359,6 +424,7 @@ class Layout:
         self.items = []                         # dicts, positions in tile units
         self.occupied = np.zeros((GRID, GRID), bool)
         self.blocked = np.zeros((GRID, GRID), bool)   # occupied + margins
+        self.owner = np.full((GRID, GRID), -1, int)   # item index on every cell
 
     def fits(self, mask, x, y):
         return not (self.blocked[wrap_index(mask, x * GRID, y * GRID)] & mask).any()
@@ -377,19 +443,59 @@ class Layout:
             taken[wrap_index(wide, x * GRID, y * GRID)] |= wide
         return True
 
+    def tuck_fits(self, motif, size_px, x, y, flip, margin_px):
+        """Upright motif whose tucked end lies wholly on motifs already placed.
+
+        Returns the indices of the covering motifs, or None. Covers are never
+        tucked motifs themselves (no piles of heads); the hidden part may overlap
+        only the covers, the rest obeys the usual margins."""
+        mask = motif.reach(size_px, flip)
+        tip, _ = motif.tip(size_px, flip)
+        index = wrap_index(mask, x * GRID, y * GRID)
+        owner = self.owner[index]
+        under = owner[tip]
+        if not len(under) or (under < 0).any():
+            return None
+        hosts = np.unique(under)
+        if any(self.items[h].get('tucked') for h in hosts):
+            return None
+        if margin_px:
+            wide = motif.mask(size_px, 0, flip, margin_px)
+            near = np.isin(self.owner[wrap_index(wide, x * GRID, y * GRID)], hosts)
+            near = ndimage.binary_dilation(near, iterations=margin_px)
+            near = near[margin_px:-margin_px, margin_px:-margin_px]
+        else:
+            near = np.isin(owner, hosts)
+        if (mask & self.blocked[index] & ~near).any():
+            return None
+        if (mask & np.isin(owner, hosts)).sum() > MAX_HIDDEN * mask.sum():
+            return None
+        return [int(h) for h in hosts]
+
     def add_orbit(self, motif, role, points, size, margin_px):
         for x, y, angle, flip in points:
             self.add(motif, role, x, y, size, angle, flip, margin_px)
 
-    def add(self, motif, role, x, y, size, angle, flip, margin_px):
+    def add(self, motif, role, x, y, size, angle, flip, margin_px, z=None, tucked=False):
         size_px = max(3, round(size * GRID))
         mask = motif.mask(size_px, angle, flip)
-        self.occupied[wrap_index(mask, x * GRID, y * GRID)] |= mask
-        wide = motif.mask(size_px, angle, flip, margin_px) if margin_px else mask
+        if tucked:                      # keep its stem free of later motifs too
+            mask = mask | motif.reach(size_px, flip)
+        index = wrap_index(mask, x * GRID, y * GRID)
+        self.occupied[index] |= mask
+        owner = self.owner[index]
+        owner[mask] = len(self.items)
+        self.owner[index] = owner
+        wide = ndimage.binary_dilation(np.pad(mask, margin_px), iterations=margin_px) \
+            if margin_px else mask
         self.blocked[wrap_index(wide, x * GRID, y * GRID)] |= wide
+        # z: drawing order (higher on top); tucked motifs go under their cover
         self.items.append(dict(motif=motif.index, role=role, x=x % 1.0, y=y % 1.0,
                                size=size_px / GRID, angle=angle, flip=flip,
+                               z=float(ROLE_ORDER[role] * 10 if z is None else z),
                                area=float(mask.sum()) / GRID ** 2))
+        if tucked:
+            self.items[-1]['tucked'] = motif.tuck
 
 
 # --------------------------------------------------------------------------
@@ -423,20 +529,29 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
                 if it['motif'] == motif.index]
         return min(gaps) if gaps else 1.0
 
+    # motifs with a tucked end wait until there is something to hide it under;
+    # if nothing else was picked they are placed normally (upright)
+    everyone = list(dict.fromkeys(roles['hero'] + roles['medium'] + roles['filler']))
+    tucked = [m for m in everyone if m.tuck]
+    if len(tucked) == len(everyone):
+        tucked = []
+    free = lambda pool: [m for m in pool if m not in tucked]
+
     # 1. heroes: best-candidate sampling -> even spread, no rows / columns
     heroes = roles['hero']
     hero_area = np.mean([m.fill for m in heroes]) * style['hero'] ** 2
     hero_count = int(np.clip(round(0.5 * style['coverage'] / hero_area / copies),
                              2 if copies == 1 else 1, 7))
-    source = cycle(heroes)
-    for _ in range(hero_count):
+    hero_free = free(heroes)
+    source = cycle(hero_free) if hero_free else None
+    for _ in range(round(hero_count * len(hero_free) / len(heroes))):
         motif = next(source)
         size = style['hero'] * jitter()
         best = None
         for _try in range(60):
             x, y = rng.random(), rng.random()
             angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-            points = orbit(symmetry, x, y, angle, flip, size)
+            points = motif_orbit(motif, symmetry, x, y, angle, flip, size)
             if not layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                 continue
             others = [it for it in layout.items if it['role'] == 'hero']
@@ -454,8 +569,9 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     medium_area = np.mean([m.fill for m in mediums]) * style['medium'] ** 2
     medium_count = int(np.clip(round(0.35 * style['coverage'] / medium_area / copies),
                                3 if copies == 1 else 1, 18))
-    source = cycle(mediums)
-    for _ in range(medium_count):
+    medium_free = free(mediums)
+    source = cycle(medium_free) if medium_free else None
+    for _ in range(round(medium_count * len(medium_free) / len(mediums))):
         motif = next(source)
         size = style['medium'] * jitter()
         for shrink in (1.0, 0.85):
@@ -470,7 +586,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             for p in picks:
                 x, y = (xs[p] + 0.5) / GRID, (ys[p] + 0.5) / GRID
                 angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-                points = orbit(symmetry, x, y, angle, flip, size * shrink)
+                points = motif_orbit(motif, symmetry, x, y, angle, flip, size * shrink)
                 if not layout.orbit_fits(motif, size_px, points, margin_px):
                     continue
                 value = min(same_motif_gap(motif, x, y), 0.45) \
@@ -481,8 +597,59 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
                 layout.add_orbit(motif, 'medium', best[1], size * shrink, margin_px)
                 break
 
-    # 3. fillers: close every hole wider than the style allows
-    fillers = roles['filler']
+    # 3. tucked motifs: the end (a cut stem) goes under a motif placed already,
+    #    and is drawn below it; a motif that finds no cover is left out. They are
+    #    placed one by one, also in Symmetry (turned copies would not stay upright)
+    if tucked:
+        plan = []
+        for motif in tucked:
+            role = next(r for r in ('hero', 'medium', 'filler') if motif in roles[r])
+            if role == 'hero':
+                count = hero_count / len(heroes)
+            else:
+                count = medium_count / len(mediums) * (1.0 if role == 'medium' else 1.5)
+            plan += [(motif, role)] * max(1, round(count * copies))
+        rng.shuffle(plan)
+        # computed once: the covers do not change in this pass (tucked motifs
+        # are never covers), every candidate is checked against the live layout
+        depth = free_distance(~layout.occupied)           # how deep inside a motif
+        room = free_distance(layout.blocked)
+        misses = {}
+        for motif, role in plan:
+            if misses.get(motif.index, 0) >= 2:           # no cover left for it
+                continue
+            size = style[role] * jitter()
+            size_px = max(3, round(size * GRID))
+            band = max(2, round(TIP_SHARE * size_px))
+            ys, xs = np.nonzero((depth >= 1.5) & (depth <= band + 2))
+            if not len(ys):
+                continue
+            best, found = None, 0
+            for p in rng.sample(range(len(ys)), min(40, len(ys))):
+                if found >= 6:
+                    break
+                flip = rng.random() < 0.5
+                _, (ox, oy) = motif.tip(size_px, flip)
+                x = ((xs[p] + 0.5 - ox) / GRID) % 1.0
+                y = ((ys[p] + 0.5 - oy) / GRID) % 1.0
+                hosts = layout.tuck_fits(motif, size_px, x, y, flip, margin_px)
+                if hosts is None:
+                    continue
+                found += 1
+                cy, cx = int(y * GRID) % GRID, int(x * GRID) % GRID
+                value = min(same_motif_gap(motif, x, y), 0.45) \
+                    + 0.5 * room[cy, cx] / GRID + 0.05 * rng.random()
+                if best is None or value > best[0]:
+                    best = (value, x, y, flip, hosts)
+            if not best:
+                misses[motif.index] = misses.get(motif.index, 0) + 1
+            else:
+                _, x, y, flip, hosts = best
+                z = min(layout.items[h]['z'] for h in hosts) - 0.5
+                layout.add(motif, role, x, y, size, 0, flip, margin_px, z=z, tucked=True)
+
+    # 4. fillers: close every hole wider than the style allows
+    fillers = free(roles['filler']) or free(roles['medium']) or free(roles['hero'])
     source = cycle(fillers)
     dead = np.zeros((GRID, GRID), bool)
     for _ in range(70):
@@ -497,7 +664,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         for _try in range(5):
             angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
             cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
-            points = orbit(symmetry, cx, cy, angle, flip, size)
+            points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size)
             if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                 layout.add_orbit(motif, 'filler', points, size, margin_px)
                 placed = True
@@ -692,7 +859,7 @@ def pick_backgrounds(motifs):
 # --------------------------------------------------------------------------
 def render_tile(items, motifs_by_index, background, tile_px):
     canvas = Image.new('RGB', (tile_px, tile_px), background)
-    for item in sorted(items, key=lambda it: ROLE_ORDER[it['role']]):
+    for item in sorted(items, key=lambda it: it.get('z', ROLE_ORDER[it['role']] * 10)):
         motif = motifs_by_index[item['motif']]
         target = item['size'] * tile_px
         source = motif.small if target <= SMALL_PX else motif.master
@@ -831,6 +998,25 @@ class Composer:
         self.results = {}
         self.counter = 0
         self.lock = threading.Lock()
+        self.settings_path = root / OUTPUT_DIR / SETTINGS_FILE
+        try:
+            saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            saved = {}
+        for motif in self.motifs:
+            mode = saved.get(motif.key, '')
+            motif.mode = mode if mode in MOTIF_MODES else ''
+
+    def set_mode(self, index, mode):
+        """Remember a per-motif setting (upright-only / tucked end)."""
+        if mode not in MOTIF_MODES:
+            raise ValueError(f'unknown motif mode: {mode}')
+        self.by_index[index].mode = mode
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        data = {m.key: m.mode for m in self.motifs if m.mode}
+        self.settings_path.write_text(json.dumps(data, indent=1, ensure_ascii=False),
+                                      encoding='utf-8')
+        return mode
 
     def compose(self, indices, style_name, scale=1.0, rotation='auto'):
         motifs = []
@@ -957,8 +1143,11 @@ PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>PatternCompos
 #gallery{overflow:auto;padding:8px 12px;flex:1}
 h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#7a7266;cursor:pointer}
 .thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.t{aspect-ratio:1;border:2px solid transparent;border-radius:8px;background:#f1eee8 center/82% no-repeat;cursor:pointer}
+.t{aspect-ratio:1;border:2px solid transparent;border-radius:8px;background:#f1eee8 center/82% no-repeat;cursor:pointer;position:relative}
 .t.on{border-color:#c2552d;background-color:#fbe9e1}
+.mode{position:absolute;right:2px;top:2px;min-width:22px;padding:0 4px;border-radius:6px;background:#fffc;color:#b5ad9f;font-size:12px;line-height:18px;text-align:center;opacity:0}
+.t:hover .mode,.mode.set{opacity:1}.mode.set{background:#26221d;color:#fff}
+.hint{font-size:11px;color:#7a7266;margin:0 0 8px}
 .tabs{display:flex;gap:6px;margin-bottom:10px}
 .tab{flex:1;padding:8px 0;text-align:center;border:1px solid #cfc8bb;border-radius:8px;cursor:pointer;background:#faf8f4}
 .tab.on{background:#26221d;color:#fff;border-color:#26221d}
@@ -981,6 +1170,7 @@ button:disabled{opacity:.45;cursor:default}
 <div class="tabs"><div class="tab on" data-s="dense">Dense</div><div class="tab" data-s="airy">Airy</div><div class="tab" data-s="grid">Grid</div><div class="tab" data-s="symmetry">Symmetry</div><div class="tab" data-s="mosaic">Mosaic</div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
+<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a style, press Compose.</p><div id="cards"></div></div>
@@ -988,6 +1178,9 @@ button:disabled{opacity:.45;cursor:default}
 <script>
 let style='dense',picked=new Set(),current=null,opts={scale:'1',rotation:'auto'};
 const $=s=>document.querySelector(s),status=t=>$('#status').textContent=t;
+const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
+ MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
+function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
 function refresh(){$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
 fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
@@ -996,6 +1189,10 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
   const box=document.createElement('div');box.className='thumbs';
   groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;
    d.style.backgroundImage='url(/thumb/'+m.id+')';
+   const b=document.createElement('span');b.className='mode';showMode(b,m.mode);d.append(b);
+   b.onclick=async e=>{e.stopPropagation();const next=MODES[(MODES.indexOf(b.dataset.m)+1)%MODES.length];
+    const r=await fetch('/api/motif',{method:'POST',body:JSON.stringify({id:m.id,mode:next})});const data=await r.json();
+    if(data.error){status(data.error);return;}showMode(b,data.mode);$('#cards').innerHTML='';refresh();};
    d.onclick=()=>{picked.has(m.id)?picked.delete(m.id):picked.add(m.id);d.classList.toggle('on');$('#cards').innerHTML='';refresh();};box.append(d);});
   h.onclick=()=>{const all=[...box.children],on=all.every(d=>d.classList.contains('on'));
    all.forEach(d=>{if(d.classList.contains('on')===on)d.click();});};
@@ -1040,7 +1237,7 @@ def make_handler(composer):
                 if self.path == '/':
                     self.send(PAGE, 'text/html; charset=utf-8')
                 elif self.path == '/api/motifs':
-                    self.send([dict(id=m.index, name=m.name, group=m.group)
+                    self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode)
                                for m in composer.motifs])
                 elif self.path.startswith('/thumb/'):
                     motif = composer.by_index[int(self.path.split('/')[-1])]
@@ -1067,6 +1264,9 @@ def make_handler(composer):
                         rotation = rotation if rotation in ROTATIONS else 'auto'
                         self.send(composer.compose(data['ids'], data['style'],
                                                    scale, rotation))
+                    elif self.path == '/api/motif':
+                        self.send(dict(mode=composer.set_mode(int(data['id']),
+                                                              data.get('mode', ''))))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
                     else:
