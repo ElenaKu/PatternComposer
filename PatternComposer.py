@@ -371,9 +371,32 @@ def motif_canvas(root):
     return 0.0, 0.0, float(width[0]) if width else 0.0, float(height[0]) if height else 0.0
 
 
+KEEP_NAMESPACES = (SVG_NS, XLINK_NS)
+
+
+def strip_editor_data(root):
+    """Drop editor-only data (Inkscape, Sodipodi, RDF metadata ...).
+
+    Those elements and attributes live in their own XML namespaces. Once a
+    motif is pasted into the composed SVG their namespace declarations are
+    gone, and resvg refuses the file ("unknown namespace prefix 'inkscape'").
+    Nothing in them is needed for drawing, so keep only SVG and xlink.
+    """
+    def foreign(name):
+        return name.startswith('{') and name[1:].split('}', 1)[0] not in KEEP_NAMESPACES
+
+    for element in list(root.iter()):
+        for child in list(element):
+            if not isinstance(child.tag, str) or foreign(child.tag):
+                element.remove(child)
+        for key in [k for k in element.attrib if foreign(k)]:
+            del element.attrib[key]
+
+
 def load_motif(path, index, keep_background):
     tree = ET.parse(path)
     root = tree.getroot()
+    strip_editor_data(root)
     canvas = motif_canvas(root)
     prefix = f'm{index}_'
 
