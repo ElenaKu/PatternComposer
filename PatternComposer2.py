@@ -60,7 +60,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 from scipy import ndimage
 
 # --------------------------------------------------------------------------
@@ -445,32 +445,41 @@ class Layout:
             taken[wrap_index(wide, x * GRID, y * GRID)] |= wide
         return True
 
-    def tuck_fits(self, motif, size_px, x, y, flip, margin_px):
+    def tuck_fits(self, motif, size_px, x, y, flip, margin_px, any_cover=False, above=(),
+                  open_end=False):
         """Upright motif whose tucked end lies wholly on motifs already placed.
 
-        Returns the indices of the covering motifs, or None. Covers are never
-        tucked motifs themselves (no piles of heads); the hidden part may overlap
-        only the covers, the rest obeys the usual margins."""
+        Returns the indices of the covering motifs, or None. Covers are tucked
+        motifs themselves only with any_cover (a single tucked motif hides its
+        stems under its own heads). `above`: items this one will be drawn over;
+        it may overlap them, but its own end must not hide under them.
+        open_end: the end may stay uncovered for now (returns [] then).
+        The hidden part may overlap only the covers, the rest obeys the margins."""
         mask = motif.reach(size_px, flip)
         tip, _ = motif.tip(size_px, flip)
         index = wrap_index(mask, x * GRID, y * GRID)
         owner = self.owner[index]
         under = owner[tip]
         if not len(under) or (under < 0).any():
-            return None
+            if not open_end or (under >= 0).any():
+                return None
+            under = under[:0]
         hosts = np.unique(under)
-        if any(self.items[h].get('tucked') for h in hosts):
+        if any(h in above for h in hosts):
             return None
+        if not any_cover and any(self.items[h].get('tucked') for h in hosts):
+            return None
+        allowed = list(hosts) + list(above)
         if margin_px:
             wide = motif.mask(size_px, 0, flip, margin_px)
-            near = np.isin(self.owner[wrap_index(wide, x * GRID, y * GRID)], hosts)
+            near = np.isin(self.owner[wrap_index(wide, x * GRID, y * GRID)], allowed)
             near = ndimage.binary_dilation(near, iterations=margin_px)
             near = near[margin_px:-margin_px, margin_px:-margin_px]
         else:
-            near = np.isin(owner, hosts)
+            near = np.isin(owner, allowed)
         if (mask & self.blocked[index] & ~near).any():
             return None
-        if (mask & np.isin(owner, hosts)).sum() > MAX_HIDDEN * mask.sum():
+        if len(hosts) and (mask & np.isin(owner, hosts)).sum() > MAX_HIDDEN * mask.sum():
             return None
         return [int(h) for h in hosts]
 
@@ -478,7 +487,8 @@ class Layout:
         for x, y, angle, flip in points:
             self.add(motif, role, x, y, size, angle, flip, margin_px)
 
-    def add(self, motif, role, x, y, size, angle, flip, margin_px, z=None, tucked=False):
+    def add(self, motif, role, x, y, size, angle, flip, margin_px, z=None, tucked=False,
+            under=None):
         size_px = max(3, round(size * GRID))
         mask = motif.mask(size_px, angle, flip)
         if tucked:                      # keep its stem free of later motifs too
@@ -498,6 +508,7 @@ class Layout:
                                area=float(mask.sum()) / GRID ** 2))
         if tucked:
             self.items[-1]['tucked'] = motif.tuck
+            self.items[-1]['under'] = list(under or [])   # items drawn over its end
 
 
 # --------------------------------------------------------------------------
@@ -535,7 +546,10 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     # if nothing else was picked they are placed normally (upright)
     everyone = list(dict.fromkeys(roles['hero'] + roles['medium'] + roles['filler']))
     tucked = [m for m in everyone if m.tuck]
-    if len(tucked) == len(everyone):
+    # only tucked motifs picked (e.g. alliums alone): stems hide under the heads
+    # of the same motifs; a few seeds go first and get covered at the end
+    alone = len(tucked) == len(everyone)
+    if alone:
         tucked = []
     free = lambda pool: [m for m in pool if m not in tucked]
 
@@ -571,6 +585,9 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     medium_area = np.mean([m.fill for m in mediums]) * style['medium'] ** 2
     medium_count = int(np.clip(round(0.35 * style['coverage'] / medium_area / copies),
                                3 if copies == 1 else 1, 18))
+    if alone:
+        return build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count,
+                           copies, jitter, same_motif_gap)
     medium_free = free(mediums)
     source = cycle(medium_free) if medium_free else None
     for _ in range(round(medium_count * len(medium_free) / len(mediums))):
@@ -603,52 +620,8 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     #    and is drawn below it; a motif that finds no cover is left out. They are
     #    placed one by one, also in Symmetry (turned copies would not stay upright)
     if tucked:
-        plan = []
-        for motif in tucked:
-            role = next(r for r in ('hero', 'medium', 'filler') if motif in roles[r])
-            if role == 'hero':
-                count = hero_count / len(heroes)
-            else:
-                count = medium_count / len(mediums) * (1.0 if role == 'medium' else 1.5)
-            plan += [(motif, role)] * max(1, round(count * copies))
-        rng.shuffle(plan)
-        # computed once: the covers do not change in this pass (tucked motifs
-        # are never covers), every candidate is checked against the live layout
-        depth = free_distance(~layout.occupied)           # how deep inside a motif
-        room = free_distance(layout.blocked)
-        misses = {}
-        for motif, role in plan:
-            if misses.get(motif.index, 0) >= 2:           # no cover left for it
-                continue
-            size = style[role] * jitter()
-            size_px = max(3, round(size * GRID))
-            band = max(2, round(TIP_SHARE * size_px))
-            ys, xs = np.nonzero((depth >= 1.5) & (depth <= band + 2))
-            if not len(ys):
-                continue
-            best, found = None, 0
-            for p in rng.sample(range(len(ys)), min(40, len(ys))):
-                if found >= 6:
-                    break
-                flip = rng.random() < 0.5
-                _, (ox, oy) = motif.tip(size_px, flip)
-                x = ((xs[p] + 0.5 - ox) / GRID) % 1.0
-                y = ((ys[p] + 0.5 - oy) / GRID) % 1.0
-                hosts = layout.tuck_fits(motif, size_px, x, y, flip, margin_px)
-                if hosts is None:
-                    continue
-                found += 1
-                cy, cx = int(y * GRID) % GRID, int(x * GRID) % GRID
-                value = min(same_motif_gap(motif, x, y), 0.45) \
-                    + 0.5 * room[cy, cx] / GRID + 0.05 * rng.random()
-                if best is None or value > best[0]:
-                    best = (value, x, y, flip, hosts)
-            if not best:
-                misses[motif.index] = misses.get(motif.index, 0) + 1
-            else:
-                _, x, y, flip, hosts = best
-                z = min(layout.items[h]['z'] for h in hosts) - 0.5
-                layout.add(motif, role, x, y, size, 0, flip, margin_px, z=z, tucked=True)
+        plan = tuck_plan(tucked, roles, hero_count, medium_count, copies)
+        tuck_pass(layout, plan, style, rng, margin_px, jitter, same_motif_gap, False)
 
     # 4. fillers: close every hole wider than the style allows
     fillers = free(roles['filler']) or free(roles['medium']) or free(roles['hero'])
@@ -674,6 +647,183 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             size *= 0.88
         if not placed:
             dead[max(0, y - 2):y + 3, max(0, x - 2):x + 3] = True
+    return layout
+
+
+def tuck_plan(motifs, roles, hero_count, medium_count, copies, boost=1.0):
+    plan = []
+    for motif in motifs:
+        role = next(r for r in ('hero', 'medium', 'filler') if motif in roles[r])
+        if role == 'hero':
+            count = hero_count / len(roles['hero'])
+        else:
+            count = medium_count / len(roles['medium']) * (1.0 if role == 'medium' else 1.5)
+        plan += [(motif, role)] * max(1, round(count * copies * boost))
+    return plan
+
+
+def tuck_pass(layout, plan, style, rng, margin_px, jitter, same_motif_gap, any_cover):
+    """Place motifs so their end lies on motifs already there (see tuck_fits)."""
+    rng.shuffle(plan)
+    depth = room = None
+    misses = {}
+    for motif, role in plan:
+        if misses.get(motif.index, 0) >= 2:               # no cover left for it
+            continue
+        if depth is None or any_cover:                    # covers grow with any_cover
+            depth = free_distance(~layout.occupied)       # how deep inside a motif
+            room = free_distance(layout.blocked)
+        size = style[role] * jitter()
+        size_px = max(3, round(size * GRID))
+        band = max(2, round(TIP_SHARE * size_px))
+        ys, xs = np.nonzero((depth >= 1.5) & (depth <= band + 2))
+        if not len(ys):
+            continue
+        best, found = None, 0
+        for p in rng.sample(range(len(ys)), min(40, len(ys))):
+            if found >= 6:
+                break
+            flip = rng.random() < 0.5
+            _, (ox, oy) = motif.tip(size_px, flip)
+            x = ((xs[p] + 0.5 - ox) / GRID) % 1.0
+            y = ((ys[p] + 0.5 - oy) / GRID) % 1.0
+            hosts = layout.tuck_fits(motif, size_px, x, y, flip, margin_px, any_cover)
+            if hosts is None:
+                continue
+            found += 1
+            cy, cx = int(y * GRID) % GRID, int(x * GRID) % GRID
+            value = min(same_motif_gap(motif, x, y), 0.45) \
+                + 0.5 * room[cy, cx] / GRID + 0.05 * rng.random()
+            if best is None or value > best[0]:
+                best = (value, x, y, flip, hosts)
+        if not best:
+            misses[motif.index] = misses.get(motif.index, 0) + 1
+        else:
+            _, x, y, flip, hosts = best
+            z = min(layout.items[h]['z'] for h in hosts) - 0.5
+            layout.add(motif, role, x, y, size, 0, flip, margin_px, z=z, tucked=True,
+                       under=hosts)
+
+
+def cover_end(layout, prev, motifs, style, rng, margin_px):
+    """Put a motif over the uncovered end of item `prev` (its head on the stem).
+
+    Prefers a motif whose own end lands on a head already there (the chain
+    closes); otherwise its end stays open. Returns (index, closed) or None."""
+    item = layout.items[prev]
+    pmotif = next(m for m in motifs if m.index == item['motif'])
+    p_px = round(item['size'] * GRID)
+    tip, _ = pmotif.tip(p_px, item['flip'])
+    tipmap = np.zeros((GRID, GRID), bool)
+    index = wrap_index(tip, item['x'] * GRID, item['y'] * GRID)
+    sub = tipmap[index]
+    sub |= tip
+    tipmap[index] = sub
+    need = tipmap.sum()
+    ty, tx = np.nonzero(tip)
+    h0, w0 = tip.shape
+    tx = item['x'] * GRID + tx.mean() - w0 // 2
+    ty = item['y'] * GRID + ty.mean() - h0 // 2
+    p_area = pmotif.reach(p_px, item['flip']).sum()
+    fallback = None
+    for _try in range(70):
+        motif = rng.choice(motifs)
+        role = rng.choice(('hero', 'medium', 'medium', 'filler'))
+        size = style[role] * rng.uniform(0.85, 1.15)
+        size_px = max(3, round(size * GRID))
+        flip = rng.random() < 0.5
+        mask = motif.mask(size_px, 0, flip)
+        rows = np.nonzero(mask.any(axis=1))[0]
+        if not len(rows):
+            continue
+        head = np.zeros_like(mask)                        # cover with the top part
+        top = rows[:max(1, int(0.55 * len(rows)))]
+        head[top] = ndimage.binary_erosion(mask, iterations=1)[top]
+        hy, hx = np.nonzero(head)
+        if not len(hy):
+            continue
+        h, w = mask.shape
+        # the end goes near a side of the head, so chains zigzag, not stack
+        side = np.abs(hx - w / 2) + 0.5
+        k = rng.choices(range(len(hy)), weights=(side ** 2).tolist())[0]
+        x = ((tx + 0.5 - (hx[k] - w // 2)) / GRID) % 1.0
+        y = ((ty + 0.5 - (hy[k] - h // 2)) / GRID) % 1.0
+        if tipmap[wrap_index(mask, x * GRID, y * GRID)][mask].sum() < need:
+            continue
+        reach = motif.reach(size_px, flip)
+        if ((layout.owner[wrap_index(reach, x * GRID, y * GRID)] == prev)
+                & reach).sum() > MAX_HIDDEN * p_area:
+            continue
+        hosts = layout.tuck_fits(motif, size_px, x, y, flip, margin_px, True,
+                                 above=(prev,), open_end=fallback is None)
+        if hosts is None:
+            continue
+        if hosts:
+            fallback = (motif, role, x, y, size, flip, hosts)
+            break
+        fallback = (motif, role, x, y, size, flip, [])
+    if fallback is None:
+        return None
+    motif, role, x, y, size, flip, hosts = fallback
+    layout.add(motif, role, x, y, size, 0, flip, margin_px, z=item['z'] + 0.5,
+               tucked=True, under=hosts)
+    item['under'] = [len(layout.items) - 1]
+    return len(layout.items) - 1, bool(hosts)
+
+
+def rebuild(layout, keep, by_index, margin_px):
+    """Layout with only the items in `keep` (indices into layout.items)."""
+    fresh = Layout(layout.style)
+    fresh.symmetry = layout.symmetry
+    new_index = {old: new for new, old in enumerate(keep)}
+    for old in keep:
+        it = layout.items[old]
+        fresh.add(by_index[it['motif']], it['role'], it['x'], it['y'], it['size'],
+                  it['angle'], it['flip'], margin_px, z=it['z'],
+                  tucked=bool(it.get('tucked')),
+                  under=[new_index[u] for u in it.get('under', []) if u in new_index])
+    return fresh
+
+
+def build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count, copies,
+                jitter, same_motif_gap):
+    """Only tucked motifs picked (e.g. alliums alone): every end hides under a
+    head of the same motifs. Chains grow from a few seeds - each new motif puts
+    its head over the last open end - until an end lands on a head already
+    there; on the torus that can be the chain's own start. Then more motifs
+    hide their ends under the heads, and chains that never closed are dropped."""
+    motifs = list(dict.fromkeys(roles['hero'] + roles['medium'] + roles['filler']))
+    by_index = {m.index: m for m in motifs}
+    seeds = list(range(len(layout.items)))                # the heroes placed so far
+    for seed in seeds:
+        layout.items[seed]['tucked'] = by_index[layout.items[seed]['motif']].tuck
+        layout.items[seed]['under'] = []
+        end = seed
+        for _link in range(14):
+            step = cover_end(layout, end, motifs, style, rng, margin_px)
+            if step is None:
+                break
+            end, closed = step
+            if closed:
+                break
+    plan = tuck_plan(motifs, roles, hero_count, medium_count, copies, 1.2)
+    tuck_pass(layout, plan, style, rng, margin_px, jitter, lambda m, x, y: 0.45, True)
+    # drop every open end, and everything hidden under a dropped motif
+    dropped = {i for i, it in enumerate(layout.items) if not it.get('under')}
+    while True:
+        more = {i for i, it in enumerate(layout.items) if i not in dropped
+                and any(u in dropped for u in it.get('under', []))}
+        if not more:
+            break
+        dropped |= more
+    keep = [i for i in range(len(layout.items)) if i not in dropped]
+    if len(keep) < len(layout.items):
+        layout = rebuild(layout, keep, by_index, margin_px)
+    # close the holes with smaller ones
+    small = dict(style, hero=style['medium'], medium=style['filler'] * 1.3)
+    fill = [(m, r) for m in motifs for r in ('medium', 'filler')] \
+        * max(4, round(medium_count * copies))
+    tuck_pass(layout, fill, small, rng, margin_px, jitter, lambda m, x, y: 0.45, True)
     return layout
 
 
@@ -934,7 +1084,8 @@ def mesh_background(background, seed, tile_px):
 def render_tile(items, motifs_by_index, background, tile_px, mesh=None):
     canvas = mesh_background(background, mesh, tile_px) if mesh is not None \
         else Image.new('RGB', (tile_px, tile_px), background)
-    for item in sorted(items, key=lambda it: it.get('z', ROLE_ORDER[it['role']] * 10)):
+    placed = []
+    for item in items:
         motif = motifs_by_index[item['motif']]
         target = item['size'] * tile_px
         source = motif.small if target <= SMALL_PX else motif.master
@@ -947,6 +1098,28 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None):
             image = image.rotate(item['angle'], resample=Image.BICUBIC, expand=True)
         x0 = round(item['x'] * tile_px - image.width / 2)
         y0 = round(item['y'] * tile_px - image.height / 2)
+        placed.append((image, x0, y0))
+    for i in sorted(range(len(items)),
+                    key=lambda i: items[i].get('z', ROLE_ORDER[items[i]['role']] * 10)):
+        image, x0, y0 = placed[i]
+        if items[i].get('under'):
+            # a tucked end: cut away everything its covers paint over, so it lies
+            # under them whatever the drawing order (stems may hide in a ring)
+            cover = Image.new('L', image.size, 0)
+            for j in items[i]['under']:
+                other, ox, oy = placed[j]
+                alpha = other.getchannel('A')
+                for dx in (-tile_px, 0, tile_px):
+                    for dy in (-tile_px, 0, tile_px):
+                        px, py = ox + dx - x0, oy + dy - y0
+                        if px < image.width and py < image.height \
+                                and px + other.width > 0 and py + other.height > 0:
+                            layer = Image.new('L', image.size, 0)
+                            layer.paste(alpha, (px, py))
+                            cover = ImageChops.lighter(cover, layer)
+            image = image.copy()
+            image.putalpha(ImageChops.multiply(image.getchannel('A'),
+                                               ImageChops.invert(cover)))
         for dx in (-tile_px, 0, tile_px):
             for dy in (-tile_px, 0, tile_px):
                 x, y = x0 + dx, y0 + dy
