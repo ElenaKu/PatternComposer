@@ -45,7 +45,6 @@ Usage:
     python PatternComposer2.py D:\\motifs\\nordic_flora --port 8762
 """
 
-import colorsys
 import io
 import json
 import math
@@ -1052,32 +1051,36 @@ def pick_backgrounds(motifs):
 # placed on a torus so the gradient repeats seamlessly with the motifs
 # --------------------------------------------------------------------------
 MESH_FIELD_STEP = 16        # field is evaluated at 1/16 size, then upsampled
-MESH_BASE_WEIGHT = 0.35     # how strongly the base tone shows between blobs
+MESH_BASE_WEIGHT = 0.2      # how strongly the base tone shows between blobs
+MESH_SPREAD = 20            # lightness swing of the deep / light blobs (Lab L)
 
 
 def mesh_scene(background, seed):
     """Base tone (the background colour) plus a few rotated, elongated blobs."""
     rng = np.random.default_rng(seed)
-    h, l, s = colorsys.rgb_to_hls(*(np.array(background) / 255.0))
-    # keep the gradient close to the contrast-checked colour
-    spread = 0.3 * min(l, 1 - l) + 0.04
-    shift = rng.uniform(0.03, 0.08) * rng.choice([-1, 1])
+    # work in CIE LCh so the swing looks equally strong on light and dark colours
+    l0, a0, b0 = rgb_to_lab(np.array(background, dtype=np.float64))
+    c0, h0 = math.hypot(a0, b0), math.degrees(math.atan2(b0, a0))
+    spread = MESH_SPREAD
+    mid = float(np.clip(l0, 5 + spread, 97 - spread))   # very light / dark: one side
+    shift = rng.uniform(12, 25) * rng.choice([-1, 1])
 
-    def tone(dh, dl, ks):
-        rgb = colorsys.hls_to_rgb((h + dh) % 1.0, float(np.clip(l + dl, 0, 1)),
-                                  float(np.clip(s * ks, 0, 1)))
-        return np.array(rgb, np.float32) * 255.0
+    def tone(lightness, chroma, hue):
+        return np.array(lch_to_rgb(lightness, chroma, hue), np.float32)
 
     blobs = []
-    for k in range(int(rng.integers(4, 8))):
+    count = int(rng.integers(4, 7))
+    for k in range(count):
         if k % 2 == 0:      # deep tone
-            color = tone(0, -spread * rng.uniform(0.6, 1.0), rng.uniform(1.0, 1.2))
+            color = tone(mid - spread * rng.uniform(0.85, 1.0), c0 * 1.15 + 4, h0)
         else:               # light tone
-            color = tone(shift, spread * rng.uniform(0.6, 1.0), rng.uniform(0.7, 0.9))
-        major = rng.uniform(0.18, 0.40)
-        blobs.append(dict(cx=rng.random(), cy=rng.random(), major=major,
-                          minor=major * rng.uniform(0.35, 0.8), angle=rng.uniform(0, math.pi),
-                          amp=rng.uniform(0.6, 1.0), color=color))
+            color = tone(mid + spread * rng.uniform(0.85, 1.0), c0 * 0.85 + 2, h0 + shift)
+        major = rng.uniform(0.22, 0.42)
+        # spread the blob centres over the tile, so no seed ends up flat
+        cx, cy = (k + rng.uniform(0.2, 0.8)) / count, rng.random()
+        blobs.append(dict(cx=cx, cy=cy, major=major,
+                          minor=major * rng.uniform(0.4, 0.8), angle=rng.uniform(0, math.pi),
+                          amp=rng.uniform(0.8, 1.0), color=color))
     return np.array(background, np.float32), blobs
 
 
