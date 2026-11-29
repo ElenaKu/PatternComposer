@@ -177,7 +177,11 @@ def render_svg(path, longest):
 
 
 def remove_flat_background(image):
-    """Opaque image: make the flat backdrop connected to the border transparent."""
+    """Opaque image: make the flat backdrop connected to the border transparent.
+
+    The anti-aliased ring between the drawing and the backdrop is a mix of the two
+    colours; left opaque it shows as a light (or dark) fringe on another background.
+    Those pixels get a partial alpha and the colour of the drawing next to them."""
     data = np.asarray(image).copy()
     rgb = data[..., :3].astype(np.int32)
     border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
@@ -187,7 +191,44 @@ def remove_flat_background(image):
     close = np.abs(rgb - backdrop).sum(axis=-1) < 40
     labels, _ = ndimage.label(close)
     edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
-    data[np.isin(labels, edge[edge > 0]), 3] = 0
+    removed = np.isin(labels, edge[edge > 0])
+    data[removed, 3] = 0
+    # unmix the ring: colour = a * drawing + (1 - a) * backdrop
+    ring = ndimage.binary_dilation(removed, iterations=2) & ~removed
+    inner = ~(removed | ring)
+    if ring.any() and inner.any():
+        _, (iy, ix) = ndimage.distance_transform_edt(~inner, return_indices=True)
+        ry, rx = np.nonzero(ring)
+        fg = rgb[iy[ry, rx], ix[ry, rx]].astype(np.float64)
+        diff = fg - backdrop
+        norm = (diff * diff).sum(axis=1)
+        mix = ((rgb[ry, rx] - backdrop) * diff).sum(axis=1) / np.maximum(norm, 1.0)
+        a = np.where(norm > 900, np.clip(mix, 0.0, 1.0), 1.0)
+        data[ry, rx, 3] = np.round(a * 255).astype(np.uint8)
+        data[ry, rx, :3] = fg.astype(np.uint8)
+    return Image.fromarray(data, 'RGBA')
+
+
+def defringe(image, reach=4):
+    """Give edge pixels the colour of the solid drawing next to them.
+
+    Background removers keep the old backdrop mixed into the colour of the
+    semi-transparent outline pixels (grey-white for a black outline cut from
+    white paper). On a dark pattern background those pixels show as a speckled
+    light halo. Pixels within `reach` px of the solid motif take the nearest
+    solid colour (alpha is kept, so the edge stays smooth); fully transparent
+    pixels take it too, so no resampling can pull the old matte back in.
+    The outermost opaque pixel row is often contaminated as well, so colours
+    are taken from one pixel further inside."""
+    data = np.asarray(image).copy()
+    alpha = data[..., 3]
+    solid = alpha >= 250
+    core = solid & ~ndimage.binary_dilation(~solid)
+    if not core.any() or solid.all():
+        return image
+    dist, (iy, ix) = ndimage.distance_transform_edt(~core, return_indices=True)
+    fix = ~core & ((dist <= reach) | (alpha == 0))
+    data[fix, :3] = data[iy[fix], ix[fix], :3]
     return Image.fromarray(data, 'RGBA')
 
 
@@ -232,7 +273,7 @@ class Motif:
         box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
         if box is None:
             raise ValueError('image is empty')
-        image = fit(image.crop(box), MASTER_PX)
+        image = defringe(fit(image.crop(box), MASTER_PX))
         self.master = image
         self.small = fit(image, SMALL_PX)
         thumb = fit(image, THUMB_PX)
