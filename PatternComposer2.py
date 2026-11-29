@@ -33,6 +33,12 @@ Layouts (the buttons on the left):
              framework), Trailing (vines join the motifs)
   Placed     Border (band along one edge, repeats left-right) / placement
              (one bouquet), Medallion (radial mandala, a single image)
+  Collection hero print + coordinates in one palette taken from the motifs:
+             Hero (all motifs; ogee / allover / half drop / diamond / scale /
+             airy in turn), Blender (the simplest motif tossed sparsely),
+             Geometric (argyle / harlequin / chevron), Stripe (wide / ticking /
+             awning), Check (gingham / spot), Trailing (smaller motifs on vines),
+             shown together on a collection board. "More" gives the next one.
 Ordered layouts (Grid, Stripe, Lattice, Trailing) keep marked motifs upright
 but do not hide their ends.
 
@@ -48,6 +54,8 @@ Output (click a result, then "Save PNG"):
   <folder>/composed_patterns/previews/<name>_3x3.png 3 x 3 repeat (3 x 1 for a
                                                      border, none for a single image)
   <folder>/composed_patterns/layouts/<name>.json     layout (re-render later)
+  "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
+     01_hero_*.png ... 06_trailing.png (4096 px tiles), board.png, collection.json
 
 Install:
     pip install pillow numpy scipy resvg-py      (resvg-py only for SVG motifs)
@@ -109,6 +117,9 @@ STYLES = {
                     margin=0.0, hole=0.26),
     'trailing': dict(coverage=0.30, hero=0.0, medium=0.0, filler=0.0,
                      margin=0.0, hole=0.28),
+    # collection blender: one small motif tossed sparsely, all about the same size
+    'blender': dict(coverage=0.13, hero=0.10, medium=0.095, filler=0.085,
+                    margin=0.06, hole=0.30),
 }
 ORDERED = ('grid', 'stripe', 'lattice', 'trailing')
 # every layout in the browser: key -> label (the key is also the saved file's style)
@@ -1600,6 +1611,205 @@ def stroke_color(background, motifs, kind):
 
 
 # --------------------------------------------------------------------------
+# Collections: one hero print + coordinates / blenders in the same palette.
+# The motif pieces reuse the layout builders; the geometric pieces (argyle,
+# harlequin, chevron, stripe, gingham, spot) are drawn from palette colours.
+# --------------------------------------------------------------------------
+# hero layouts, one per collection in turn ("More" gives the next one)
+HERO_KINDS = ('ogee', 'dense', 'halfdrop', 'diamond', 'scale', 'airy')
+HERO_LABELS = {'ogee': 'ogee lattice', 'dense': 'allover', 'halfdrop': 'half drop',
+               'diamond': 'diamond lattice', 'scale': 'scale lattice', 'airy': 'airy'}
+# coordinates in turn: geometric / stripe / check piece of every collection
+GEO_KINDS = ('argyle', 'harlequin', 'chevron')
+STRIPE_KINDS = ('wide', 'ticking', 'awning')
+CHECK_KINDS = ('gingham', 'spot')
+# board order: hero (2 x 2), four 1 x 1 coordinates, trailing (4 x 1)
+PIECES = ('hero', 'blender', 'geometric', 'stripe', 'check', 'trailing')
+PIECE_LABELS = {'hero': 'Hero', 'blender': 'Blender', 'geometric': 'Geometric',
+                'stripe': 'Stripe', 'check': 'Check', 'trailing': 'Trailing'}
+BOARD_UNIT = 600            # px of one board cell in the saved collection board
+
+
+def melts(motifs, rgb):
+    """Worst share of a motif (mostly its rim) that melts into this colour."""
+    bg = rgb_to_lab(np.array(rgb, dtype=np.float64))
+    return max(0.7 * float(np.mean(np.linalg.norm(m.lab_edge - bg, axis=1) < 20))
+               + 0.3 * float(np.mean(np.linalg.norm(m.lab_pixels - bg, axis=1) < 20))
+               for m in motifs)
+
+
+def lab_to_lch(lab):
+    return (float(lab[0]), float(math.hypot(lab[1], lab[2])),
+            float(math.degrees(math.atan2(lab[2], lab[1])) % 360))
+
+
+def hue_gap(a, b):
+    return abs((a - b + 180) % 360 - 180)
+
+
+def collection_palette(motifs, backgrounds):
+    """Five colours every piece of the collection is made from:
+    light (ground of the blenders), tint (ground of the hero, a soft tone of
+    the main colour), main, dark and accent - the motifs' own inks."""
+    rng = np.random.default_rng(7)
+    # every motif counts the same, however large it is drawn
+    lab = np.concatenate([m.lab_pixels[rng.choice(len(m.lab_pixels), 1500)]
+                          for m in motifs])
+    k = min(6, len(lab))
+    centres = lab[np.argsort(lab[:, 0])[np.linspace(0, len(lab) - 1, k).astype(int)]]
+    for _ in range(14):                                 # small k-means in Lab
+        label = np.argmin(((lab[:, None, :] - centres[None]) ** 2).sum(-1), axis=1)
+        centres = np.array([lab[label == i].mean(axis=0) if (label == i).any()
+                            else centres[i] for i in range(k)])
+    weight = np.bincount(label, minlength=k) / len(lab)
+    inks = [(w, lab_to_lch(c)) for w, c in zip(weight, centres) if w >= 0.03] \
+        or [(1.0, lab_to_lch(lab.mean(axis=0)))]
+    middle = [ink for ink in inks if 28 <= ink[1][0] <= 82 and ink[1][1] >= 6] or inks
+    # main: the strongest hue family (several greens of a leaf count together)
+    family = lambda c: sum(w for w, o in inks if o[1] >= 6 and hue_gap(o[2], c[2]) < 35)
+    main = max(middle, key=lambda ink: (family(ink[1]), ink[0]))[1]
+    # dark: a deep tone of the main hue family (dark green leaves, not brown berries)
+    kin = [ink[1] for ink in inks if hue_gap(ink[1][2], main[2]) < 35] or [main]
+    darkest = min(kin, key=lambda c: c[0])
+    dark = (max(14.0, min(darkest[0], main[0] - 30)), min(max(darkest[1], 12.0), 28.0),
+            main[2])
+    others = [ink[1] for ink in inks if ink[1][1] > 18 and hue_gap(ink[1][2], main[2]) > 40]
+    if others:
+        accent = max(others, key=lambda c: c[1])
+    else:                       # one-colour motifs: a deeper, warmer tone of main
+        accent = (max(25.0, main[0] - 18), max(main[1], 30.0), (main[2] + 25) % 360)
+    # light: a warm cream, unless the motifs melt into it
+    light = lch_to_rgb(93, 9, 88)
+    if melts(motifs, light) >= 0.35:
+        light = backgrounds[0][1]
+    # hero ground: a soft tone of the main colour that the motifs still read on
+    tint = None
+    for l in (74, 66, 82, 58, 88):
+        rgb = lch_to_rgb(l, min(main[1] * 0.45, 16), main[2])
+        if melts(motifs, rgb) < 0.35:
+            tint = rgb
+            break
+    if tint is None:
+        tint = backgrounds[len(backgrounds) // 2][1] if len(backgrounds) > 1 \
+            else lch_to_rgb(70, min(main[1] * 0.45, 16), main[2])
+    return dict(light=tuple(light), tint=tuple(tint), main=lch_to_rgb(*main),
+                dark=lch_to_rgb(*dark), accent=lch_to_rgb(*accent))
+
+
+def mix(a, b, t):
+    return tuple(int(round(x + (y - x) * t)) for x, y in zip(a, b))
+
+
+def geo_spec(piece, kind, palette, scale=1.0):
+    """A geometric coordinate: integer repeats per tile, so it is seamless.
+    m: cells across the tile, n: cells down; colours from the palette."""
+    p = palette
+    s = lambda count: max(2, int(round(count / scale)))
+    if kind == 'argyle':                # harlequin diamonds + thin overstripes
+        m = s(4)
+        return dict(kind=kind, m=m, n=round(m * 1.6), colors=[p['dark'], p['tint']],
+                    line=p['light'], width=0.05)
+    if kind == 'harlequin':
+        m = s(4)
+        return dict(kind=kind, m=m, n=round(m * 1.4), colors=[p['main'], p['light']])
+    if kind == 'chevron':
+        m = s(4)
+        return dict(kind=kind, m=m, n=m, colors=[p['main'], p['light']])
+    if kind == 'wide':                  # broad stripe + narrow light stripe
+        return dict(kind='stripe', m=s(10), n=1, bands=[(0.74, p['main']), (0.26, p['light'])])
+    if kind == 'ticking':               # light ground, a dark stripe with pinstripes
+        return dict(kind='stripe', m=s(8), n=1,
+                    bands=[(0.46, p['light']), (0.08, p['dark']), (0.06, p['light']),
+                           (0.26, p['dark']), (0.06, p['light']), (0.08, p['dark'])])
+    if kind == 'awning':                # equal stripes + an accent pinstripe
+        return dict(kind='stripe', m=s(6), n=1,
+                    bands=[(0.44, p['tint']), (0.06, p['light']), (0.44, p['main']),
+                           (0.06, p['accent'])])
+    if kind == 'gingham':
+        m = s(8)
+        return dict(kind=kind, m=m, n=m,
+                    colors=[p['light'], mix(p['light'], p['main'], 0.5), p['main']])
+    m = s(7)                            # spot: half-drop dots
+    return dict(kind='spot', m=m, n=m, colors=[p['light'], p['accent']], radius=0.16)
+
+
+def geo_cell(spec, cw, ch):
+    """One repeat cell as an RGB array (cw x ch px, already antialiased)."""
+    ss = 4 if cw * ch < 250000 else 2
+    w, h = cw * ss, ch * ss
+    u = (np.arange(w, dtype=np.float32) + 0.5) / w
+    v = (np.arange(h, dtype=np.float32) + 0.5) / h
+    U, V = np.meshgrid(u, v)
+    kind = spec['kind']
+    if kind == 'stripe':
+        edges = np.cumsum([f for f, _ in spec['bands']])
+        edges = edges / edges[-1]
+        index = np.searchsorted(edges, U, side='right').clip(0, len(edges) - 1)
+        colors = [c for _, c in spec['bands']]
+    elif kind in ('argyle', 'harlequin'):
+        index = ((np.abs(U - 0.5) + np.abs(V - 0.5)) >= 0.5).astype(int)
+        colors = list(spec['colors'])
+        if kind == 'argyle':            # lines along the cell diagonals
+            t, r = np.abs(U - V), np.abs(U + V - 1)
+            dt, dr = np.minimum(t, 1 - t), np.minimum(r, 1 - r)
+            px = w * h / math.hypot(w, h)
+            line = np.minimum(dt, dr) * px < spec['width'] * w / 2
+            index = np.where(line, 2, index)
+            colors.append(spec['line'])
+    elif kind == 'chevron':
+        index = (np.floor((V + 0.5 * np.abs(2 * U - 1)) * 2) % 2).astype(int)
+        colors = list(spec['colors'])
+    elif kind == 'gingham':
+        index = (U < 0.5).astype(int) + (V < 0.5).astype(int)
+        colors = list(spec['colors'])
+    else:                               # spot: one dot in the middle, one on the corners
+        r = spec['radius']
+        d = np.minimum(np.hypot(U - 0.5, V - 0.5),
+                       np.hypot(np.minimum(U, 1 - U), np.minimum(V, 1 - V)))
+        index = (d < r).astype(int)
+        colors = list(spec['colors'])
+    rgb = np.array(colors, dtype=np.uint8)[index]
+    return np.asarray(Image.fromarray(rgb, 'RGB').resize((cw, ch), Image.BOX))
+
+
+def render_geo(spec, width):
+    m, n = spec['m'], spec['n']
+    cw, ch = math.ceil(width / m), math.ceil(width / n)
+    if spec['kind'] == 'stripe':        # every row is the same
+        ch = max(4, min(ch, 32))
+    cell = geo_cell(spec, cw, ch)
+    rows = n if spec['kind'] != 'stripe' else math.ceil(width / ch)
+    image = Image.fromarray(np.tile(cell, (rows, m, 1)), 'RGB')
+    return image.resize((width, width), Image.LANCZOS) if image.size != (width, width) \
+        else image
+
+
+def collection_board(previews, palette, unit=BOARD_UNIT, gap=10):
+    """The whole collection on one sheet: hero 2 x 2, four coordinates,
+    trailing across the bottom, palette chips below (like a design board)."""
+    places = {'hero': (0, 0, 2, 2), 'blender': (2, 0, 1, 1), 'geometric': (3, 0, 1, 1),
+              'stripe': (2, 1, 1, 1), 'check': (3, 1, 1, 1), 'trailing': (0, 2, 4, 1)}
+    chip = unit // 4
+    width = 4 * unit + 5 * gap
+    sheet = Image.new('RGB', (width, 3 * unit + 4 * gap + chip + gap), (250, 248, 244))
+    for piece, tile in previews.items():
+        c, r, cols, rows = places[piece]
+        small = tile.resize((unit, unit), Image.LANCZOS)
+        area = Image.new('RGB', (cols * unit + (cols - 1) * gap, rows * unit + (rows - 1) * gap))
+        for y in range(0, area.height, unit):
+            for x in range(0, area.width, unit):
+                area.paste(small, (x, y))
+        sheet.paste(area, (gap + c * (unit + gap), gap + r * (unit + gap)))
+    draw = ImageDraw.Draw(sheet)
+    y = 3 * unit + 4 * gap
+    for i, name in enumerate(('light', 'tint', 'main', 'dark', 'accent')):
+        x = gap + i * (chip + gap)
+        draw.rounded_rectangle((x, y, x + chip, y + chip), radius=chip // 6,
+                               fill=tuple(palette[name]), outline=(205, 199, 189))
+    return sheet
+
+
+# --------------------------------------------------------------------------
 # Rendering
 # --------------------------------------------------------------------------
 def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=None,
@@ -1750,6 +1960,8 @@ def score_mosaic(mask):
 
 
 def render_result(result, motifs_by_index, width):
+    if result.get('geo'):
+        return render_geo(result['geo'], width)
     tiling = result.get('tiling')
     if not tiling:
         return render_tile(result['items'], motifs_by_index, result['background'], width,
@@ -1772,6 +1984,8 @@ class Composer:
         self.by_index = {m.index: m for m in self.motifs}
         self.results = {}
         self.counter = 0
+        self.collections = {}
+        self.collection_count = 0
         self.lock = threading.Lock()
         self.settings_path = root / OUTPUT_DIR / SETTINGS_FILE
         try:
@@ -1804,6 +2018,8 @@ class Composer:
                 print(f'  skipped {motif.path.name}: {error}')
         if not motifs:
             raise ValueError('No usable motifs selected.')
+        if style_name == 'collection':
+            return self.collection(motifs, scale, rotation, bg)
         if style_name not in LAYOUTS:
             raise ValueError(f'unknown layout: {style_name}')
         roles = assign_roles(motifs)
@@ -1931,6 +2147,140 @@ class Composer:
                        ' Tossed, One-way, Two-way), Symmetry, Border or Medallion for that.')
         return dict(results=output, warning=warning)
 
+    def collection(self, motifs, scale=1.0, rotation='auto', bg='flat'):
+        """One coordinated collection: a hero print with all the motifs, a tossed
+        blender of the simplest motif, a trailing version of the smaller motifs
+        and three geometric coordinates (geometric, stripe, check), all made from
+        one palette taken from the motifs."""
+        number = self.collection_count
+        self.collection_count += 1
+        roles = assign_roles(motifs)
+        backgrounds = pick_backgrounds(motifs)
+        palette = collection_palette(motifs, backgrounds)
+        new_rng = lambda: random.Random(random.getrandbits(48))
+        started = time.time()
+        notes = set()
+
+        def best(make, count):
+            options = []
+            for _ in range(count):
+                layout = make(new_rng())
+                options.append((score_layout(layout, self.by_index), layout))
+            (score, detail), layout = max(options, key=lambda o: o[0][0])
+            notes.add(layout.note)
+            return layout, score, detail
+
+        # hero: every motif, a structured or allover layout in turn
+        hero_kind = HERO_KINDS[number % len(HERO_KINDS)]
+        if hero_kind in LATTICES:
+            make = lambda rng: build_lattice(roles, rng, hero_kind, scale, rotation)
+        elif hero_kind == 'halfdrop':
+            make = lambda rng: build_grid(roles, rng, scale, rotation, 'halfdrop')
+        else:
+            make = lambda rng: build_scatter(roles, hero_kind, rng, None, scale, rotation)
+        hero = best(make, CANDIDATES // 3)
+
+        # blender: the simplest motif alone, small, tossed sparsely
+        simple = min(motifs, key=lambda m: m.complexity)
+        alone = {'hero': [simple], 'medium': [simple], 'filler': [simple]}
+        blender = best(lambda rng: build_scatter(alone, 'blender', rng, None, scale,
+                                                 'off' if rotation == 'off' else 'free'), 12)
+
+        # trailing: the smaller motifs (the hero motifs too if nothing else) on vines
+        rest = [m for m in motifs if m not in roles['hero']] or motifs
+        trail = best(lambda rng: build_trailing(assign_roles(rest), rng, scale, rotation), 10)
+
+        pieces = []
+        grounds = dict(hero=palette['tint'], blender=palette['light'],
+                       trailing=palette['light'])
+        for piece, (layout, score, detail) in (('hero', hero), ('blender', blender),
+                                               ('trailing', trail)):
+            ground = grounds[piece]
+            # keep the motifs readable: fall back to a checked palette ground
+            if melts(motifs, ground) >= 0.35:
+                ground = backgrounds[len(backgrounds) // 2][1] if piece == 'hero' \
+                    else backgrounds[0][1]
+            strokes = layout.strokes
+            kind = HERO_LABELS[hero_kind] if piece == 'hero' else None
+            pieces.append((piece, kind, dict(
+                items=layout.items, background=tuple(ground), score=round(score, 1),
+                detail=detail, strokes=strokes, repeat='xy', tiling=None,
+                # lattice lines and vines in the palette: dark on the hero, main on cream
+                stroke_color=(palette['dark'] if piece == 'hero' else palette['main'])
+                if strokes else None,
+                mesh=random.getrandbits(31) if bg == 'mesh' else None)))
+        for piece, kinds in (('geometric', GEO_KINDS), ('stripe', STRIPE_KINDS),
+                             ('check', CHECK_KINDS)):
+            kind = kinds[number % len(kinds)]
+            spec = geo_spec(piece, kind, palette, scale)
+            pieces.append((piece, kind, dict(items=[], background=tuple(palette['light']),
+                                             score=0.0, detail={}, strokes=None, repeat='xy',
+                                             tiling=None, geo=spec, mesh=None)))
+        pieces.sort(key=lambda p: PIECES.index(p[0]))
+
+        self.counter += 1
+        collection_key = 'c' + str(self.counter)
+        output = []
+        for piece, kind, result in pieces:
+            self.counter += 1
+            key = str(self.counter)
+            result.update(style='collection_' + piece, kind=kind, piece=piece,
+                          background_name=piece, collection=collection_key)
+            buffer = io.BytesIO()
+            render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
+            result['preview'] = buffer.getvalue()
+            self.results[key] = result
+            label = PIECE_LABELS[piece] + (f' · {kind}' if kind else '')
+            output.append(dict(id=key, score=round(result['score']), label=label,
+                               background=piece, repeat='xy', piece=piece))
+        self.collections[collection_key] = dict(
+            pieces=[o['id'] for o in output], palette=palette, hero=hero_kind,
+            motifs=[m.index for m in motifs])
+        print(f'  collection {collection_key} ({HERO_LABELS[hero_kind]}) in '
+              f'{time.time() - started:.1f}s')
+        warning = ''
+        if 'ends' in notes or 'untucked' in notes:
+            warning = ('Some pieces keep marked motifs upright but cannot hide their ends'
+                       ' (lattice, half drop and trailing layouts never do).')
+        return dict(results=output, warning=warning, collection=collection_key,
+                    palette=['#%02x%02x%02x' % tuple(palette[n])
+                             for n in ('light', 'tint', 'main', 'dark', 'accent')])
+
+    def save_collection(self, key):
+        """Every piece as a 4096 px tile + the collection board + palette."""
+        collection = self.collections[key]
+        out = self.root / OUTPUT_DIR / 'collections'
+        stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+        number = 1
+        while (out / f'{stem}_collection_{number:03d}').exists():
+            number += 1
+        folder = out / f'{stem}_collection_{number:03d}'
+        folder.mkdir(parents=True)
+        previews, files = {}, []
+        for i, piece_key in enumerate(collection['pieces'], 1):
+            result = self.results[piece_key]
+            piece = result['piece']
+            name = f'{i:02d}_{piece}' + (f'_{result["kind"]}'.replace(' ', '_')
+                                         if result.get('kind') else '')
+            tile = render_result(result, self.by_index, TILE_PX)
+            tile.save(folder / f'{name}.png', dpi=(300, 300))
+            previews[piece] = Image.open(io.BytesIO(result['preview'])).convert('RGB')
+            color = result.get('stroke_color')
+            files.append(dict(file=f'{name}.png', piece=piece, kind=result.get('kind'),
+                              background='#%02x%02x%02x' % tuple(result['background']),
+                              geo=result.get('geo'), mesh_seed=result.get('mesh'),
+                              strokes=result.get('strokes'),
+                              stroke_color='#%02x%02x%02x' % tuple(color) if color else None,
+                              items=[dict(it, file=self.by_index[it['motif']].path.relative_to(
+                                  self.root).as_posix()) for it in result['items']]))
+        collection_board(previews, collection['palette']).save(folder / 'board.png')
+        palette = {n: '#%02x%02x%02x' % tuple(c) for n, c in collection['palette'].items()}
+        (folder / 'collection.json').write_text(json.dumps(
+            dict(name=folder.name, hero=collection['hero'], palette=palette, tile_px=TILE_PX,
+                 pieces=files), indent=1), encoding='utf-8')
+        print(f'  saved collection {folder}')
+        return str(folder)
+
     def save(self, key):
         result = self.results[key]
         out = self.root / OUTPUT_DIR
@@ -2009,27 +2359,33 @@ button:disabled{opacity:.45;cursor:default}
 .card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
 #status{margin:0 0 12px;color:#7a7266;min-height:20px}
 #status.warn{color:#a3271b;background:#fbe4df;border:1px solid #efb3a8;border-radius:8px;padding:8px 12px}
+#cards.board{grid-template-columns:repeat(4,1fr);gap:10px}
+#cards.board .card{background-size:100% auto;border-radius:6px}
+#cards.board .card.hero{grid-column:span 2;grid-row:span 2;background-size:50% auto}
+#cards.board .card.trailing{grid-column:span 4;aspect-ratio:4/1;background-size:25% auto}
+#coll{display:none;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
+#coll .chip{width:30px;height:30px;border-radius:7px;border:1px solid #cfc8bb}
 #zoom{position:fixed;inset:0;display:none;background-size:34% auto;background-color:#e9e5dd;z-index:5}
 #zoombar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 #zoombar .ghost{background:#eee8de;color:#26221d}
 </style></head><body>
 <div id="side"><div id="bar">
-<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
-<div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="cards"></div></div>
+<div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null,opts={scale:'1',rotation:'auto',bg:'flat'};
+let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'};
 const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=t;$('#status').classList.toggle('warn',!!warn);};
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
 function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
-function refresh(){$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
+function refresh(){if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
 fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
@@ -2053,7 +2409,10 @@ document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentEl
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
  const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg})});const data=await r.json();
  if(data.error){status(data.error,true);refresh();return;}
- $('#cards').innerHTML='';data.results.forEach(c=>{const d=document.createElement('div');d.className='card';
+ $('#cards').innerHTML='';$('#cards').classList.toggle('board',!!data.collection);collection=data.collection||null;
+ $('#coll').style.display=collection?'flex':'none';
+ $('#chips').innerHTML=(data.palette||[]).map(c=>'<span class="chip" title="'+c+'" style="display:inline-block;background:'+c+'"></span>').join(' ');
+ data.results.forEach(c=>{const d=document.createElement('div');d.className='card';if(c.piece)d.classList.add(c.piece);
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
   if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
   d.onclick=()=>{current=c.id;const z=$('#zoom').style;z.backgroundImage=d.style.backgroundImage;
@@ -2061,7 +2420,11 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
    z.backgroundPosition=c.repeat==='xy'?'0 0':'center';z.display='block';};
   $('#cards').append(d);});
  if(data.warning)status(data.warning,true);
+ else if(collection)status('Collection: hero + coordinates in one palette. Click a piece to see its repeat, or save the whole collection. More gives another one.');
  else status('Best '+data.results.length+' layouts. Click one to see the repeat and save it.');refresh();};
+$('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (6 tiles)...';
+ const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection})});const data=await r.json();
+ b.disabled=false;b.textContent='Save collection';status(data.error||('Collection saved: '+data.path));};
 $('#close').onclick=()=>$('#zoom').style.display='none';
 $('#save').onclick=async()=>{$('#save').disabled=true;$('#save').textContent='Saving...';
  const r=await fetch('/api/save',{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
@@ -2122,6 +2485,8 @@ def make_handler(composer):
                                                               data.get('mode', ''))))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
+                    elif self.path == '/api/save_collection':
+                        self.send(dict(path=composer.save_collection(data['id'])))
                     else:
                         self.send(dict(error='unknown request'), code=404)
             except Exception as error:
