@@ -2,7 +2,7 @@
 """
 PatternComposer 2 - seamless PNG patterns from a folder of motifs (SVG + PNG).
 
-You pick motifs in the browser, choose one of three styles and press
+You pick motifs in the browser, choose a layout and press
 "Compose". The program builds many layouts, scores every one of them against
 surface-pattern design rules and shows only the best six.
 
@@ -25,7 +25,18 @@ composed_patterns/motif_settings.json):
   * quality score: holes, stripes ("tracking"), density, repeats of the same
     motif side by side, colour balance, hero spacing, size hierarchy
 
-Styles: Dense, Airy, Grid, Symmetry and Mosaic. Symmetry keeps every motif
+Layouts (the buttons on the left):
+  Scatter    Dense, Airy, Packed (allover, motifs overlap), Spaced (sparse),
+             Tossed (turned every way), One-way (directional), Two-way (up/down)
+  Repeat     Grid (picked by score), Full drop, Half drop, Half brick, Mirror
+  Structure  Symmetry, Mosaic, Stripe, Lattice (ogee / diamond / scale
+             framework), Trailing (vines join the motifs)
+  Placed     Border (band along one edge, repeats left-right) / placement
+             (one bouquet), Medallion (radial mandala, a single image)
+Ordered layouts (Grid, Stripe, Lattice, Trailing) keep marked motifs upright
+but do not hide their ends.
+
+Styles in detail: Symmetry keeps every motif
 whole and repeats it by turns and mirrors (pinwheel, half-turn, mirror,
 rosette). Mosaic works like Repper: a piece of a
 scattered layout is mirrored over the plane (mirror, square, hexagon and
@@ -34,7 +45,8 @@ Hexagon and triangle tiles are rectangular, not square - that is correct.
 
 Output (click a result, then "Save PNG"):
   <folder>/composed_patterns/<name>.png              4096 px tile, 300 DPI
-  <folder>/composed_patterns/previews/<name>_3x3.png 3 x 3 repeat
+  <folder>/composed_patterns/previews/<name>_3x3.png 3 x 3 repeat (3 x 1 for a
+                                                     border, none for a single image)
   <folder>/composed_patterns/layouts/<name>.json     layout (re-render later)
 
 Install:
@@ -59,7 +71,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 from scipy import ndimage
 
 # --------------------------------------------------------------------------
@@ -85,6 +97,28 @@ STYLES = {
                  margin=0.028, hole=0.15),
     'grid': dict(coverage=0.40, hero=0.0, medium=0.0, filler=0.0,
                  margin=0.0, hole=0.16),
+    # allover / packed: drawn 18 % larger than placed, so motifs overlap a little
+    'packed': dict(coverage=0.60, hero=0.30, medium=0.19, filler=0.085,
+                   margin=0.0, hole=0.07, grow=1.18),
+    'spaced': dict(coverage=0.20, hero=0.22, medium=0.14, filler=0.065,
+                   margin=0.05, hole=0.30),
+    # ordered layouts (scored like Grid: no penalty for rows and lines)
+    'stripe': dict(coverage=0.36, hero=0.0, medium=0.0, filler=0.0,
+                   margin=0.0, hole=0.30),
+    'lattice': dict(coverage=0.32, hero=0.0, medium=0.0, filler=0.0,
+                    margin=0.0, hole=0.26),
+    'trailing': dict(coverage=0.30, hero=0.0, medium=0.0, filler=0.0,
+                     margin=0.0, hole=0.28),
+}
+ORDERED = ('grid', 'stripe', 'lattice', 'trailing')
+# every layout in the browser: key -> label (the key is also the saved file's style)
+LAYOUTS = {
+    'dense': 'Dense', 'airy': 'Airy', 'packed': 'Packed', 'spaced': 'Spaced',
+    'tossed': 'Tossed', 'oneway': 'One-way', 'twoway': 'Two-way',
+    'grid': 'Grid', 'fulldrop': 'Full drop', 'halfdrop': 'Half drop',
+    'brick': 'Half brick', 'mirror': 'Mirror', 'symmetry': 'Symmetry',
+    'mosaic': 'Mosaic', 'stripe': 'Stripe', 'lattice': 'Lattice',
+    'trailing': 'Trailing', 'border': 'Border', 'medallion': 'Medallion',
 }
 SQRT3 = math.sqrt(3.0)
 # Mosaic (kaleidoscope) tilings, Repper-style: a piece of a scattered layout is
@@ -103,6 +137,11 @@ SYMMETRIES = {
     'mirror': 0.80,         # two mirrors, motifs flipped not cut (pmm)
     'rosette': 0.62,        # quarter-turns + mirrors (p4m)
 }
+# radial (medallion) symmetries about the tile centre: name -> (turns, mirrored)
+RADIAL = {'radial6': (6, False), 'mandala6': (6, True), 'mandala8': (8, True)}
+# size factor of every symmetry (Symmetry style ones above + the others)
+SYMMETRY_SIZE = dict(SYMMETRIES, twoway=1.0, radial6=0.62, mandala6=0.50, mandala8=0.42)
+KIND_LABELS = {'radial6': 'radial 6', 'mandala6': 'mandala 6', 'mandala8': 'mandala 8'}
 ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}
 # per-motif setting (chosen in the browser, kept in motif_settings.json):
 #   ''        turns as the Rotation option says
@@ -425,8 +464,18 @@ def orbit(symmetry, x, y, angle, flip, size):
     """All copies of one placement under the layout symmetry (whole motifs)."""
     points = [(x, y, angle, flip)]
     dx, dy = x - 0.5, y - 0.5
-    if symmetry == 'halfturn':
+    if symmetry in ('halfturn', 'twoway'):
         points = [(x, y, angle, flip), (1 - x, 1 - y, angle + 180, flip)]
+    elif symmetry in RADIAL:            # medallion: turns about the tile centre
+        turns, mirrored = RADIAL[symmetry]
+        points = []
+        for k in range(turns):
+            t = 2 * math.pi * k / turns
+            c, s = math.cos(t), math.sin(t)
+            points.append((0.5 + dx * c + dy * s, 0.5 - dx * s + dy * c,
+                           angle + 360 * k / turns, flip))
+        if mirrored:
+            points += [(1 - px, py, -pa, not pf) for px, py, pa, pf in points]
     elif symmetry == 'mirror':
         points = [(x, y, angle, flip), (1 - x, y, -angle, not flip),
                   (x, 1 - y, 180 - angle, not flip), (1 - x, 1 - y, angle + 180, flip)]
@@ -454,19 +503,28 @@ def orbit(symmetry, x, y, angle, flip, size):
 
 
 def motif_orbit(motif, symmetry, x, y, angle, flip, size):
-    """orbit(), but upright-only motifs stay upright in every copy."""
+    """orbit(), but upright-only motifs stay upright in every copy (Two-way
+    turns them upside down - that is the point of a two-way layout)."""
     points = orbit(symmetry, x, y, angle, flip, size)
-    return [(px, py, 0, pf) for px, py, pa, pf in points] if motif.fixed else points
+    if not motif.fixed:
+        return points
+    if symmetry == 'twoway':
+        return [(px, py, 180 if pa % 360 == 180 else 0, pf) for px, py, pa, pf in points]
+    return [(px, py, 0, pf) for px, py, pa, pf in points]
 
 
 class Layout:
-    def __init__(self, style):
+    def __init__(self, style, region=None):
         self.style = style
         self.symmetry = None
         self.note = None                        # why the layout is not as asked
         self.items = []                         # dicts, positions in tile units
+        self.region = region                    # cells motifs may use (None: all)
+        self.strokes = None                     # lines drawn under the motifs
+        self.repeat = 'xy'                      # 'xy' seamless, 'x' border, 'none'
         self.occupied = np.zeros((GRID, GRID), bool)
-        self.blocked = np.zeros((GRID, GRID), bool)   # occupied + margins
+        self.blocked = np.zeros((GRID, GRID), bool) if region is None \
+            else ~region                         # occupied + margins
         self.owner = np.full((GRID, GRID), -1, int)   # item index on every cell
 
     def fits(self, mask, x, y):
@@ -555,14 +613,18 @@ class Layout:
 # --------------------------------------------------------------------------
 # Layout builders
 # --------------------------------------------------------------------------
-def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='auto'):
+def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='auto',
+                  region=None, centre=False):
+    """region: cells the motifs must stay in (Border, Medallion); centre: the
+    first hero goes in the middle of the tile."""
     style = dict(STYLES[style_name])
-    layout = Layout(style_name)
+    layout = Layout(style_name, region)
     layout.symmetry = symmetry
     copies = len(orbit(symmetry, 0.31, 0.17, 0, False, 0.01))
+    area = 1.0 if region is None else float(region.mean())
     if symmetry:
-        style['hero'] *= SYMMETRIES[symmetry]
-        style['medium'] *= SYMMETRIES[symmetry]
+        style['hero'] *= SYMMETRY_SIZE[symmetry]
+        style['medium'] *= SYMMETRY_SIZE[symmetry]
     for role in ('hero', 'medium', 'filler'):          # user size: S / M / L / XL
         style[role] = min(style[role] * scale, 0.62)
     margin_px = max(1, round(style['margin'] * GRID))
@@ -597,11 +659,23 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     # 1. heroes: best-candidate sampling -> even spread, no rows / columns
     heroes = roles['hero']
     hero_area = np.mean([m.fill for m in heroes]) * style['hero'] ** 2
-    hero_count = int(np.clip(round(0.5 * style['coverage'] / hero_area / copies),
+    hero_count = int(np.clip(round(0.5 * style['coverage'] * area / hero_area / copies),
                              2 if copies == 1 else 1, 7))
     hero_free = free(heroes)
     source = cycle(hero_free) if hero_free else None
-    for _ in range(round(hero_count * len(hero_free) / len(heroes))):
+    todo = round(hero_count * len(hero_free) / len(heroes))
+    if centre and hero_free:
+        motif = next(source)
+        size = style['hero'] * 1.15
+        for _try in range(8):
+            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+            points = motif_orbit(motif, symmetry, 0.5, 0.5, angle, flip, size)
+            if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
+                layout.add_orbit(motif, 'hero', points, size, margin_px)
+                todo -= 1
+                break
+            size *= 0.9
+    for _ in range(todo):
         motif = next(source)
         size = style['hero'] * jitter()
         best = None
@@ -624,14 +698,14 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     # 2. mediums: drop into the widest gaps, away from copies of themselves
     mediums = roles['medium']
     medium_area = np.mean([m.fill for m in mediums]) * style['medium'] ** 2
-    medium_count = int(np.clip(round(0.35 * style['coverage'] / medium_area / copies),
+    medium_count = int(np.clip(round(0.35 * style['coverage'] * area / medium_area / copies),
                                3 if copies == 1 else 1, 18))
     if alone:
         seeds = len(layout.items)
         done = build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count,
                            copies, jitter, same_motif_gap)
         if done is not None:
-            return done
+            return grown(done, style)
         # no end could be hidden (e.g. the top end of a flower on a stem): never
         # an empty tile - lay the motifs out the usual way, upright
         layout = rebuild(layout, list(range(seeds)), {m.index: m for m in everyone},
@@ -696,6 +770,16 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             size *= 0.88
         if not placed:
             dead[max(0, y - 2):y + 3, max(0, x - 2):x + 3] = True
+    return grown(layout, style)
+
+
+def grown(layout, style):
+    """Packed: motifs are drawn larger than placed, so they overlap a little
+    (tucked motifs keep their size, their end stays under the cover)."""
+    if style.get('grow'):
+        for item in layout.items:
+            if not item.get('tucked'):
+                item['size'] *= style['grow']
     return layout
 
 
@@ -823,7 +907,7 @@ def cover_end(layout, prev, motifs, style, rng, margin_px):
 def rebuild(layout, keep, by_index, margin_px, plain=False):
     """Layout with only the items in `keep` (indices into layout.items).
     plain: forget the tucked ends (items placed the usual way)."""
-    fresh = Layout(layout.style)
+    fresh = Layout(layout.style, layout.region)
     fresh.symmetry = layout.symmetry
     new_index = {old: new for new, old in enumerate(keep)}
     for old in keep:
@@ -880,14 +964,21 @@ def build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count, 
     return layout
 
 
-def build_grid(roles, rng, scale=1.0, rotation='auto'):
-    """Ordered repeat: half-drop (preferred), brick or straight lattice."""
+def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
+    """Ordered repeat: half-drop (preferred), brick or straight lattice.
+    kind: force one ('straight' = full drop, 'halfdrop', 'brick') or 'mirror' -
+    a full drop where every motif is mirrored in the next column (and turned
+    upside down in the next row, unless it is marked upright)."""
     layout = Layout('grid')
     if any(m.tuck for m in roles['hero'] + roles['medium'] + roles['filler']):
-        layout.note = 'grid'                    # the lattice does not tuck ends
+        layout.note = 'ends'                    # the lattice does not tuck ends
     mains = list(dict.fromkeys(roles['hero'] + roles['medium']))
     fillers = [m for m in roles['filler'] if m not in mains]
-    kind = rng.choices(('halfdrop', 'brick', 'straight'), weights=(5, 3, 2))[0]
+    mirrored = kind == 'mirror'
+    vertical = mirrored and rng.random() < 0.6
+    if mirrored:
+        kind = 'straight'
+    kind = kind or rng.choices(('halfdrop', 'brick', 'straight'), weights=(5, 3, 2))[0]
     # equal visual weight: same painted area for every motif; the lattice gets
     # fewer, larger cells when the user asks for bigger motifs
     wanted = 0.125 * scale
@@ -911,11 +1002,16 @@ def build_grid(roles, rng, scale=1.0, rotation='auto'):
                 y += cell / 2
             if kind == 'brick' and row % 2:
                 x += cell / 2
-            motif = order[k]
-            k += 1
+            if mirrored:                    # one motif per 2 x 2 block, mirrored
+                motif = order[(row // 2) * (cells // 2) + col // 2]
+                down = vertical and row % 2 == 1 and not motif.fixed
+                flip, angle = (col % 2 == 1) != down, 180 if down else 0
+            else:
+                motif = order[k]
+                k += 1
+                flip = mirror and (row + col) % 2 == 1
+                angle = pick_angle(motif, rng, rotation) if turning else 0
             size = min(math.sqrt(target_area / max(motif.fill, 0.05)), limit)
-            flip = mirror and (row + col) % 2 == 1
-            angle = pick_angle(motif, rng, rotation) if turning else 0
             layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, flip, 1)
     if fillers:
         # one small motif in every gap of the lattice - all of them or none
@@ -940,6 +1036,280 @@ def build_grid(roles, rng, scale=1.0, rotation='auto'):
     return layout
 
 
+def main_pools(roles):
+    """Motifs for the cells of an ordered layout + separate small accents."""
+    mains = list(dict.fromkeys(roles['hero'] + roles['medium']))
+    fillers = [m for m in roles['filler'] if m not in mains]
+    return mains, fillers
+
+
+def shuffled_cycle(pool, rng):
+    order = []
+    while True:
+        if not order:
+            order = pool[:]
+            rng.shuffle(order)
+        yield order.pop()
+
+
+def equal_size(motif, wanted, limit):
+    """Same painted area for every motif (a dot is drawn larger than a leaf)."""
+    return min(math.sqrt(wanted ** 2 / max(motif.fill, 0.05)), limit)
+
+
+def add_accents(layout, fillers, points, cell, offset=0):
+    """One small motif on every point (all or none, so the rhythm stays)."""
+    for size in (0.30 * cell, 0.24 * cell, 0.19 * cell):
+        plan = [(fillers[(i + offset) % len(fillers)], x % 1.0, y % 1.0)
+                for i, (x, y) in enumerate(points)]
+        if all(layout.fits(m.mask(max(3, round(size * GRID)), 0, False, 1), x, y)
+               for m, x, y in plan):
+            for m, x, y in plan:
+                layout.add(m, 'filler', x, y, size, 0, False, 0)
+            return
+
+
+def build_stripe(roles, rng, scale=1.0, rotation='auto'):
+    """Stripe: motifs in horizontal bands, small accents in narrow bands between."""
+    layout = Layout('stripe')
+    if any(m.tuck for pool in roles.values() for m in pool):
+        layout.note = 'ends'
+    mains, fillers = main_pools(roles)
+    pairs = max(1, round(2.2 / scale))
+    bands = []                                  # (centre y, height, accent?)
+    if fillers:
+        for p in range(pairs):
+            y0, h = p / pairs, 1.0 / pairs
+            bands += [(y0 + 0.34 * h, 0.68 * h, False), (y0 + 0.84 * h, 0.32 * h, True)]
+    else:
+        count = 2 * pairs
+        bands = [((b + 0.5) / count, 1.0 / count, False) for b in range(count)]
+    shift = rng.random()
+    turning = rotation in ('tilt', 'free')
+    single = rng.random() < 0.5                 # one motif per band, or all mixed
+    source = shuffled_cycle(mains, rng)
+    accent = shuffled_cycle(fillers, rng) if fillers else None
+    lines = []
+    for b, (yc, h, is_accent) in enumerate(bands):
+        cap = (0.72 if is_accent else 0.86) * h * (0.8 if turning else 1.0)
+        n = max(1, round(1.0 / (cap * (1.7 if is_accent else 1.15))))
+        if is_accent:
+            order = [next(accent) for _ in range(n)]
+        elif single:
+            order = [next(source)] * n
+        else:
+            if len(mains) <= n:                 # whole runs of the motif sequence
+                n = max(len(mains), round(n / len(mains)) * len(mains))
+            order = [next(source) for _ in range(n)]
+        cap = min(cap, 0.92 / n)
+        offset = rng.random() / n
+        y = (yc + shift) % 1.0
+        flip_all = rng.random() < 0.5
+        for i in range(n):
+            motif = order[i]
+            size = equal_size(motif, (0.42 if is_accent else 0.62) * h, cap)
+            angle = pick_angle(motif, rng, rotation) if turning else 0
+            flip = flip_all != (i % 2 == 1) if single else rng.random() < 0.5
+            layout.add(motif, 'filler' if is_accent else 'medium',
+                       ((i + 0.5) / n + offset) % 1.0, y, size, angle, flip, 1)
+        if is_accent:
+            lines += [(yc - h / 2 + shift) % 1.0, (yc + h / 2 + shift) % 1.0]
+    if lines and rng.random() < 0.5:             # ribbons: thin lines along the accents
+        layout.strokes = dict(kind='lines', ys=lines, width=0.0035)
+    return layout
+
+
+LATTICES = ('ogee', 'diamond', 'scale')
+
+
+def lattice_cells(kind, scale):
+    """Framework geometry: (stroke spec, cell centres, crossing points, cell size)."""
+    if kind == 'diamond':
+        m = max(1, round(2.1 / scale))
+        cells = [(i / m, j / m) for i in range(m) for j in range(m)] \
+            + [((i + 0.5) / m, (j + 0.5) / m) for i in range(m) for j in range(m)]
+        nodes = [((i + 0.5) / m, j / m) for i in range(m) for j in range(m)] \
+            + [(i / m, (j + 0.5) / m) for i in range(m) for j in range(m)]
+        return dict(kind=kind, m=m, width=0.0045), cells, nodes, 0.52 / m
+    if kind == 'ogee':
+        m = max(2, round(3.2 / scale))
+        q = max(1, round(m / 2.6))
+        cells = [(k / m, (0.25 + 0.5 * j) / q) for k in range(m) for j in range(2 * q)] \
+            + [((k + 0.5) / m, 0.5 * j / q) for k in range(m) for j in range(2 * q)]
+        nodes = [(k / m, 0.5 * j / q) for k in range(m) for j in range(2 * q)] \
+            + [((k + 0.5) / m, (0.25 + 0.5 * j) / q) for k in range(m) for j in range(2 * q)]
+        return dict(kind=kind, m=m, q=q, width=0.0045), cells, nodes, \
+            0.62 * min(1.0 / m, 0.5 / q)
+    m = max(2, round(3.1 / scale))                 # scale: rows of fish scales
+    r = 0.5 / m
+    cells, nodes = [], []
+    for j in range(2 * m):
+        for i in range(m):
+            cx = (i + 0.5 * (j % 2)) / m
+            cells.append((cx, j * r + 0.22 * r))
+            nodes.append((cx, (j + 1) * r))
+    return dict(kind=kind, m=m, width=0.004), cells, nodes, 1.15 * r
+
+
+def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
+    """Ogee / diamond / scale: a drawn framework, one motif inside every cell
+    and small accents on the crossings."""
+    layout = Layout('lattice')
+    if any(m.tuck for pool in roles.values() for m in pool):
+        layout.note = 'ends'
+    mains, fillers = main_pools(roles)
+    spec, cells, nodes, limit = lattice_cells(kind, scale)
+    turning = rotation in ('tilt', 'free')
+    if turning:
+        limit *= 0.85
+    source = shuffled_cycle(mains, rng)
+    mirror = rng.random() < 0.5
+    for k, (x, y) in enumerate(cells):
+        motif = next(source)
+        size = equal_size(motif, 0.78 * limit, limit)
+        angle = pick_angle(motif, rng, rotation) if turning else 0
+        layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, mirror and k % 2 == 1, 1)
+    if fillers:
+        add_accents(layout, fillers, nodes, limit, rng.randrange(len(fillers)))
+    layout.strokes = spec
+    return layout
+
+
+def vine_y(vine, x):
+    """A seamless wavy vine: y and slope at x (x may be any number)."""
+    y0, a1, k1, p1, a2, k2, p2 = vine
+    t1, t2 = 2 * math.pi * k1 * x + p1, 2 * math.pi * k2 * x + p2
+    return (y0 + a1 * np.sin(t1) + a2 * np.sin(t2),
+            a1 * 2 * math.pi * k1 * np.cos(t1) + a2 * 2 * math.pi * k2 * np.cos(t2))
+
+
+def build_trailing(roles, rng, scale=1.0, rotation='auto'):
+    """Trailing / meander: wavy vines cross the tile; every motif sits on a
+    short stem growing from a vine. Upright motifs grow upwards."""
+    layout = Layout('trailing')
+    if any(m.tuck for pool in roles.values() for m in pool):
+        layout.note = 'ends'
+    mains, fillers = main_pools(roles)
+    fillers = fillers or mains
+    count = max(1, round(2.3 / scale))
+    gap = 1.0 / count
+    shift = rng.random()
+    vines = []
+    for v in range(count):
+        k1 = rng.choice((1, 2))
+        vines.append([(v + 0.5) * gap + shift, rng.uniform(0.15, 0.21) * gap, k1,
+                      rng.uniform(0, 2 * math.pi), rng.uniform(0.03, 0.07) * gap,
+                      k1 + rng.choice((1, 2)), rng.uniform(0, 2 * math.pi)])
+    base = float(np.clip(0.2 * scale, 0.3 * gap, 0.5 * gap))
+    branches = []
+    main_source, small_source = shuffled_cycle(mains, rng), shuffled_cycle(fillers, rng)
+
+    def grow(vine, x, motif, size, role, side):
+        y, slope = vine_y(vine, x)
+        norm = math.hypot(1.0, slope)
+        tx, ty = 1.0 / norm, slope / norm
+        turns = not motif.fixed and rotation != 'off'
+        tilt_only = rotation == 'tilt' or (rotation == 'auto' and motif.upright)
+        if not turns or tilt_only:
+            side = -1                               # upright motifs grow upwards
+        ux, uy = slope / norm * -side, -1.0 / norm * -side   # away from the vine
+        for shrink in (1.0, 0.85, 0.72):
+            s = size * shrink
+            lateral = rng.uniform(-0.3, 0.3)
+            length = math.hypot(1.0, lateral)
+            nx, ny = (ux + tx * lateral) / length, (uy + ty * lateral) / length
+            angle = 0
+            if turns:
+                angle = math.degrees(math.atan2(-nx, -ny))
+                if tilt_only:
+                    angle = float(np.clip(angle, -20, 20))
+                angle = int(round(angle / 5.0) * 5) % 360
+            flip = rng.random() < 0.5
+            mask = motif.mask(max(3, round(s * GRID)), angle, flip)
+            ys, xs = np.nonzero(mask)
+            h, w = mask.shape
+            rx, ry = (xs - w // 2) / GRID, (ys - h // 2) / GRID
+            # the part of the silhouette that faces the vine (the foot of a
+            # tulip, not the empty middle of its bounding box) gets the stem
+            toward = -(rx * nx + ry * ny)
+            near = toward >= toward.max() - 1.5 / GRID
+            k = np.flatnonzero(near)[np.argmin(np.abs(rx * ny - ry * nx)[near])]
+            stem = rng.uniform(0.022, 0.04)
+            cx = x + nx * (toward[k] + stem) - (rx[k] + toward[k] * nx)
+            cy = y + ny * (toward[k] + stem) - (ry[k] + toward[k] * ny)
+            if not layout.fits(mask, cx % 1.0, cy % 1.0):
+                continue
+            layout.add(motif, role, cx % 1.0, cy % 1.0, s, angle, flip, 1)
+            ex, ey = cx + rx[k] + nx * 1.5 / GRID, cy + ry[k] + ny * 1.5 / GRID
+            mx, my = (x + ex) / 2 + tx * stem * 0.25, (y + ey) / 2 + ty * stem * 0.25
+            branches.append([x, float(y), float(mx), float(my), float(ex), float(ey)])
+            return side
+        return None
+
+    for vine in vines:
+        n = max(2, round(1.0 / (base * 1.05)))
+        offset = rng.random() / n
+        sides = []
+        for i in range(n):
+            motif = next(main_source)
+            size = min(base * 0.72 / math.sqrt(max(motif.fill, 0.15)), base * 1.2)
+            sides.append(grow(vine, (i + 0.5 + rng.uniform(-0.15, 0.15)) / n + offset,
+                              motif, size * rng.uniform(0.92, 1.08), 'hero',
+                              1 if i % 2 else -1))
+        for i in range(n):                          # buds between the big motifs
+            side = -(sides[i] or 1)
+            grow(vine, (i + 1.0) / n + offset, next(small_source), base * 0.42,
+                 'filler', side)
+    layout.strokes = dict(kind='vine', vines=vines, branches=branches, width=0.0055)
+    return layout
+
+
+def band_region(y0, y1):
+    ys = (np.arange(GRID) + 0.5) / GRID
+    return np.repeat(((ys >= y0) & (ys <= y1))[:, None], GRID, axis=1)
+
+
+def disc_region(radius):
+    ys, xs = (np.mgrid[0:GRID, 0:GRID] + 0.5) / GRID
+    return (xs - 0.5) ** 2 + (ys - 0.5) ** 2 <= radius ** 2
+
+
+def build_border(roles, rng, scale=1.0, rotation='auto'):
+    """Border print: a dense band along the bottom edge and a row of small
+    motifs above it. Repeats left-right only."""
+    layout = build_scatter(roles, 'dense', rng, None, scale, rotation,
+                           region=band_region(0.58, 0.97))
+    pool = [m for m in roles['filler'] if not m.tuck] or \
+        [m for m in roles['medium'] + roles['hero'] if not m.tuck]
+    if pool:
+        size = STYLES['dense']['filler'] * scale
+        n = max(3, round(1.0 / (size * 1.9)))
+        if len(pool) <= n:
+            n = max(len(pool), round(n / len(pool)) * len(pool))
+        for i in range(n):
+            motif = pool[i % len(pool)]
+            layout.add(motif, 'filler', (i + 0.5) / n, 0.50,
+                       equal_size(motif, 0.7 * size, size * 1.2), 0, i % 2 == 1, 0)
+    layout.repeat = 'x'
+    return layout
+
+
+def build_placement(roles, rng, scale=1.0, rotation='auto'):
+    """Placement print: one engineered bouquet in the middle (not a repeat)."""
+    layout = build_scatter(roles, 'dense', rng, None, scale, rotation,
+                           region=disc_region(0.43), centre=True)
+    layout.repeat = 'none'
+    return layout
+
+
+def build_medallion(roles, rng, symmetry, scale=1.0, rotation='auto'):
+    """Medallion / mandala: radial symmetry about the centre (not a repeat)."""
+    layout = build_scatter(roles, 'dense', rng, symmetry, scale, rotation,
+                           region=disc_region(0.46), centre=True)
+    layout.repeat = 'none'
+    return layout
+
+
 # --------------------------------------------------------------------------
 # Quality score (0..100) - the design rules live here
 # --------------------------------------------------------------------------
@@ -948,12 +1318,14 @@ def score_layout(layout, motifs_by_index):
     items, occupied = layout.items, layout.occupied
     if len(items) < 2:
         return 0.0, {}
-    is_grid = layout.style == 'grid'
-    coverage = occupied.mean()
+    is_grid = layout.style in ORDERED
+    region = layout.region                    # Border / Medallion: only inside counts
+    inside = np.ones_like(occupied) if region is None else region
+    coverage = occupied[inside].mean()
     bad = {}
 
     # holes: widest empty circle
-    hole = 2 * free_distance(occupied).max() / GRID
+    hole = 2 * free_distance(occupied | ~inside).max() / GRID
     bad['holes'] = np.clip((hole - style['hole']) / style['hole'], 0, 1.5)
 
     # tracking: stripes of emptiness / density along rows, columns, diagonals
@@ -965,10 +1337,17 @@ def score_layout(layout, motifs_by_index):
                  np.stack([np.roll(field[i], i) for i in idx]).mean(axis=0)]
     cv = max(ndimage.uniform_filter1d(p, 5, mode='wrap').std() for p in profiles) \
         / max(coverage, 1e-6)
-    bad['tracking'] = 0.0 if is_grid else np.clip(cv / 0.50, 0, 1.5)
+    bad['tracking'] = 0.0 if is_grid or region is not None else np.clip(cv / 0.50, 0, 1.5)
 
     # density: blurred coverage must be flat (no clumps, no bald areas)
-    blur = ndimage.gaussian_filter(field, GRID * 0.11, mode='wrap')
+    if region is None:
+        blur = ndimage.gaussian_filter(field, GRID * 0.11, mode='wrap')
+    else:
+        inner = ndimage.binary_erosion(region, iterations=6)
+        weight = ndimage.gaussian_filter(region.astype(np.float64), GRID * 0.11, mode='wrap')
+        blur = ndimage.gaussian_filter(field * region, GRID * 0.11, mode='wrap') \
+            / np.maximum(weight, 1e-6)
+        blur = blur[inner if inner.any() else region]
     bad['density'] = np.clip(blur.std() / max(coverage, 1e-6) / 0.36, 0, 1.5)
 
     # the same motif must not sit next to itself
@@ -1138,11 +1517,97 @@ def mesh_background(background, seed, tile_px):
 
 
 # --------------------------------------------------------------------------
+# Lines under the motifs: lattice frameworks, vines, ribbons. They are made of
+# periodic curves (or drawn with their 8 neighbours), so they stay seamless.
+# --------------------------------------------------------------------------
+def stroke_paths(spec):
+    """[(points N x 2 in tile units, width as a share of the tile, wrap)]."""
+    kind, width = spec['kind'], spec.get('width', 0.0045)
+    paths = []
+    if kind == 'diamond':
+        m = spec['m']
+        for k in range(-m - 2, 2 * m + 2):
+            c = (k + 0.5) / m
+            paths.append((np.array([[-0.1, c + 0.1], [1.1, c - 1.1]]), width, False))
+            paths.append((np.array([[-0.1, -0.1 - c], [1.1, 1.1 - c]]), width, False))
+    elif kind == 'ogee':
+        m, q = spec['m'], spec['q']
+        y = np.linspace(-0.05, 1.05, 120 * q + 1)
+        for j in range(-1, m + 2):
+            for sign in (-1, 1):
+                x = (j + sign * 0.5 * np.sin(2 * math.pi * q * y)) / m
+                paths.append((np.stack([x, y], axis=1), width, False))
+    elif kind == 'scale':
+        m = spec['m']
+        r = 0.5 / m
+        t = np.linspace(0, math.pi, 48)
+        for j in range(-2, 2 * m + 2):
+            for i in range(-1, m + 2):
+                cx, cy = (i + 0.5 * (j % 2)) / m, j * r
+                paths.append((np.stack([cx + r * np.cos(t), cy + r * np.sin(t)], axis=1),
+                              width, False))
+    elif kind == 'lines':
+        for y in spec['ys']:
+            paths.append((np.array([[-0.1, y], [1.1, y]]), width, True))
+    elif kind == 'vine':
+        x = np.linspace(-0.05, 1.05, 400)
+        for vine in spec['vines']:
+            paths.append((np.stack([x, vine_y(vine, x)[0]], axis=1), width, True))
+        t = np.linspace(0, 1, 20)[:, None]
+        for x0, y0, x1, y1, x2, y2 in spec['branches']:
+            a, b, c = np.array([x0, y0]), np.array([x1, y1]), np.array([x2, y2])
+            curve = (1 - t) ** 2 * a + 2 * (1 - t) * t * b + t ** 2 * c
+            paths.append((curve, width * 0.6, True))
+    return paths
+
+
+def render_strokes(canvas, spec, color):
+    """Draw the lines antialiased (2x supersampling, or a soft blur at 4096 px)."""
+    tile = canvas.width
+    ss = 2 if tile <= 2048 else 1
+    size, pad = tile * ss, 8 * ss
+    mask = Image.new('L', (size + 2 * pad, size + 2 * pad), 0)
+    draw = ImageDraw.Draw(mask)
+    for points, width, wrap in stroke_paths(spec):
+        w = max(1, round(width * size))
+        for ox in ((-1, 0, 1) if wrap else (0,)):
+            for oy in ((-1, 0, 1) if wrap else (0,)):
+                p = (points + (ox, oy)) * size + pad
+                lo, hi = p.min(axis=0) - w, p.max(axis=0) + w
+                if hi[0] < 0 or hi[1] < 0 or lo[0] > size + 2 * pad or lo[1] > size + 2 * pad:
+                    continue
+                draw.line([tuple(v) for v in p], fill=255, width=w, joint='curve')
+                if wrap:                        # round ends
+                    for ex, ey in (p[0], p[-1]):
+                        draw.ellipse((ex - w / 2, ey - w / 2, ex + w / 2, ey + w / 2), fill=255)
+    if ss > 1:
+        mask = mask.resize((tile + 16, tile + 16), Image.LANCZOS)
+    else:
+        mask = mask.filter(ImageFilter.GaussianBlur(0.9))
+    mask = mask.crop((8, 8, 8 + tile, 8 + tile))
+    canvas.paste(Image.new('RGB', canvas.size, tuple(color)), (0, 0), mask)
+
+
+def stroke_color(background, motifs, kind):
+    """Line colour: the hue of the motifs, clearly lighter / darker than the
+    background (vines a bit stronger than frameworks)."""
+    l0 = float(rgb_to_lab(np.array(background, dtype=np.float64))[0])
+    lab = np.concatenate([m.lab_pixels for m in motifs]).mean(axis=0)
+    chroma, hue = math.hypot(lab[1], lab[2]), math.degrees(math.atan2(lab[2], lab[1]))
+    step = 36 if kind == 'vine' else 26
+    lightness = l0 - step if l0 > 50 else l0 + step
+    return lch_to_rgb(float(np.clip(lightness, 4, 97)), min(chroma * 0.8, 40), hue)
+
+
+# --------------------------------------------------------------------------
 # Rendering
 # --------------------------------------------------------------------------
-def render_tile(items, motifs_by_index, background, tile_px, mesh=None):
+def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=None,
+                stroke_rgb=None):
     canvas = mesh_background(background, mesh, tile_px) if mesh is not None \
         else Image.new('RGB', (tile_px, tile_px), background)
+    if strokes:
+        render_strokes(canvas, strokes, stroke_rgb or (0, 0, 0))
     placed = []
     for item in items:
         motif = motifs_by_index[item['motif']]
@@ -1288,7 +1753,8 @@ def render_result(result, motifs_by_index, width):
     tiling = result.get('tiling')
     if not tiling:
         return render_tile(result['items'], motifs_by_index, result['background'], width,
-                           result.get('mesh'))
+                           result.get('mesh'), result.get('strokes'),
+                           result.get('stroke_color'))
     period_x, _, unit = TILINGS[tiling['name']]
     res = min(TILE_PX, round(width / (period_x * unit)))
     source = render_tile(result['items'], motifs_by_index, result['background'], res,
@@ -1338,34 +1804,45 @@ class Composer:
                 print(f'  skipped {motif.path.name}: {error}')
         if not motifs:
             raise ValueError('No usable motifs selected.')
+        if style_name not in LAYOUTS:
+            raise ValueError(f'unknown layout: {style_name}')
         roles = assign_roles(motifs)
-        notes = set()
-
-        def scatter(*args):
-            layout = build_scatter(*args)
-            notes.add(layout.note)
-            return layout
-
-        def grid(*args):
-            layout = build_grid(*args)
-            notes.add(layout.note)
-            return layout
-
         backgrounds = pick_backgrounds(motifs)
         started = time.time()
-        scored = []           # (score, detail, items, tiling or None, label or None)
+        # (score, detail, items, tiling or None, label or None, extra)
+        scored = []
+        upright = 'tilt' if rotation == 'tilt' else 'off'   # One-way / Two-way
+        new_rng = lambda: random.Random(random.getrandbits(48))
+
+        def run(layout, kind=None):
+            score, detail = score_layout(layout, self.by_index)
+            return (score, detail, layout.items, None, kind,
+                    dict(strokes=layout.strokes, repeat=layout.repeat, note=layout.note))
 
         def best_of_each(groups):
             # winner of every kind first, then the runners-up
-            for place in (0, 1):
+            for place in (0, 1, 2):
                 scored.extend(sorted((g[place] for g in groups if len(g) > place),
                                      key=lambda c: -c[0]))
+
+        def kinds(makers, count):
+            best_of_each([sorted((run(make(new_rng()), kind) for _ in range(count)),
+                                 key=lambda c: -c[0]) for kind, make in makers])
+
+        def plain(make, count=CANDIDATES):
+            scored.extend(sorted((run(make(new_rng())) for _ in range(count)),
+                                 key=lambda c: -c[0]))
+
+        def scatter(style, symmetry=None, rot=rotation):
+            return lambda rng: build_scatter(roles, style, rng, symmetry, scale, rot)
+
+        def grid(kind=None):
+            return lambda rng: build_grid(roles, rng, scale, rotation, kind)
 
         if style_name == 'mosaic':
             sources = []
             for _ in range(CANDIDATES // 2):
-                layout = scatter(roles, 'dense', random.Random(random.getrandbits(48)),
-                                       None, scale, rotation)
+                layout = build_scatter(roles, 'dense', new_rng(), None, scale, rotation)
                 sources.append((score_layout(layout, self.by_index)[0], layout))
             sources.sort(key=lambda c: -c[0])
             groups = []
@@ -1376,29 +1853,42 @@ class Composer:
                     tiling = dict(name=name, ox=random.random(), oy=random.random(),
                                   angle=random.choice((0, 0, 15, 30, 45, 60, 75)))
                     score, detail = score_mosaic(tile_mask(layout.occupied, tiling))
-                    group.append((score, detail, layout.items, tiling, name))
+                    group.append((score, detail, layout.items, tiling, name,
+                                  dict(note=layout.note)))
                 groups.append(sorted(group, key=lambda c: -c[0]))
             best_of_each(groups)
         elif style_name == 'symmetry':
-            groups = []
-            for name in SYMMETRIES:
-                group = []
-                for _ in range(CANDIDATES // 4):
-                    layout = scatter(roles, 'dense',
-                                           random.Random(random.getrandbits(48)), name,
-                                           scale, rotation)
-                    score, detail = score_layout(layout, self.by_index)
-                    group.append((score, detail, layout.items, None, name))
-                groups.append(sorted(group, key=lambda c: -c[0]))
-            best_of_each(groups)
-        else:
-            for _ in range(CANDIDATES):
-                rng = random.Random(random.getrandbits(48))
-                layout = grid(roles, rng, scale, rotation) if style_name == 'grid' \
-                    else scatter(roles, style_name, rng, None, scale, rotation)
-                score, detail = score_layout(layout, self.by_index)
-                scored.append((score, detail, layout.items, None, None))
-            scored.sort(key=lambda c: -c[0])
+            kinds([(name, scatter('dense', name)) for name in SYMMETRIES], CANDIDATES // 4)
+        elif style_name in ('dense', 'airy', 'packed', 'spaced'):
+            plain(scatter(style_name))
+        elif style_name == 'tossed':
+            plain(scatter('dense', rot='free'))
+        elif style_name == 'oneway':
+            plain(scatter('dense', rot=upright))
+        elif style_name == 'twoway':
+            plain(scatter('dense', 'twoway', upright))
+        elif style_name == 'grid':
+            plain(grid())
+        elif style_name in ('fulldrop', 'halfdrop', 'brick'):
+            plain(grid({'fulldrop': 'straight'}.get(style_name, style_name)))
+        elif style_name == 'mirror':
+            kinds([('mirror repeat', grid('mirror')),
+                   ('mirror scatter', scatter('dense', 'mirror'))], CANDIDATES // 4)
+        elif style_name == 'stripe':
+            plain(lambda rng: build_stripe(roles, rng, scale, rotation))
+        elif style_name == 'lattice':
+            kinds([(kind, lambda rng, k=kind: build_lattice(roles, rng, k, scale, rotation))
+                   for kind in LATTICES], CANDIDATES // 4)
+        elif style_name == 'trailing':
+            plain(lambda rng: build_trailing(roles, rng, scale, rotation), CANDIDATES // 2)
+        elif style_name == 'border':
+            kinds([('border', lambda rng: build_border(roles, rng, scale, rotation)),
+                   ('placement', lambda rng: build_placement(roles, rng, scale, rotation))],
+                  CANDIDATES // 4)
+        else:                                               # medallion
+            kinds([(name, lambda rng, n=name: build_medallion(roles, rng, n, scale,
+                                                              rotation))
+                   for name in RADIAL], CANDIDATES // 5)
         if not scored or not scored[0][2]:
             raise ValueError('Nothing could be placed with these motifs and settings. '
                              'Try another size or style, or pick more motifs.')
@@ -1406,20 +1896,27 @@ class Composer:
               f'{scored[0][0]:.0f}, roles: '
               + ', '.join(f'{r}={len(v)}' for r, v in roles.items()))
         output = []
-        for rank, (score, detail, items, tiling, kind) in enumerate(scored[:RESULTS]):
+        notes = set()
+        for rank, (score, detail, items, tiling, kind, extra) in enumerate(scored[:RESULTS]):
             name, background = backgrounds[rank % len(backgrounds)]
             self.counter += 1
             key = str(self.counter)
+            notes.add(extra.get('note'))
+            strokes = extra.get('strokes')
             result = dict(items=items, background=background, background_name=name,
                           style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
-                          detail=detail,
+                          detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
+                          stroke_color=stroke_color(background, motifs, strokes['kind'])
+                          if strokes else None,
                           mesh=random.getrandbits(31) if bg == 'mesh' else None)
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
             result['preview'] = buffer.getvalue()
             self.results[key] = result
-            label = f'{kind} {round(score)}' if kind else str(round(score))
-            output.append(dict(id=key, score=round(score), label=label, background=name))
+            kind_label = KIND_LABELS.get(kind, kind)
+            label = f'{kind_label} {round(score)}' if kind else str(round(score))
+            output.append(dict(id=key, score=round(score), label=label, background=name,
+                               repeat=result['repeat']))
         warning = ''
         if 'untucked' in notes:
             names = ', '.join(m.name for m in motifs if m.tuck)
@@ -1428,9 +1925,10 @@ class Composer:
                        ' placed upright with that end showing. For a flower on a stem'
                        ' use \u2191\u25be (bottom end hidden), or pick another motif'
                        ' to hide the ends under.')
-        elif 'grid' in notes:
-            warning = ('Grid keeps marked motifs upright but does not hide their ends.'
-                       ' Use Dense, Airy or Symmetry for that.')
+        elif 'ends' in notes:
+            warning = (f'{LAYOUTS[style_name]} keeps marked motifs upright but does not hide'
+                       ' their ends. Use a scattered layout (Dense, Airy, Packed, Spaced,'
+                       ' Tossed, One-way, Two-way), Symmetry, Border or Medallion for that.')
         return dict(results=output, warning=warning)
 
     def save(self, key):
@@ -1449,18 +1947,24 @@ class Composer:
             width = min(TILE_PX, round(TILE_PX * period_x * unit))
         tile = render_result(result, self.by_index, width)
         tile.save(out / f'{name}.png', dpi=(300, 300))
-        small = tile.resize((REPEAT_TILE_PX, round(REPEAT_TILE_PX * tile.height / tile.width)),
-                            Image.LANCZOS)
-        sheet = Image.new('RGB', (small.width * 3, small.height * 3))
-        for r in range(3):
-            for c in range(3):
-                sheet.paste(small, (c * small.width, r * small.height))
-        sheet.save(out / 'previews' / f'{name}_3x3.png')
+        repeat = result.get('repeat', 'xy')
+        if repeat != 'none':                    # Placement / Medallion: a single image
+            small = tile.resize((REPEAT_TILE_PX,
+                                 round(REPEAT_TILE_PX * tile.height / tile.width)),
+                                Image.LANCZOS)
+            rows = 3 if repeat == 'xy' else 1   # a border repeats left-right only
+            sheet = Image.new('RGB', (small.width * 3, small.height * rows))
+            for r in range(rows):
+                for c in range(3):
+                    sheet.paste(small, (c * small.width, r * small.height))
+            sheet.save(out / 'previews' / f'{name}_3x{rows}.png')
+        color = result.get('stroke_color')
         data = dict(name=name, style=result['style'], tile_px=list(tile.size),
                     kind=result.get('kind'), tiling=result.get('tiling'), score=result['score'],
-                    score_detail=result['detail'],
+                    score_detail=result['detail'], repeat=repeat,
                     background='#%02x%02x%02x' % result['background'],
-                    mesh_seed=result.get('mesh'),
+                    mesh_seed=result.get('mesh'), strokes=result.get('strokes'),
+                    stroke_color='#%02x%02x%02x' % tuple(color) if color else None,
                     items=[dict(it, file=self.by_index[it['motif']].path.relative_to(
                         self.root).as_posix()) for it in result['items']])
         (out / 'layouts' / f'{name}.json').write_text(json.dumps(data, indent=1),
@@ -1485,11 +1989,14 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .mode{position:absolute;right:2px;top:2px;min-width:22px;padding:0 4px;border-radius:6px;background:#fffc;color:#b5ad9f;font-size:12px;line-height:18px;text-align:center;opacity:0}
 .t:hover .mode,.mode.set{opacity:1}.mode.set{background:#26221d;color:#fff}
 .hint{font-size:11px;color:#7a7266;margin:0 0 8px}
-.tabs{display:flex;gap:6px;margin-bottom:10px}
-.tab{flex:1;padding:8px 0;text-align:center;border:1px solid #cfc8bb;border-radius:8px;cursor:pointer;background:#faf8f4}
+.grp{display:flex;gap:6px;align-items:flex-start;margin-bottom:6px}
+.grp>b{width:70px;min-width:70px;font-size:12px;font-weight:500;color:#7a7266;padding-top:5px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;flex:1}
+.tab{padding:4px 2px;white-space:nowrap;text-align:center;border:1px solid #cfc8bb;border-radius:7px;cursor:pointer;background:#faf8f4;font-size:12px}
+#layouts{margin-bottom:10px}
 .tab.on{background:#26221d;color:#fff;border-color:#26221d}
 .row{display:flex;gap:4px;align-items:center;margin-bottom:8px;font-size:12px}
-.row b{width:58px;font-weight:500;color:#7a7266}
+.row b{width:70px;min-width:70px;font-weight:500;color:#7a7266}
 .opt{flex:1;padding:4px 0;text-align:center;border:1px solid #cfc8bb;border-radius:6px;cursor:pointer;background:#faf8f4}
 .opt.on{background:#7a7266;color:#fff;border-color:#7a7266}
 button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c2552d;color:#fff;cursor:pointer}
@@ -1497,22 +2004,24 @@ button:disabled{opacity:.45;cursor:default}
 #main{flex:1;overflow:auto;padding:16px}
 #cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .card{aspect-ratio:1;border-radius:10px;background-size:50% auto;cursor:pointer;position:relative;box-shadow:0 1px 4px #0002}
+.card.rx{background-repeat:repeat-x;background-position:center}
+.card.r0{background-size:contain;background-repeat:no-repeat;background-position:center}
 .card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
 #status{margin:0 0 12px;color:#7a7266;min-height:20px}
 #status.warn{color:#a3271b;background:#fbe4df;border:1px solid #efb3a8;border-radius:8px;padding:8px 12px}
-#zoom{position:fixed;inset:0;display:none;background-size:34% auto;z-index:5}
+#zoom{position:fixed;inset:0;display:none;background-size:34% auto;background-color:#e9e5dd;z-index:5}
 #zoombar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 #zoombar .ghost{background:#eee8de;color:#26221d}
 </style></head><body>
 <div id="side"><div id="bar">
-<div class="tabs"><div class="tab on" data-s="dense">Dense</div><div class="tab" data-s="airy">Airy</div><div class="tab" data-s="grid">Grid</div><div class="tab" data-s="symmetry">Symmetry</div><div class="tab" data-s="mosaic">Mosaic</div></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
-<div id="main"><p id="status">Pick motifs on the left, choose a style, press Compose.</p><div id="cards"></div></div>
+<div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="cards"></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,opts={scale:'1',rotation:'auto',bg:'flat'};
@@ -1546,7 +2055,10 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
  if(data.error){status(data.error,true);refresh();return;}
  $('#cards').innerHTML='';data.results.forEach(c=>{const d=document.createElement('div');d.className='card';
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
-  d.onclick=()=>{current=c.id;$('#zoom').style.backgroundImage=d.style.backgroundImage;$('#zoom').style.display='block';};
+  if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
+  d.onclick=()=>{current=c.id;const z=$('#zoom').style;z.backgroundImage=d.style.backgroundImage;
+   z.backgroundSize=c.repeat==='none'?'contain':'34% auto';z.backgroundRepeat=c.repeat==='none'?'no-repeat':c.repeat==='x'?'repeat-x':'repeat';
+   z.backgroundPosition=c.repeat==='xy'?'0 0':'center';z.display='block';};
   $('#cards').append(d);});
  if(data.warning)status(data.warning,true);
  else status('Best '+data.results.length+' layouts. Click one to see the repeat and save it.');refresh();};
