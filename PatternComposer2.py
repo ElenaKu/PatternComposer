@@ -20,7 +20,8 @@ composed_patterns/motif_settings.json):
     Mosaic mirrors the whole tile and cannot keep them upright.
   * placement on a torus - every layout is seamless by construction
   * real-silhouette collisions, gap filling with small motifs
-  * background colours taken from the motif palette, contrast-checked
+  * background colours taken from the motif palette, contrast-checked;
+    Background "Mesh" turns that colour into a soft seamless mesh gradient
   * quality score: holes, stripes ("tracking"), density, repeats of the same
     motif side by side, colour balance, hero spacing, size hierarchy
 
@@ -44,6 +45,7 @@ Usage:
     python PatternComposer2.py D:\\motifs\\nordic_flora --port 8762
 """
 
+import colorsys
 import io
 import json
 import math
@@ -855,10 +857,83 @@ def pick_backgrounds(motifs):
 
 
 # --------------------------------------------------------------------------
+# Mesh gradient background: soft blobs around the chosen background colour,
+# placed on a torus so the gradient repeats seamlessly with the motifs
+# --------------------------------------------------------------------------
+MESH_FIELD_STEP = 16        # field is evaluated at 1/16 size, then upsampled
+MESH_BASE_WEIGHT = 0.35     # how strongly the base tone shows between blobs
+
+
+def mesh_scene(background, seed):
+    """Base tone (the background colour) plus a few rotated, elongated blobs."""
+    rng = np.random.default_rng(seed)
+    h, l, s = colorsys.rgb_to_hls(*(np.array(background) / 255.0))
+    # keep the gradient close to the contrast-checked colour
+    spread = 0.3 * min(l, 1 - l) + 0.04
+    shift = rng.uniform(0.03, 0.08) * rng.choice([-1, 1])
+
+    def tone(dh, dl, ks):
+        rgb = colorsys.hls_to_rgb((h + dh) % 1.0, float(np.clip(l + dl, 0, 1)),
+                                  float(np.clip(s * ks, 0, 1)))
+        return np.array(rgb, np.float32) * 255.0
+
+    blobs = []
+    for k in range(int(rng.integers(4, 8))):
+        if k % 2 == 0:      # deep tone
+            color = tone(0, -spread * rng.uniform(0.6, 1.0), rng.uniform(1.0, 1.2))
+        else:               # light tone
+            color = tone(shift, spread * rng.uniform(0.6, 1.0), rng.uniform(0.7, 0.9))
+        major = rng.uniform(0.18, 0.40)
+        blobs.append(dict(cx=rng.random(), cy=rng.random(), major=major,
+                          minor=major * rng.uniform(0.35, 0.8), angle=rng.uniform(0, math.pi),
+                          amp=rng.uniform(0.6, 1.0), color=color))
+    return np.array(background, np.float32), blobs
+
+
+def mesh_field(scene, x, y):
+    """Colour field on the unit torus: every blob also counts from the 8 copies
+    of the tile around it, so the field and its slope match across the edges."""
+    base, blobs = scene
+    wsum = np.full(x.shape, MESH_BASE_WEIGHT, np.float32)
+    acc = wsum[..., None] * base
+    for b in blobs:
+        ca, sa = math.cos(b['angle']), math.sin(b['angle'])
+        w = np.zeros(x.shape, np.float32)
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                dx, dy = x - b['cx'] + ox, y - b['cy'] + oy
+                u = (dx * ca + dy * sa) / b['major']
+                v = (-dx * sa + dy * ca) / b['minor']
+                w += np.exp(-0.5 * (u * u + v * v)).astype(np.float32)
+        w *= b['amp']
+        wsum += w
+        acc += w[..., None] * b['color']
+    return acc / wsum[..., None]
+
+
+def mesh_background(background, seed, tile_px):
+    scene = mesh_scene(background, seed)
+    small = max(8, math.ceil(tile_px / MESH_FIELD_STEP))
+    px, py = np.meshgrid((np.arange(small, dtype=np.float32) + 0.5) / small,
+                         (np.arange(small, dtype=np.float32) + 0.5) / small)
+    field = mesh_field(scene, px, py)
+    rng = np.random.default_rng(seed + 1)
+    out = np.empty((tile_px, tile_px, 3), np.uint8)
+    for ch in range(3):
+        full = ndimage.zoom(field[..., ch], tile_px / small, order=3,
+                            mode='grid-wrap', grid_mode=True)[:tile_px, :tile_px]
+        # dither before rounding to avoid 8-bit banding on long gradients
+        noise = rng.random(full.shape, dtype=np.float32) - 0.5
+        out[..., ch] = np.clip(np.rint(full + noise), 0, 255)
+    return Image.fromarray(out, 'RGB')
+
+
+# --------------------------------------------------------------------------
 # Rendering
 # --------------------------------------------------------------------------
-def render_tile(items, motifs_by_index, background, tile_px):
-    canvas = Image.new('RGB', (tile_px, tile_px), background)
+def render_tile(items, motifs_by_index, background, tile_px, mesh=None):
+    canvas = mesh_background(background, mesh, tile_px) if mesh is not None \
+        else Image.new('RGB', (tile_px, tile_px), background)
     for item in sorted(items, key=lambda it: it.get('z', ROLE_ORDER[it['role']] * 10)):
         motif = motifs_by_index[item['motif']]
         target = item['size'] * tile_px
@@ -980,10 +1055,12 @@ def score_mosaic(mask):
 def render_result(result, motifs_by_index, width):
     tiling = result.get('tiling')
     if not tiling:
-        return render_tile(result['items'], motifs_by_index, result['background'], width)
+        return render_tile(result['items'], motifs_by_index, result['background'], width,
+                           result.get('mesh'))
     period_x, _, unit = TILINGS[tiling['name']]
     res = min(TILE_PX, round(width / (period_x * unit)))
-    source = render_tile(result['items'], motifs_by_index, result['background'], res)
+    source = render_tile(result['items'], motifs_by_index, result['background'], res,
+                         result.get('mesh'))
     return tile_image(source, tiling, width)
 
 
@@ -1018,7 +1095,7 @@ class Composer:
                                       encoding='utf-8')
         return mode
 
-    def compose(self, indices, style_name, scale=1.0, rotation='auto'):
+    def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat'):
         motifs = []
         for i in indices:
             motif = self.by_index[i]
@@ -1088,7 +1165,8 @@ class Composer:
             key = str(self.counter)
             result = dict(items=items, background=background, background_name=name,
                           style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
-                          detail=detail)
+                          detail=detail,
+                          mesh=random.getrandbits(31) if bg == 'mesh' else None)
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
             result['preview'] = buffer.getvalue()
@@ -1124,6 +1202,7 @@ class Composer:
                     kind=result.get('kind'), tiling=result.get('tiling'), score=result['score'],
                     score_detail=result['detail'],
                     background='#%02x%02x%02x' % result['background'],
+                    mesh_seed=result.get('mesh'),
                     items=[dict(it, file=self.by_index[it['motif']].path.relative_to(
                         self.root).as_posix()) for it in result['items']])
         (out / 'layouts' / f'{name}.json').write_text(json.dumps(data, indent=1),
@@ -1169,6 +1248,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="side"><div id="bar">
 <div class="tabs"><div class="tab on" data-s="dense">Dense</div><div class="tab" data-s="airy">Airy</div><div class="tab" data-s="grid">Grid</div><div class="tab" data-s="symmetry">Symmetry</div><div class="tab" data-s="mosaic">Mosaic</div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
+<div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
@@ -1176,7 +1256,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="main"><p id="status">Pick motifs on the left, choose a style, press Compose.</p><div id="cards"></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null,opts={scale:'1',rotation:'auto'};
+let style='dense',picked=new Set(),current=null,opts={scale:'1',rotation:'auto',bg:'flat'};
 const $=s=>document.querySelector(s),status=t=>$('#status').textContent=t;
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
@@ -1203,7 +1283,7 @@ document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentEl
  row.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));o.classList.add('on');
  opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg})});const data=await r.json();
  if(data.error){status(data.error);refresh();return;}
  $('#cards').innerHTML='';data.forEach(c=>{const d=document.createElement('div');d.className='card';
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
@@ -1262,8 +1342,9 @@ def make_handler(composer):
                         scale = min(2.5, max(0.5, float(data.get('scale', 1.0))))
                         rotation = data.get('rotation', 'auto')
                         rotation = rotation if rotation in ROTATIONS else 'auto'
+                        bg = 'mesh' if data.get('bg') == 'mesh' else 'flat'
                         self.send(composer.compose(data['ids'], data['style'],
-                                                   scale, rotation))
+                                                   scale, rotation, bg))
                     elif self.path == '/api/motif':
                         self.send(dict(mode=composer.set_mode(int(data['id']),
                                                               data.get('mode', ''))))
