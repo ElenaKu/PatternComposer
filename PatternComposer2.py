@@ -464,6 +464,7 @@ class Layout:
     def __init__(self, style):
         self.style = style
         self.symmetry = None
+        self.note = None                        # why the layout is not as asked
         self.items = []                         # dicts, positions in tile units
         self.occupied = np.zeros((GRID, GRID), bool)
         self.blocked = np.zeros((GRID, GRID), bool)   # occupied + margins
@@ -627,8 +628,16 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     medium_count = int(np.clip(round(0.35 * style['coverage'] / medium_area / copies),
                                3 if copies == 1 else 1, 18))
     if alone:
-        return build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count,
+        seeds = len(layout.items)
+        done = build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count,
                            copies, jitter, same_motif_gap)
+        if done is not None:
+            return done
+        # no end could be hidden (e.g. the top end of a flower on a stem): never
+        # an empty tile - lay the motifs out the usual way, upright
+        layout = rebuild(layout, list(range(seeds)), {m.index: m for m in everyone},
+                         margin_px, plain=True)
+        layout.note = 'untucked'
     medium_free = free(mediums)
     source = cycle(medium_free) if medium_free else None
     for _ in range(round(medium_count * len(medium_free) / len(mediums))):
@@ -812,8 +821,9 @@ def cover_end(layout, prev, motifs, style, rng, margin_px):
     return len(layout.items) - 1, bool(hosts)
 
 
-def rebuild(layout, keep, by_index, margin_px):
-    """Layout with only the items in `keep` (indices into layout.items)."""
+def rebuild(layout, keep, by_index, margin_px, plain=False):
+    """Layout with only the items in `keep` (indices into layout.items).
+    plain: forget the tucked ends (items placed the usual way)."""
     fresh = Layout(layout.style)
     fresh.symmetry = layout.symmetry
     new_index = {old: new for new, old in enumerate(keep)}
@@ -821,8 +831,9 @@ def rebuild(layout, keep, by_index, margin_px):
         it = layout.items[old]
         fresh.add(by_index[it['motif']], it['role'], it['x'], it['y'], it['size'],
                   it['angle'], it['flip'], margin_px, z=it['z'],
-                  tucked=bool(it.get('tucked')),
-                  under=[new_index[u] for u in it.get('under', []) if u in new_index])
+                  tucked=bool(it.get('tucked')) and not plain,
+                  under=[] if plain else
+                  [new_index[u] for u in it.get('under', []) if u in new_index])
     return fresh
 
 
@@ -865,12 +876,16 @@ def build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count, 
     fill = [(m, r) for m in motifs for r in ('medium', 'filler')] \
         * max(4, round(medium_count * copies))
     tuck_pass(layout, fill, small, rng, margin_px, jitter, lambda m, x, y: 0.45, True)
+    if len(layout.items) < max(4, len(seeds)):
+        return None                       # hardly anything could be tucked
     return layout
 
 
 def build_grid(roles, rng, scale=1.0, rotation='auto'):
     """Ordered repeat: half-drop (preferred), brick or straight lattice."""
     layout = Layout('grid')
+    if any(m.tuck for m in roles['hero'] + roles['medium'] + roles['filler']):
+        layout.note = 'grid'                    # the lattice does not tuck ends
     mains = list(dict.fromkeys(roles['hero'] + roles['medium']))
     fillers = [m for m in roles['filler'] if m not in mains]
     kind = rng.choices(('halfdrop', 'brick', 'straight'), weights=(5, 3, 2))[0]
@@ -1321,6 +1336,18 @@ class Composer:
         if not motifs:
             raise ValueError('No usable motifs selected.')
         roles = assign_roles(motifs)
+        notes = set()
+
+        def scatter(*args):
+            layout = build_scatter(*args)
+            notes.add(layout.note)
+            return layout
+
+        def grid(*args):
+            layout = build_grid(*args)
+            notes.add(layout.note)
+            return layout
+
         backgrounds = pick_backgrounds(motifs)
         started = time.time()
         scored = []           # (score, detail, items, tiling or None, label or None)
@@ -1334,7 +1361,7 @@ class Composer:
         if style_name == 'mosaic':
             sources = []
             for _ in range(CANDIDATES // 2):
-                layout = build_scatter(roles, 'dense', random.Random(random.getrandbits(48)),
+                layout = scatter(roles, 'dense', random.Random(random.getrandbits(48)),
                                        None, scale, rotation)
                 sources.append((score_layout(layout, self.by_index)[0], layout))
             sources.sort(key=lambda c: -c[0])
@@ -1354,7 +1381,7 @@ class Composer:
             for name in SYMMETRIES:
                 group = []
                 for _ in range(CANDIDATES // 4):
-                    layout = build_scatter(roles, 'dense',
+                    layout = scatter(roles, 'dense',
                                            random.Random(random.getrandbits(48)), name,
                                            scale, rotation)
                     score, detail = score_layout(layout, self.by_index)
@@ -1364,11 +1391,14 @@ class Composer:
         else:
             for _ in range(CANDIDATES):
                 rng = random.Random(random.getrandbits(48))
-                layout = build_grid(roles, rng, scale, rotation) if style_name == 'grid' \
-                    else build_scatter(roles, style_name, rng, None, scale, rotation)
+                layout = grid(roles, rng, scale, rotation) if style_name == 'grid' \
+                    else scatter(roles, style_name, rng, None, scale, rotation)
                 score, detail = score_layout(layout, self.by_index)
                 scored.append((score, detail, layout.items, None, None))
             scored.sort(key=lambda c: -c[0])
+        if not scored or not scored[0][2]:
+            raise ValueError('Nothing could be placed with these motifs and settings. '
+                             'Try another size or style, or pick more motifs.')
         print(f'  {len(scored)} layouts in {time.time() - started:.1f}s, best score '
               f'{scored[0][0]:.0f}, roles: '
               + ', '.join(f'{r}={len(v)}' for r, v in roles.items()))
@@ -1387,7 +1417,18 @@ class Composer:
             self.results[key] = result
             label = f'{kind} {round(score)}' if kind else str(round(score))
             output.append(dict(id=key, score=round(score), label=label, background=name))
-        return output
+        warning = ''
+        if 'untucked' in notes:
+            names = ', '.join(m.name for m in motifs if m.tuck)
+            warning = (f'Could not hide the {"/".join(sorted({m.tuck for m in motifs if m.tuck}))}'
+                       f' end of {names}: nothing to hide it under, so the motifs are'
+                       ' placed upright with that end showing. For a flower on a stem'
+                       ' use \u2191\u25be (bottom end hidden), or pick another motif'
+                       ' to hide the ends under.')
+        elif 'grid' in notes:
+            warning = ('Grid keeps marked motifs upright but does not hide their ends.'
+                       ' Use Dense, Airy or Symmetry for that.')
+        return dict(results=output, warning=warning)
 
     def save(self, key):
         result = self.results[key]
@@ -1455,6 +1496,7 @@ button:disabled{opacity:.45;cursor:default}
 .card{aspect-ratio:1;border-radius:10px;background-size:50% auto;cursor:pointer;position:relative;box-shadow:0 1px 4px #0002}
 .card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
 #status{margin:0 0 12px;color:#7a7266;min-height:20px}
+#status.warn{color:#a3271b;background:#fbe4df;border:1px solid #efb3a8;border-radius:8px;padding:8px 12px}
 #zoom{position:fixed;inset:0;display:none;background-size:34% auto;z-index:5}
 #zoombar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 #zoombar .ghost{background:#eee8de;color:#26221d}
@@ -1471,7 +1513,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,opts={scale:'1',rotation:'auto',bg:'flat'};
-const $=s=>document.querySelector(s),status=t=>$('#status').textContent=t;
+const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=t;$('#status').classList.toggle('warn',!!warn);};
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
 function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
@@ -1498,12 +1540,13 @@ document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentEl
  opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
  const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg})});const data=await r.json();
- if(data.error){status(data.error);refresh();return;}
- $('#cards').innerHTML='';data.forEach(c=>{const d=document.createElement('div');d.className='card';
+ if(data.error){status(data.error,true);refresh();return;}
+ $('#cards').innerHTML='';data.results.forEach(c=>{const d=document.createElement('div');d.className='card';
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
   d.onclick=()=>{current=c.id;$('#zoom').style.backgroundImage=d.style.backgroundImage;$('#zoom').style.display='block';};
   $('#cards').append(d);});
- status('Best '+data.length+' layouts. Click one to see the repeat and save it.');refresh();};
+ if(data.warning)status(data.warning,true);
+ else status('Best '+data.results.length+' layouts. Click one to see the repeat and save it.');refresh();};
 $('#close').onclick=()=>$('#zoom').style.display='none';
 $('#save').onclick=async()=>{$('#save').disabled=true;$('#save').textContent='Saving...';
  const r=await fetch('/api/save',{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
