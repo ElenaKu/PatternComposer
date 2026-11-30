@@ -305,8 +305,27 @@ def defringe(image, reach=4):
     if not core.any() or solid.all():
         return image
     dist, (iy, ix) = ndimage.distance_transform_edt(~core, return_indices=True)
-    fix = ~core & ((dist <= reach) | (alpha == 0))
+    # only the outer edge: soft pixels inside the drawing (seams between colour
+    # areas) keep their own colour, else colour boundaries turn into pixel steps
+    outside = ndimage.binary_dilation(alpha <= 8, iterations=reach + 1)
+    fix = ~core & (((dist <= reach) & outside) | (alpha == 0))
     data[fix, :3] = data[iy[fix], ix[fix], :3]
+    return Image.fromarray(data, 'RGBA')
+
+
+def close_seams(image):
+    """SVG drawn as separate colour areas that only touch: each area is
+    anti-aliased on its own, so the line where two meet is left partly
+    transparent and the pattern background shows through as dark, stepped
+    seams. Seam pixels (not next to the transparent outside) become opaque;
+    their colour is already the smooth mix of the two areas."""
+    data = np.asarray(image).copy()
+    alpha = data[..., 3]
+    seam = (alpha < 255) & (alpha > 8) & \
+        ~ndimage.binary_dilation(alpha <= 8, iterations=2)
+    if not seam.any():
+        return image
+    data[seam, 3] = 255
     return Image.fromarray(data, 'RGBA')
 
 
@@ -350,14 +369,20 @@ class Motif:
         # an opaque drawing gets its backdrop cut away: only the pixels are right then,
         # so the SVG export embeds it as an image instead of copying the vector
         self.opaque = bool(np.asarray(image)[..., 3].min() == 255)
+        # a transparent SVG is drawn clean by resvg: no matte to clean off its edge
+        self.vector = self.path.suffix.lower() == '.svg' and not self.opaque
         if self.opaque:
             image = remove_flat_background(image)
+        elif self.path.suffix.lower() == '.svg':
+            image = close_seams(image)
         box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
         if box is None:
             raise ValueError('image is empty')
         self.crop = box                 # the drawn part, in render (SVG) / file (PNG) px
         self.render_size = image.size
-        image = defringe(fit(image.crop(box), MASTER_PX))
+        image = fit(image.crop(box), MASTER_PX)
+        if not self.vector:
+            image = defringe(image)
         self.master = image
         self.small = fit(image, SMALL_PX)
         thumb = fit(image, THUMB_PX)
@@ -416,7 +441,7 @@ class Motif:
                 image = image.crop(tuple(round(v * scale) for v in
                                          (x0 - px0, y0 - py0, x1 - px0, y1 - py0)))
             else:
-                image = render_svg(self.path, MASTER_PX, (x0, y0, x1, y1, scale))
+                image = close_seams(render_svg(self.path, MASTER_PX, (x0, y0, x1, y1, scale)))
         else:
             x0, y0, x1, y1 = self.crop
             if max(x1 - x0, y1 - y0) <= max(w0, h0):
@@ -428,7 +453,7 @@ class Motif:
         size = (max(1, round(w0 * scale)), max(1, round(h0 * scale)))
         if image.size != size:
             image = image.resize(size, Image.LANCZOS)
-        return defringe(image)
+        return image if self.vector else defringe(image)
 
     def px(self, size_px):
         """Grid size this motif is really drawn at: layout builders ask for a
