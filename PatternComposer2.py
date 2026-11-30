@@ -534,10 +534,16 @@ def orbit(symmetry, x, y, angle, flip, size):
             for px, py, pa, pf, offs in kept]
 
 
-def motif_orbit(motif, symmetry, x, y, angle, flip, size):
+def motif_orbit(motif, symmetry, x, y, angle, flip, size, rotation='auto'):
     """orbit(), but upright-only motifs stay upright in every copy (Two-way
-    turns them upside down - that is the point of a two-way layout)."""
+    turns them upside down - that is the point of a two-way layout).
+    Rotation Off: no copy is ever turned. A copy that would be turned upside
+    down (Two-way, half-turn, mirror) is mirrored left-right instead, so the
+    layout keeps its rhythm but every motif faces up."""
     points = orbit(symmetry, x, y, angle, flip, size)
+    if rotation == 'off':
+        return [(px, py, 0, (not pf) if pa % 360 == 180 else pf)
+                for px, py, pa, pf in points]
     if not motif.fixed:
         return points
     if symmetry == 'twoway':
@@ -721,7 +727,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         size = style['hero'] * 1.15
         for _try in range(8):
             angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-            points = motif_orbit(motif, symmetry, 0.5, 0.5, angle, flip, size)
+            points = motif_orbit(motif, symmetry, 0.5, 0.5, angle, flip, size, rotation)
             if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                 layout.add_orbit(motif, 'hero', points, size, margin_px)
                 todo -= 1
@@ -734,7 +740,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         for _try in range(60):
             x, y = rng.random(), rng.random()
             angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-            points = motif_orbit(motif, symmetry, x, y, angle, flip, size)
+            points = motif_orbit(motif, symmetry, x, y, angle, flip, size, rotation)
             if not layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                 continue
             others = [it for it in layout.items if it['role'] == 'hero']
@@ -784,7 +790,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             for p in picks:
                 x, y = (xs[p] + 0.5) / GRID, (ys[p] + 0.5) / GRID
                 angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-                points = motif_orbit(motif, symmetry, x, y, angle, flip, size * shrink)
+                points = motif_orbit(motif, symmetry, x, y, angle, flip, size * shrink, rotation)
                 if not layout.orbit_fits(motif, size_px, points, margin_px):
                     continue
                 value = min(same_motif_gap(motif, x, y), 0.45) \
@@ -826,7 +832,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             for _try in range(5 if motif.size <= 1.05 else 2):
                 angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
                 cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
-                points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size)
+                points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size, rotation)
                 if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                     layout.add_orbit(motif, 'filler', points, size, margin_px)
                     placed = True
@@ -1071,7 +1077,7 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
                 x += cell / 2
             if mirrored:                    # one motif per 2 x 2 block, mirrored
                 motif = order[(row // 2) * (cells // 2) + col // 2]
-                down = vertical and row % 2 == 1 and not motif.fixed
+                down = vertical and row % 2 == 1 and not motif.fixed and rotation != 'off'
                 flip, angle = (col % 2 == 1) != down, 180 if down else 0
             else:
                 motif = order[k]
@@ -2153,7 +2159,8 @@ class Composer:
                 for _ in range(16):
                     layout = random.choice(sources[:4])[1]
                     tiling = dict(name=name, ox=random.random(), oy=random.random(),
-                                  angle=random.choice((0, 0, 15, 30, 45, 60, 75)))
+                                  angle=0 if rotation == 'off' else
+                                  random.choice((0, 0, 15, 30, 45, 60, 75)))
                     score, detail = score_mosaic(tile_mask(layout.occupied, tiling))
                     group.append((score, detail, layout.items, tiling, name,
                                   dict(note=layout.note)))
@@ -2465,7 +2472,7 @@ button:disabled{opacity:.45;cursor:default}
 #zoombar .ghost{background:#eee8de;color:#26221d}
 </style></head><body>
 <div id="side"><div id="bar">
-<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
