@@ -4,8 +4,7 @@ PatternComposer 2 - seamless PNG patterns from a folder of motifs (SVG + PNG).
 
 You pick motifs in the browser, choose a layout and press
 "Compose". The program builds many layouts, scores every one of them against
-surface-pattern design rules and shows the best six first, each on five
-background colours (one row per layout); "Show all" lists every layout.
+surface-pattern design rules and shows only the best six.
 
 What is decided automatically:
   * motif roles (hero / medium / filler) from visual complexity
@@ -21,7 +20,7 @@ composed_patterns/motif_settings.json):
     Mosaic mirrors the whole tile and cannot keep them upright.
   * placement on a torus - every layout is seamless by construction
   * real-silhouette collisions, gap filling with small motifs
-  * five background colours taken from the motif palette, contrast-checked;
+  * background colours taken from the motif palette, contrast-checked;
     Background "Mesh" turns that colour into a soft seamless mesh gradient
   * quality score: holes, stripes ("tracking"), density, repeats of the same
     motif side by side, colour balance, hero spacing, size hierarchy
@@ -94,8 +93,7 @@ SMALL_PX = 360              # motif copy used for fast previews
 THUMB_PX = 96               # alpha thumbnail used for layout masks
 GRID = 160                  # layout grid resolution (cells per tile side)
 CANDIDATES = 40             # layouts built per "Compose"
-RESULTS = 6                 # layouts shown at first ("Show all" gives the rest)
-BACKGROUNDS = 5             # background colours every layout is shown on
+RESULTS = 6                 # layouts shown
 OUTPUT_DIR = 'composed_patterns'
 PORT = 8765
 
@@ -1492,9 +1490,7 @@ def pick_backgrounds(motifs):
         ('light', (95.5, 5 if colourful else 2, hue if colourful else 85)),
         ('cream', (91.0, 11, 85)),
         ('muted', (80.0, 17, hue + 180) if colourful else (82.0, 8, 250)),
-        ('soft', (72.0, 22, hue) if colourful else (72.0, 6, 60)),
         ('mid', (62.0, 20, hue + 180) if colourful else (62.0, 8, 250)),
-        ('rich', (45.0, 26, hue + 120) if colourful else (45.0, 10, 160)),
         ('deep', (30.0, 22, hue + 180) if colourful else (30.0, 10, 250)),
         ('dark', (15.0, 9, hue if colourful else 270)),
     ]
@@ -1507,14 +1503,10 @@ def pick_backgrounds(motifs):
                 + 0.3 * float(np.mean(np.linalg.norm(m.lab_pixels - bg, axis=1) < 20))
                 for m in motifs]
         ranked.append((max(lost), l, name, rgb))
-    good = [r for r in ranked if r[0] < 0.35]
-    if len(good) < BACKGROUNDS:             # top up with the least clashing ones
-        rest = sorted((r for r in ranked if r not in good), key=lambda r: r[0])
-        good += rest[:BACKGROUNDS - len(good)]
+    good = [r for r in ranked if r[0] < 0.35] or [min(ranked)]
     good.sort(key=lambda r: -r[1])          # light -> dark
-    if len(good) > BACKGROUNDS:             # keep the widest range of moods
-        n = len(good) - 1
-        good = [good[round(i * n / (BACKGROUNDS - 1))] for i in range(BACKGROUNDS)]
+    if len(good) > 3:                       # keep the widest range of moods
+        good = [good[0], good[len(good) // 2], good[-1]]
     return [(name, rgb) for _, _, name, rgb in good]
 
 
@@ -2050,7 +2042,6 @@ class Composer:
         self.motifs = scan_folder(root)
         self.by_index = {m.index: m for m in self.motifs}
         self.results = {}
-        self.shown = []             # result keys of the last Compose (freed on the next)
         self.counter = 0
         self.collections = {}
         self.collection_count = 0
@@ -2097,7 +2088,8 @@ class Composer:
         self.write_settings()
         return size
 
-    def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0):
+    def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
+                colors=()):
         global spacing
         spacing = float(np.clip(gap, *SPACING_RANGE))
         motifs = []
@@ -2115,7 +2107,9 @@ class Composer:
         if style_name not in LAYOUTS:
             raise ValueError(f'unknown layout: {style_name}')
         roles = assign_roles(motifs)
-        backgrounds = pick_backgrounds(motifs)
+        # the user's own colours first, then the three picked from the motifs
+        backgrounds = [(f'custom {c}', tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)))
+                       for c in colors] + pick_backgrounds(motifs)
         started = time.time()
         # (score, detail, items, tiling or None, label or None, extra)
         scored = []
@@ -2203,35 +2197,28 @@ class Composer:
         print(f'  {len(scored)} layouts in {time.time() - started:.1f}s, best score '
               f'{scored[0][0]:.0f}, roles: '
               + ', '.join(f'{r}={len(v)}' for r, v in roles.items()))
-        # every layout on every background; previews are drawn when the browser asks
-        for key in self.shown:
-            self.results.pop(key, None)
-        self.shown = []
         output = []
         notes = set()
-        for score, detail, items, tiling, kind, extra in scored:
-            if not items:
-                continue
+        for rank, (score, detail, items, tiling, kind, extra) in enumerate(scored[:RESULTS]):
+            name, background = backgrounds[rank % len(backgrounds)]
+            self.counter += 1
+            key = str(self.counter)
             notes.add(extra.get('note'))
             strokes = extra.get('strokes')
-            mesh = random.getrandbits(31) if bg == 'mesh' else None
+            result = dict(items=items, background=background, background_name=name,
+                          style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
+                          detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
+                          stroke_color=stroke_color(background, motifs, strokes['kind'])
+                          if strokes else None,
+                          mesh=random.getrandbits(31) if bg == 'mesh' else None)
+            buffer = io.BytesIO()
+            render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
+            result['preview'] = buffer.getvalue()
+            self.results[key] = result
             kind_label = KIND_LABELS.get(kind, kind)
             label = f'{kind_label} {round(score)}' if kind else str(round(score))
-            variants = []
-            for name, background in backgrounds:
-                self.counter += 1
-                key = str(self.counter)
-                self.results[key] = dict(
-                    items=items, background=background, background_name=name,
-                    style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
-                    detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
-                    stroke_color=stroke_color(background, motifs, strokes['kind'])
-                    if strokes else None, mesh=mesh)
-                self.shown.append(key)
-                variants.append(dict(id=key, background=name,
-                                     color='#%02x%02x%02x' % tuple(background)))
-            output.append(dict(id=variants[0]['id'], score=round(score), label=label,
-                               repeat=extra.get('repeat', 'xy'), variants=variants))
+            output.append(dict(id=key, score=round(score), label=label, background=name,
+                               repeat=result['repeat']))
         warning = ''
         if 'untucked' in notes:
             names = ', '.join(m.name for m in motifs if m.tuck)
@@ -2244,17 +2231,7 @@ class Composer:
             warning = (f'{LAYOUTS[style_name]} keeps marked motifs upright but does not hide'
                        ' their ends. Use a scattered layout (Dense, Airy, Packed, Spaced,'
                        ' Tossed, One-way, Two-way), Symmetry, Border or Medallion for that.')
-        return dict(results=output, warning=warning, first=RESULTS,
-                    backgrounds=[n for n, _ in backgrounds])
-
-    def preview(self, key):
-        """On-screen preview of one result, drawn on first request."""
-        result = self.results[key]
-        if 'preview' not in result:
-            buffer = io.BytesIO()
-            render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
-            result['preview'] = buffer.getvalue()
-        return result['preview']
+        return dict(results=output, warning=warning)
 
     def collection(self, motifs, scale=1.0, rotation='auto', bg='flat'):
         """One coordinated collection: a hero print with all the motifs, a tossed
@@ -2462,6 +2439,11 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .row b{width:70px;min-width:70px;font-weight:500;color:#7a7266}
 .opt{flex:1;padding:4px 0;text-align:center;border:1px solid #cfc8bb;border-radius:6px;cursor:pointer;background:#faf8f4}
 .opt.on{background:#7a7266;color:#fff;border-color:#7a7266}
+#colors{display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:1}
+.cc{width:26px;height:26px;border-radius:6px;border:1px solid #cfc8bb;cursor:pointer;position:relative}
+.cc:hover::after{content:'\00d7';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#fffa;border-radius:5px;color:#26221d;font-size:16px}
+#addc{display:flex;align-items:center;gap:4px;padding:3px 8px;border:1px dashed #b5ad9f;border-radius:6px;cursor:pointer;color:#7a7266;font-size:12px;position:relative}
+#addc input{width:0;height:0;padding:0;border:0;opacity:0;position:absolute;left:0;bottom:0}
 button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c2552d;color:#fff;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
 #main{flex:1;overflow:auto;padding:16px}
@@ -2472,9 +2454,6 @@ button:disabled{opacity:.45;cursor:default}
 .card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
 #status{margin:0 0 12px;color:#7a7266;min-height:20px}
 #status.warn{color:#a3271b;background:#fbe4df;border:1px solid #efb3a8;border-radius:8px;padding:8px 12px}
-#cards.rows{grid-template-columns:repeat(5,1fr);gap:10px}
-#cards.rows .card span{font-size:11px}
-#all{display:none;margin:16px auto 4px}
 #cards.board{grid-template-columns:repeat(4,1fr);gap:10px}
 #cards.board .card{background-size:100% auto;border-radius:6px}
 #cards.board .card.hero{grid-column:span 2;grid-row:span 2;background-size:50% auto}
@@ -2490,11 +2469,12 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
+<div class="row" title="Your own background colours: they are used together with the three colours picked from the motifs. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e6d8"></label></div></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, click bigger, right-click smaller, or scroll</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
-<div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div><div style="text-align:center"><button id="all"></button></div></div>
+<div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'},gap=0;
@@ -2506,7 +2486,7 @@ const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
 function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
-function refresh(){if(!$('#cards').children.length){$('#coll').style.display='none';$('#all').style.display='none';}$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
+function refresh(){if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
 fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
@@ -2535,35 +2515,31 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelect
 document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentElement;
  row.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));o.classList.add('on');
  opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
+let colors=[];try{colors=JSON.parse(localStorage.getItem('pc2colors')||'[]').filter(c=>/^#[0-9a-f]{6}$/i.test(c));}catch(e){}
+function showColors(){$('#colors').querySelectorAll('.cc').forEach(x=>x.remove());
+ colors.forEach((c,i)=>{const d=document.createElement('span');d.className='cc';d.style.background=c;d.title=c+' (click to remove)';
+  d.onclick=()=>{colors.splice(i,1);saveColors();};$('#addc').before(d);});
+ $('#addc').style.display=colors.length>=6?'none':'flex';}
+function saveColors(){try{localStorage.setItem('pc2colors',JSON.stringify(colors));}catch(e){}showColors();$('#cards').innerHTML='';refresh();}
+$('#pickc').onchange=e=>{const c=e.target.value.toLowerCase();if(!colors.includes(c)&&colors.length<6){colors.push(c);saveColors();}};
+showColors();
 $('#gap').oninput=e=>{gap=+e.target.value;$('#gapv').textContent=gapText(gap)+(gap?' '+(gap>0?'+':'')+gap:'');$('#cards').innerHTML='';refresh();};
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors})});const data=await r.json();
  if(data.error){status(data.error,true);refresh();return;}
  $('#cards').innerHTML='';$('#cards').classList.toggle('board',!!data.collection);collection=data.collection||null;
  $('#coll').style.display=collection?'flex':'none';
  $('#chips').innerHTML=(data.palette||[]).map(c=>'<span class="chip" title="'+c+'" style="display:inline-block;background:'+c+'"></span>').join(' ');
- $('#cards').classList.toggle('rows',!collection);
- if(collection){data.results.forEach(c=>addCard(c,c.id,c.label));$('#all').style.display='none';}
- else{layouts=data.results;nbg=(data.backgrounds||[]).length;shown=0;showLayouts(data.first||6);}
+ data.results.forEach(c=>{const d=document.createElement('div');d.className='card';if(c.piece)d.classList.add(c.piece);
+  d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
+  if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
+  d.onclick=()=>{current=c.id;const z=$('#zoom').style;z.backgroundImage=d.style.backgroundImage;
+   z.backgroundSize=c.repeat==='none'?'contain':'34% auto';z.backgroundRepeat=c.repeat==='none'?'no-repeat':c.repeat==='x'?'repeat-x':'repeat';
+   z.backgroundPosition=c.repeat==='xy'?'0 0':'center';z.display='block';};
+  $('#cards').append(d);});
  if(data.warning)status(data.warning,true);
  else if(collection)status('Collection: hero + coordinates in one palette. Click a piece to see its repeat, or save the whole collection. More gives another one.');
- else showCount();refresh();};
-let layouts=[],shown=0,nbg=0;
-const lazy=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){
- e.target.style.backgroundImage='url(/tile/'+e.target.dataset.id+')';lazy.unobserve(e.target);}}),{rootMargin:'600px'});
-function addCard(c,id,label,title){const d=document.createElement('div');d.className='card';if(c.piece)d.classList.add(c.piece);
- d.dataset.id=id;if(label)d.innerHTML='<span>'+label+'</span>';if(title)d.title=title;
- if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
- d.onclick=()=>{current=id;const z=$('#zoom').style;z.backgroundImage='url(/tile/'+id+')';
-  z.backgroundSize=c.repeat==='none'?'contain':'34% auto';z.backgroundRepeat=c.repeat==='none'?'no-repeat':c.repeat==='x'?'repeat-x':'repeat';
-  z.backgroundPosition=c.repeat==='xy'?'0 0':'center';z.display='block';};
- $('#cards').append(d);lazy.observe(d);}
-function showLayouts(n){layouts.slice(shown,shown+n).forEach((c,i)=>c.variants.forEach((v,j)=>
-  addCard(c,v.id,j?'':'#'+(shown+i+1)+' \u00b7 '+c.label,c.label+' on '+v.background+' '+v.color)));
- shown=Math.min(layouts.length,shown+n);const rest=layouts.length-shown;
- $('#all').style.display=rest?'inline-block':'none';$('#all').textContent='Show all '+layouts.length+' layouts (+'+rest+')';}
-function showCount(){status((shown<layouts.length?'Best '+shown+' of '+layouts.length:'All '+layouts.length)+' layouts, each on '+nbg+' backgrounds (one row per layout). Click one to see the repeat and save it.');}
-$('#all').onclick=()=>{showLayouts(layouts.length);showCount();};
+ else status('Best '+data.results.length+' layouts. Click one to see the repeat and save it.');refresh();};
 $('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (6 tiles)...';
  const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection})});const data=await r.json();
  b.disabled=false;b.textContent='Save collection';status(data.error||('Collection saved: '+data.path));};
@@ -2616,7 +2592,8 @@ def make_handler(composer):
                     fit(motif.small, 160).save(buffer, 'PNG')
                     self.send(buffer.getvalue(), 'image/png')
                 elif self.path.startswith('/tile/'):
-                    self.send(composer.preview(self.path.split('/')[-1]), 'image/png')
+                    self.send(composer.results[self.path.split('/')[-1]]['preview'],
+                              'image/png')
                 else:
                     self.send('not found', 'text/plain', 404)
             except GONE:
@@ -2637,8 +2614,11 @@ def make_handler(composer):
                         rotation = rotation if rotation in ROTATIONS else 'auto'
                         bg = 'mesh' if data.get('bg') == 'mesh' else 'flat'
                         gap = float(data.get('spacing', 0.0))
+                        colors = [c.lower() for c in data.get('colors', [])[:6]
+                                  if isinstance(c, str)
+                                  and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
                         self.send(composer.compose(data['ids'], data['style'],
-                                                   scale, rotation, bg, gap))
+                                                   scale, rotation, bg, gap, colors))
                     elif self.path == '/api/motif':
                         motif = composer.by_index[int(data['id'])]
                         if 'mode' in data:
