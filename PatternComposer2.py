@@ -221,18 +221,29 @@ def svg_box(root):
     return 0.0, 0.0, w, h
 
 
-def render_svg(path, longest):
-    """Render an SVG file to an RGBA image with the given longest side."""
+def render_svg(path, longest, region=None):
+    """Render an SVG file to an RGBA image with the given longest side.
+
+    region=(x0, y0, x1, y1, scale): render only that part of the longest-side
+    render, `scale` times larger (crisp motifs at their final printed size)."""
     try:
         import resvg_py
     except ImportError:
         raise RuntimeError('SVG motifs need: pip install resvg-py')
     text = Path(path).read_text(encoding='utf-8', errors='replace')
     root = ET.fromstring(text)
-    _, _, w, h = svg_box(root)
+    vx, vy, w, h = svg_box(root)
     k = longest / max(w, h)
-    root.set('width', str(max(1, round(w * k))))
-    root.set('height', str(max(1, round(h * k))))
+    width, height = max(1, round(w * k)), max(1, round(h * k))
+    if region:
+        x0, y0, x1, y1, scale = region
+        ux, uy = w / width, h / height          # user units per render px
+        root.set('viewBox', f'{vx + x0 * ux:.6g} {vy + y0 * uy:.6g} '
+                            f'{(x1 - x0) * ux:.6g} {(y1 - y0) * uy:.6g}')
+        root.set('preserveAspectRatio', 'none')
+        width, height = max(1, round((x1 - x0) * scale)), max(1, round((y1 - y0) * scale))
+    root.set('width', str(width))
+    root.set('height', str(height))
     ET.register_namespace('', 'http://www.w3.org/2000/svg')
     ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
     svg = ET.tostring(root, encoding='unicode')
@@ -344,7 +355,8 @@ class Motif:
         box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
         if box is None:
             raise ValueError('image is empty')
-        self.crop = box                 # SVG motifs: the drawn part, in render px
+        self.crop = box                 # the drawn part, in render (SVG) / file (PNG) px
+        self.render_size = image.size
         image = defringe(fit(image.crop(box), MASTER_PX))
         self.master = image
         self.small = fit(image, SMALL_PX)
@@ -383,6 +395,40 @@ class Motif:
         self._masks = {}
         self._tips = {}
         self.loaded = True
+
+    def hires(self, longest):
+        """The motif drawn at its final size (longest side of the master frame),
+        for the saved full-size tile: an SVG is rendered straight at that size,
+        a PNG is scaled down from its original file. Upscaling the 1400 px master
+        made edges soft and stair-stepped. Same frame (and centre) as master."""
+        w0, h0 = self.master.size
+        scale = longest / max(w0, h0)
+        if self.path.suffix.lower() == '.svg':
+            x0, y0, x1, y1 = self.crop
+            if self.opaque:
+                # the backdrop is cut away as at load: render a little of it around
+                # the drawing so the border is the flat backdrop colour again
+                pad = 6
+                px0, py0 = max(0, x0 - pad), max(0, y0 - pad)
+                px1, py1 = min(self.render_size[0], x1 + pad), min(self.render_size[1], y1 + pad)
+                image = render_svg(self.path, MASTER_PX, (px0, py0, px1, py1, scale))
+                image = remove_flat_background(image)
+                image = image.crop(tuple(round(v * scale) for v in
+                                         (x0 - px0, y0 - py0, x1 - px0, y1 - py0)))
+            else:
+                image = render_svg(self.path, MASTER_PX, (x0, y0, x1, y1, scale))
+        else:
+            x0, y0, x1, y1 = self.crop
+            if max(x1 - x0, y1 - y0) <= max(w0, h0):
+                return None             # the master already has all the file has
+            image = Image.open(self.path).convert('RGBA')
+            if self.opaque:
+                image = remove_flat_background(image)
+            image = image.crop(self.crop)
+        size = (max(1, round(w0 * scale)), max(1, round(h0 * scale)))
+        if image.size != size:
+            image = image.resize(size, Image.LANCZOS)
+        return defringe(image)
 
     def px(self, size_px):
         """Grid size this motif is really drawn at: layout builders ask for a
@@ -1898,15 +1944,24 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=
     if strokes:
         render_strokes(canvas, strokes, stroke_rgb or (0, 0, 0))
     placed = []
+    hires = {}                          # (motif, size) -> drawn at that size
     for item in items:
         motif = motifs_by_index[item['motif']]
         target = item['size'] * tile_px
-        source = motif.small if target <= SMALL_PX else motif.master
+        image = None
+        if target > max(motif.master.size):
+            # larger than the master (the saved 4096 px tile): draw it at that size
+            key = (item['motif'], round(target))
+            if key not in hires:
+                hires[key] = motif.hires(round(target))
+            image = hires[key]
+        if image is None:
+            source = motif.small if target <= SMALL_PX else motif.master
+            k = target / max(source.size)
+            image = source.resize((max(1, round(source.width * k)),
+                                   max(1, round(source.height * k))), Image.LANCZOS)
         if item['flip']:
-            source = ImageOps.mirror(source)
-        k = target / max(source.size)
-        image = source.resize((max(1, round(source.width * k)),
-                               max(1, round(source.height * k))), Image.LANCZOS)
+            image = ImageOps.mirror(image)
         if item['angle']:
             image = image.rotate(item['angle'], resample=Image.BICUBIC, expand=True)
         x0 = round(item['x'] * tile_px - image.width / 2)
