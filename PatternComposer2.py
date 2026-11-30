@@ -54,8 +54,13 @@ Output (click a result, then "Save PNG"):
   <folder>/composed_patterns/previews/<name>_3x3.png 3 x 3 repeat (3 x 1 for a
                                                      border, none for a single image)
   <folder>/composed_patterns/layouts/<name>.json     layout (re-render later)
+"Save SVG": <folder>/composed_patterns/<name>.svg    the same seamless tile as SVG
+     (same print size). SVG motifs stay vectors (defined once, placed as clones /
+     symbols), PNG motifs and Mesh backgrounds are embedded images, Mosaic is
+     one embedded image (its mirrors cut through the motifs).
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
-     01_hero_*.png ... 06_trailing.png (4096 px tiles), board.png, collection.json
+     01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
+     collection.json
 
 Install:
     pip install pillow numpy scipy resvg-py      (resvg-py only for SVG motifs)
@@ -203,6 +208,19 @@ def lch_to_rgb(l, c, h_deg):
 # --------------------------------------------------------------------------
 # Motif loading
 # --------------------------------------------------------------------------
+def svg_box(root):
+    """viewBox of an SVG root as (x, y, w, h); set from width / height if missing."""
+    num = lambda v: float(re.findall(r'-?\d*\.?\d+', v or '0')[0]) if re.findall(
+        r'-?\d*\.?\d+', v or '') else 0.0
+    box = [float(v) for v in re.findall(r'-?\d*\.?\d+(?:[eE][-+]?\d+)?',
+                                        root.get('viewBox') or '')]
+    if len(box) == 4 and box[2] > 0 and box[3] > 0:
+        return tuple(box)
+    w, h = num(root.get('width')) or 1000.0, num(root.get('height')) or 1000.0
+    root.set('viewBox', f'0 0 {w:g} {h:g}')
+    return 0.0, 0.0, w, h
+
+
 def render_svg(path, longest):
     """Render an SVG file to an RGBA image with the given longest side."""
     try:
@@ -211,15 +229,7 @@ def render_svg(path, longest):
         raise RuntimeError('SVG motifs need: pip install resvg-py')
     text = Path(path).read_text(encoding='utf-8', errors='replace')
     root = ET.fromstring(text)
-    num = lambda v: float(re.findall(r'-?\d*\.?\d+', v or '0')[0]) if re.findall(
-        r'-?\d*\.?\d+', v or '') else 0.0
-    box = [float(v) for v in re.findall(r'-?\d*\.?\d+(?:[eE][-+]?\d+)?',
-                                        root.get('viewBox') or '')]
-    if len(box) == 4 and box[2] > 0 and box[3] > 0:
-        w, h = box[2], box[3]
-    else:
-        w, h = num(root.get('width')) or 1000.0, num(root.get('height')) or 1000.0
-        root.set('viewBox', f'0 0 {w:g} {h:g}')
+    _, _, w, h = svg_box(root)
     k = longest / max(w, h)
     root.set('width', str(max(1, round(w * k))))
     root.set('height', str(max(1, round(h * k))))
@@ -326,11 +336,15 @@ class Motif:
             image = render_svg(self.path, MASTER_PX)
         else:
             image = Image.open(self.path).convert('RGBA')
-        if np.asarray(image)[..., 3].min() == 255:
+        # an opaque drawing gets its backdrop cut away: only the pixels are right then,
+        # so the SVG export embeds it as an image instead of copying the vector
+        self.opaque = bool(np.asarray(image)[..., 3].min() == 255)
+        if self.opaque:
             image = remove_flat_background(image)
         box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
         if box is None:
             raise ValueError('image is empty')
+        self.crop = box                 # SVG motifs: the drawn part, in render px
         image = defringe(fit(image.crop(box), MASTER_PX))
         self.master = image
         self.small = fit(image, SMALL_PX)
@@ -485,7 +499,7 @@ ROTATIONS = ('auto', 'off', 'tilt', 'free')
 
 def pick_angle(motif, rng, rotation='auto'):
     """auto: upright motifs only tilt, others turn freely; or force one mode."""
-    if rotation == 'off' or motif.fixed:
+    if rotation in ('off', 'straight') or motif.fixed:
         return 0
     if rotation == 'tilt' or (rotation == 'auto' and motif.upright):
         return rng.choice((-12, -6, 0, 0, 6, 12))
@@ -534,10 +548,16 @@ def orbit(symmetry, x, y, angle, flip, size):
             for px, py, pa, pf, offs in kept]
 
 
-def motif_orbit(motif, symmetry, x, y, angle, flip, size):
+def motif_orbit(motif, symmetry, x, y, angle, flip, size, rotation='auto'):
     """orbit(), but upright-only motifs stay upright in every copy (Two-way
-    turns them upside down - that is the point of a two-way layout)."""
+    turns them upside down - that is the point of a two-way layout).
+    Rotation Off: no copy is ever turned. A copy that would be turned upside
+    down (Two-way, half-turn, mirror) is mirrored left-right instead, so the
+    layout keeps its rhythm but every motif faces up."""
     points = orbit(symmetry, x, y, angle, flip, size)
+    if rotation == 'off':
+        return [(px, py, 0, (not pf) if pa % 360 == 180 else pf)
+                for px, py, pa, pf in points]
     if not motif.fixed:
         return points
     if symmetry == 'twoway':
@@ -733,7 +753,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         size = style['hero'] * 1.15
         for _try in range(8):
             angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-            points = motif_orbit(motif, symmetry, 0.5, 0.5, angle, flip, size)
+            points = motif_orbit(motif, symmetry, 0.5, 0.5, angle, flip, size, rotation)
             if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                 layout.add_orbit(motif, 'hero', points, size, margin_px)
                 todo -= 1
@@ -746,7 +766,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         for _try in range(60):
             x, y = rng.random(), rng.random()
             angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-            points = motif_orbit(motif, symmetry, x, y, angle, flip, size)
+            points = motif_orbit(motif, symmetry, x, y, angle, flip, size, rotation)
             if not layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                 continue
             others = [it for it in layout.items if it['role'] == 'hero']
@@ -796,7 +816,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             for p in picks:
                 x, y = (xs[p] + 0.5) / GRID, (ys[p] + 0.5) / GRID
                 angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-                points = motif_orbit(motif, symmetry, x, y, angle, flip, size * shrink)
+                points = motif_orbit(motif, symmetry, x, y, angle, flip, size * shrink, rotation)
                 if not layout.orbit_fits(motif, size_px, points, margin_px):
                     continue
                 value = min(same_motif_gap(motif, x, y), 0.45) \
@@ -838,7 +858,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             for _try in range(5 if motif.size <= 1.05 else 2):
                 angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
                 cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
-                points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size)
+                points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size, rotation)
                 if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                     layout.add_orbit(motif, 'filler', points, size, margin_px)
                     placed = True
@@ -1165,7 +1185,7 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
     angles = [0]
     if turning:
         angles = list(range(-12, 13, 6)) if rotation == 'tilt' else list(range(0, 360, 30))
-    elif mirrored and vertical:
+    elif mirrored and vertical and rotation != 'off':
         angles = [0, 180]
     flips = (False, True) if mirrored or mirror else (False,)
     cols, rows, k = grid_cells(mains, sizes, kind, angles, flips, mirrored or mirror, rng)
@@ -1186,7 +1206,7 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
                 x += cell_x / 2
             if mirrored:                    # one motif per 2 x 2 block, mirrored
                 motif = order[(row // 2) * (cols // 2) + col // 2]
-                down = vertical and row % 2 == 1 and not motif.fixed
+                down = vertical and row % 2 == 1 and not motif.fixed and rotation != 'off'
                 flip, angle = (col % 2 == 1) != down, 180 if down else 0
             else:
                 motif = order[k_item]
@@ -2159,6 +2179,301 @@ def render_result(result, motifs_by_index, width):
 
 
 # --------------------------------------------------------------------------
+# SVG export: the same tile as vectors. An SVG motif is copied in as vectors
+# (defined once, placed with <use>), a PNG motif as an embedded image. Copies
+# that cross an edge are repeated on the opposite side and everything is
+# clipped to the tile, so the repeat is seamless like the PNG.
+# --------------------------------------------------------------------------
+SVG_NS = 'http://www.w3.org/2000/svg'
+XLINK_NS = 'http://www.w3.org/1999/xlink'
+XML_NS = 'http://www.w3.org/XML/1998/namespace'
+SVG_SKIP = ('metadata', 'title', 'desc', 'script')
+SVG_ROOT_SKIP = ('width', 'height', 'viewBox', 'x', 'y', 'version', 'id', 'style',
+                 'preserveAspectRatio', 'baseProfile', 'enable-background')
+SVG_MESH_PX = 2048          # a mesh background is a smooth image: this is plenty
+SVG_DPI = 300               # print size of the SVG = the 300 dpi PNG
+
+
+def num(v):
+    text = f'{v:.3f}'.rstrip('0').rstrip('.')
+    return '0' if text in ('', '-0') else text
+
+
+def data_uri(image, kind='PNG'):
+    import base64
+    buffer = io.BytesIO()
+    if kind == 'JPEG':
+        image.convert('RGB').save(buffer, 'JPEG', quality=92)
+    else:
+        image.save(buffer, 'PNG', optimize=True)
+    return f'data:image/{kind.lower()};base64,' + base64.b64encode(buffer.getvalue()).decode()
+
+
+def svg_hex(rgb):
+    return '#%02x%02x%02x' % tuple(int(v) for v in rgb)
+
+
+def prefixed_urls(text, prefix):
+    return re.sub(r'url\(\s*(["\']?)#([^"\')\s]+)\1\s*\)',
+                  lambda m: f'url(#{prefix}{m.group(2)})', text)
+
+
+def prefixed_css(css, prefix):
+    """<style> text: ids and classes in the selectors get the motif's prefix."""
+    def rule(m):
+        selector = re.sub(r'([.#])(-?[A-Za-z_][\w-]*)',
+                          lambda n: n.group(1) + prefix + n.group(2), m.group(1))
+        return selector + '{' + prefixed_urls(m.group(2), prefix) + '}'
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    return re.sub(r'([^{}]*)\{([^{}]*)\}', rule, css)
+
+
+def clean_svg(element, prefix, ns):
+    """Keep SVG content only (no Inkscape / Illustrator extras) and give every
+    id and class the motif's prefix, so motifs in one file never clash."""
+    for child in list(element):
+        tag = child.tag if isinstance(child.tag, str) else ''
+        local = tag.split('}')[-1]
+        if (tag.split('}')[0][1:] if tag.startswith('{') else '') != ns \
+                or local in SVG_SKIP:
+            element.remove(child)
+            continue
+        child.tag = f'{{{SVG_NS}}}{local}'
+        clean_svg(child, prefix, ns)
+        if local == 'style' and child.text:
+            child.text = prefixed_css(child.text, prefix)
+    for name in list(element.attrib):
+        value = element.attrib[name]
+        if name.startswith('{') and not name.startswith(('{' + XLINK_NS, '{' + XML_NS)):
+            del element.attrib[name]
+        elif name == 'id':
+            element.set(name, prefix + value)
+        elif name == 'class':
+            element.set(name, ' '.join(prefix + c for c in value.split()))
+        elif name in ('href', f'{{{XLINK_NS}}}href') and value.startswith('#'):
+            element.set(name, '#' + prefix + value[1:])
+        elif 'url(' in value:
+            element.set(name, prefixed_urls(value, prefix))
+
+
+def svg_spills(text, box):
+    """True if the drawing reaches outside its viewBox (that part was never drawn)."""
+    try:
+        import resvg_py
+        root = ET.fromstring(text)
+        vx, vy, w, h = box
+        pad = 0.5 * max(w, h)
+        root.set('viewBox', f'{vx - pad:g} {vy - pad:g} {w + 2 * pad:g} {h + 2 * pad:g}')
+        k = 400 / (max(w, h) + 2 * pad)
+        root.set('width', str(round((w + 2 * pad) * k)))
+        root.set('height', str(round((h + 2 * pad) * k)))
+        svg = ET.tostring(root, encoding='unicode')
+        try:
+            data = resvg_py.svg_to_bytes(svg_string=svg)
+        except TypeError:
+            data = resvg_py.svg_to_bytes(svg)
+        alpha = np.asarray(Image.open(io.BytesIO(bytes(data))).convert('RGBA'))[..., 3].copy()
+        x0, y0 = math.floor(pad * k) + 1, math.floor(pad * k) + 1
+        alpha[y0:y0 + max(0, round(h * k) - 2), x0:x0 + max(0, round(w * k) - 2)] = 0
+        return bool(alpha.max() > 8)
+    except Exception:
+        return True
+
+
+def svg_motif(motif, prefix):
+    """<g id=prefix> drawing the motif in the frame of its master image
+    (0..width, 0..height), the frame the PNG renderer scales and turns."""
+    ET.register_namespace('', SVG_NS)
+    ET.register_namespace('xlink', XLINK_NS)
+    w0, h0 = motif.master.size
+    if motif.path.suffix.lower() == '.svg' and not motif.opaque:
+        try:
+            text = motif.path.read_text(encoding='utf-8', errors='replace')
+            root = ET.fromstring(text)
+            box = svg_box(root)
+            vx, vy, w, h = box
+            k = MASTER_PX / max(w, h)
+            sx, sy = max(1, round(w * k)) / w, max(1, round(h * k)) / h
+            x0, y0 = motif.crop[:2]
+            ns = root.tag[1:].split('}')[0] if root.tag.startswith('{') else ''
+            clean_svg(root, prefix, ns)
+            outer = ET.Element(f'{{{SVG_NS}}}g', id=prefix,
+                               transform=f'translate({num(-x0)} {num(-y0)}) '
+                                         f'scale({sx:.6g} {sy:.6g}) '
+                                         f'translate({num(-vx)} {num(-vy)})')
+            inner = ET.SubElement(outer, f'{{{SVG_NS}}}g')
+            for name, value in root.attrib.items():
+                if name not in SVG_ROOT_SKIP and not name.startswith('{'):
+                    inner.set(name, value)
+            if root.get('style'):
+                inner.set('style', prefixed_urls(root.get('style'), prefix))
+            parts = []
+            if svg_spills(text, box):
+                clip = ET.Element(f'{{{SVG_NS}}}clipPath', id=prefix + 'clip')
+                ET.SubElement(clip, f'{{{SVG_NS}}}rect', x=num(vx), y=num(vy),
+                              width=num(w), height=num(h))
+                parts.append(clip)
+                inner.set('clip-path', f'url(#{prefix}clip)')
+            inner.extend(list(root))
+            parts.append(outer)
+            return ''.join(ET.tostring(p, encoding='unicode') for p in parts), True
+        except Exception as error:
+            print(f'  {motif.name}: SVG not copied as vectors ({error}), embedded as image')
+    return (f'<g id="{prefix}"><image width="{w0}" height="{h0}" '
+            f'xlink:href="{data_uri(motif.master)}"/></g>'), False
+
+
+def svg_strokes(spec, color, tile):
+    lines = []
+    for points, width, wrap in stroke_paths(spec):
+        w = width * tile
+        for ox in ((-1, 0, 1) if wrap else (0,)):
+            for oy in ((-1, 0, 1) if wrap else (0,)):
+                p = (points + (ox, oy)) * tile
+                lo, hi = p.min(axis=0) - w, p.max(axis=0) + w
+                if hi[0] < 0 or hi[1] < 0 or lo[0] > tile or lo[1] > tile:
+                    continue
+                cap = ' stroke-linecap="round"' if wrap else ''
+                lines.append(f'<polyline stroke-width="{num(w)}"{cap} points="'
+                             + ' '.join(f'{num(x)},{num(y)}' for x, y in p) + '"/>')
+    return (f'<g fill="none" stroke="{svg_hex(color)}" stroke-linejoin="round">'
+            + ''.join(lines) + '</g>')
+
+
+def svg_geo(spec, tile):
+    """The geometric coordinates of a collection as shapes (same as geo_cell)."""
+    m, n = spec['m'], spec['n']
+    cw, ch = tile / m, tile / n
+    rect = lambda x, y, w, h, c: (f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" '
+                                  f'height="{num(h)}" fill="{svg_hex(c)}"/>')
+    kind, out = spec['kind'], []
+    if kind == 'stripe':
+        bands = spec['bands']
+        total = sum(f for f, _ in bands)
+        out.append(rect(0, 0, tile, tile, bands[0][1]))
+        for j in range(m):
+            x = j * cw
+            for share, color in bands:
+                width = share / total * cw
+                if color != bands[0][1]:
+                    out.append(rect(x, 0, width, tile, color))
+                x += width
+    elif kind in ('argyle', 'harlequin'):
+        inside, outside = spec['colors'][:2]
+        out.append(rect(0, 0, tile, tile, outside))
+        for i in range(n):
+            for j in range(m):
+                cx, cy = (j + 0.5) * cw, (i + 0.5) * ch
+                out.append(f'<polygon fill="{svg_hex(inside)}" points="{num(cx)},{num(cy - ch / 2)} '
+                           f'{num(cx + cw / 2)},{num(cy)} {num(cx)},{num(cy + ch / 2)} '
+                           f'{num(cx - cw / 2)},{num(cy)}"/>')
+        if kind == 'argyle':            # long lines along the cell diagonals
+            lines = []
+            for i in range(-m - 2, n + 2):
+                lines.append(f'M{num(-cw)} {num((i - 1) * ch)}L{num((m + 1) * cw)} '
+                             f'{num((i + m + 1) * ch)}')
+                lines.append(f'M{num((m + 1) * cw)} {num((i - 1) * ch)}L{num(-cw)} '
+                             f'{num((i + m + 1) * ch)}')
+            out.append(f'<path fill="none" stroke="{svg_hex(spec["line"])}" '
+                       f'stroke-width="{num(spec["width"] * cw)}" d="{"".join(lines)}"/>')
+    elif kind == 'chevron':
+        a, b = spec['colors'][:2]
+        out.append(rect(0, 0, tile, tile, b))
+        for i in range(-1, n + 1):      # one zigzag band per row: no seams
+            top = []
+            for j in range(-1, m + 2):
+                top += [(j * cw, (i - 0.5) * ch), ((j + 0.5) * cw, i * ch)]
+            bottom = [(x, y + 0.5 * ch) for x, y in reversed(top)]
+            out.append(f'<polygon fill="{svg_hex(a)}" points="'
+                       + ' '.join(f'{num(x)},{num(y)}' for x, y in top + bottom) + '"/>')
+    elif kind == 'gingham':
+        c0, c1, c2 = spec['colors'][:3]
+        out.append(rect(0, 0, tile, tile, c0))
+        out += [rect(j * cw, 0, cw / 2, tile, c1) for j in range(m)]
+        out += [rect(0, i * ch, tile, ch / 2, c1) for i in range(n)]
+        out += [rect(j * cw, i * ch, cw / 2, ch / 2, c2) for i in range(n) for j in range(m)]
+    else:                               # spot: half-drop dots
+        c0, c1 = spec['colors'][:2]
+        r = spec['radius']
+        out.append(rect(0, 0, tile, tile, c0))
+        dots = [((j + 0.5) * cw, (i + 0.5) * ch) for i in range(n) for j in range(m)]
+        dots += [(j * cw, i * ch) for i in range(n + 1) for j in range(m + 1)]
+        out.append(f'<g fill="{svg_hex(c1)}">' + ''.join(
+            f'<ellipse cx="{num(x)}" cy="{num(y)}" rx="{num(r * cw)}" ry="{num(r * ch)}"/>'
+            for x, y in dots) + '</g>')
+    return ''.join(out)
+
+
+def render_svg_result(result, motifs_by_index, tile=TILE_PX):
+    """The tile as an SVG document (text) + how many motifs stayed vectors."""
+    defs, body, vector = [], [], [0, 0]
+    width = height = tile
+    if result.get('geo'):
+        body.append(svg_geo(result['geo'], tile))
+    elif result.get('tiling'):
+        # mosaic: mirrored pieces of a sampled source, kept as one image
+        period_x, _, unit = TILINGS[result['tiling']['name']]
+        image = render_result(result, motifs_by_index,
+                              min(TILE_PX, round(TILE_PX * period_x * unit)))
+        width, height = image.size
+        body.append(f'<image width="{width}" height="{height}" '
+                    f'xlink:href="{data_uri(image)}"/>')
+    else:
+        if result.get('mesh') is not None:
+            mesh = mesh_background(result['background'], result['mesh'], SVG_MESH_PX)
+            body.append(f'<image width="{tile}" height="{tile}" preserveAspectRatio="none" '
+                        f'xlink:href="{data_uri(mesh, "JPEG")}"/>')
+        else:
+            body.append(f'<rect width="{tile}" height="{tile}" '
+                        f'fill="{svg_hex(result["background"])}"/>')
+        if result.get('strokes'):
+            body.append(svg_strokes(result['strokes'], result.get('stroke_color') or (0, 0, 0),
+                                    tile))
+        items = result['items']
+        order = sorted(range(len(items)),
+                       key=lambda i: items[i].get('z', ROLE_ORDER[items[i]['role']] * 10))
+        # a tucked end: the PNG cuts away what its covers paint over; here it is
+        # drawn just before the first of them, so they lie on top of it
+        for i in [i for i in order if items[i].get('under')]:
+            first = min(order.index(j) for j in items[i]['under'])
+            if order.index(i) > first:
+                order.remove(i)
+                order.insert(first, i)
+        ids = {}
+        for i in order:
+            item = items[i]
+            motif = motifs_by_index[item['motif']]
+            if motif.index not in ids:
+                ids[motif.index] = f'm{motif.index}_'
+                text, is_vector = svg_motif(motif, ids[motif.index])
+                defs.append(text)
+                vector[0 if is_vector else 1] += 1
+            w0, h0 = motif.master.size
+            s = item['size'] * tile / max(w0, h0)
+            angle = math.radians(item['angle'])
+            c, sn = abs(math.cos(angle)), abs(math.sin(angle))
+            hw, hh = (c * w0 + sn * h0) * s / 2, (sn * w0 + c * h0) * s / 2
+            for dx in (-tile, 0, tile):
+                for dy in (-tile, 0, tile):
+                    x, y = item['x'] * tile + dx, item['y'] * tile + dy
+                    if x + hw <= 0 or y + hh <= 0 or x - hw >= tile or y - hh >= tile:
+                        continue
+                    turn = f' rotate({num(-item["angle"])})' if item['angle'] else ''
+                    body.append(f'<use xlink:href="#{ids[motif.index]}" transform="'
+                                f'translate({num(x)} {num(y)}){turn} '
+                                f'scale({"-" if item["flip"] else ""}{s:.6g} {s:.6g}) '
+                                f'translate({num(-w0 / 2)} {num(-h0 / 2)})"/>')
+    mm = lambda px: num(px / SVG_DPI * 25.4)
+    svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+           f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
+           f'width="{mm(width)}mm" height="{mm(height)}mm" viewBox="0 0 {width} {height}">\n'
+           f'<defs><clipPath id="pc_tile"><rect width="{width}" height="{height}"/></clipPath>\n'
+           + '\n'.join(defs) + '</defs>\n'
+           f'<g clip-path="url(#pc_tile)">\n' + '\n'.join(body) + '\n</g>\n</svg>\n')
+    return svg, vector
+
+
+# --------------------------------------------------------------------------
 # Composer: candidates -> score -> best six
 # --------------------------------------------------------------------------
 class Composer:
@@ -2238,7 +2553,9 @@ class Composer:
         started = time.time()
         # (score, detail, items, tiling or None, label or None, extra)
         scored = []
-        upright = 'tilt' if rotation == 'tilt' else 'off'   # One-way / Two-way
+        # One-way / Two-way: motifs face up ('straight' = not tilted, but Two-way
+        # still turns every other copy upside down; 'off' = nothing ever turned)
+        upright = {'tilt': 'tilt', 'off': 'off'}.get(rotation, 'straight')
         new_rng = lambda: random.Random(random.getrandbits(48))
 
         def run(layout, kind=None):
@@ -2278,7 +2595,8 @@ class Composer:
                 for _ in range(16):
                     layout = random.choice(sources[:4])[1]
                     tiling = dict(name=name, ox=random.random(), oy=random.random(),
-                                  angle=random.choice((0, 0, 15, 30, 45, 60, 75)))
+                                  angle=0 if rotation == 'off' else
+                                  random.choice((0, 0, 15, 30, 45, 60, 75)))
                     score, detail = score_mosaic(tile_mask(layout.occupied, tiling))
                     group.append((score, detail, layout.items, tiling, name,
                                   dict(note=layout.note)))
@@ -2289,7 +2607,7 @@ class Composer:
         elif style_name in ('dense', 'airy', 'packed', 'spaced'):
             plain(scatter(style_name))
         elif style_name == 'tossed':
-            plain(scatter('dense', rot='free'))
+            plain(scatter('dense', rot='off' if rotation == 'off' else 'free'))
         elif style_name == 'oneway':
             plain(scatter('dense', rot=upright))
         elif style_name == 'twoway':
@@ -2458,7 +2776,7 @@ class Composer:
                              for n in ('light', 'tint', 'main', 'dark', 'accent')])
 
     def save_collection(self, key):
-        """Every piece as a 4096 px tile + the collection board + palette."""
+        """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette."""
         collection = self.collections[key]
         out = self.root / OUTPUT_DIR / 'collections'
         stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
@@ -2475,6 +2793,8 @@ class Composer:
                                          if result.get('kind') else '')
             tile = render_result(result, self.by_index, TILE_PX)
             tile.save(folder / f'{name}.png', dpi=(300, 300))
+            (folder / f'{name}.svg').write_text(render_svg_result(result, self.by_index)[0],
+                                                encoding='utf-8')
             previews[piece] = Image.open(io.BytesIO(result['preview'])).convert('RGB')
             color = result.get('stroke_color')
             files.append(dict(file=f'{name}.png', piece=piece, kind=result.get('kind'),
@@ -2497,11 +2817,7 @@ class Composer:
         out = self.root / OUTPUT_DIR
         for directory in (out, out / 'previews', out / 'layouts'):
             directory.mkdir(parents=True, exist_ok=True)
-        stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
-        number = 1
-        while (out / f'{stem}_{result["style"]}_{number:03d}.png').exists():
-            number += 1
-        name = f'{stem}_{result["style"]}_{number:03d}'
+        name = self.file_name(result)
         width = TILE_PX
         if result.get('tiling'):
             period_x, _, unit = TILINGS[result['tiling']['name']]
@@ -2532,6 +2848,35 @@ class Composer:
                                                       encoding='utf-8')
         print(f'  saved {out / (name + ".png")}')
         return str(out / f'{name}.png')
+
+    def file_name(self, result):
+        """stem_style_NNN, the same for the PNG and the SVG of one pattern."""
+        if not result.get('file_name'):
+            out = self.root / OUTPUT_DIR
+            stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+            number = 1
+            while any((out / f'{stem}_{result["style"]}_{number:03d}{ext}').exists()
+                      for ext in ('.png', '.svg')):
+                number += 1
+            result['file_name'] = f'{stem}_{result["style"]}_{number:03d}'
+        return result['file_name']
+
+    def save_svg(self, key):
+        result = self.results[key]
+        out = self.root / OUTPUT_DIR
+        out.mkdir(parents=True, exist_ok=True)
+        name = self.file_name(result)
+        started = time.time()
+        svg, (vector, images) = render_svg_result(result, self.by_index)
+        path = out / f'{name}.svg'
+        path.write_text(svg, encoding='utf-8')
+        print(f'  saved {path} in {time.time() - started:.1f}s')
+        note = ''
+        if result.get('tiling'):
+            note = ' (Mosaic is mirrored pixels, so it is kept as one image inside the SVG)'
+        elif images:      # PNG motifs (and SVGs drawn on an opaque backdrop)
+            note = f' ({vector} motifs as vectors, {images} as images)'
+        return str(path) + note
 
 
 # --------------------------------------------------------------------------
@@ -2590,7 +2935,7 @@ button:disabled{opacity:.45;cursor:default}
 #zoombar .ghost{background:#eee8de;color:#26221d}
 </style></head><body>
 <div id="side"><div id="bar">
-<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
@@ -2600,7 +2945,7 @@ button:disabled{opacity:.45;cursor:default}
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
+<div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'},gap=0;
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
@@ -2665,14 +3010,15 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
  if(data.warning)status(data.warning,true);
  else if(collection)status('Collection: hero + coordinates in one palette. Click a piece to see its repeat, or save the whole collection. More gives another one.');
  else status('Best '+data.results.length+' layouts. Click one to see the repeat and save it.');refresh();};
-$('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (6 tiles)...';
+$('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (6 tiles, PNG + SVG)...';
  const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection})});const data=await r.json();
  b.disabled=false;b.textContent='Save collection';status(data.error||('Collection saved: '+data.path));};
 $('#close').onclick=()=>$('#zoom').style.display='none';
-$('#save').onclick=async()=>{$('#save').disabled=true;$('#save').textContent='Saving...';
- const r=await fetch('/api/save',{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
- $('#save').disabled=false;$('#save').textContent='Save PNG';$('#zoom').style.display='none';
- status(data.error||('Saved: '+data.path));};
+function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabled=true;b.textContent='Saving...';
+ const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
+ b.disabled=false;b.textContent=label;$('#zoom').style.display='none';
+ status(data.error||('Saved: '+data.path),!!data.error);};}
+saveAs('#save','/api/save','Save PNG');saveAs('#savesvg','/api/save_svg','Save SVG');
 </script></body></html>"""
 
 
@@ -2753,6 +3099,8 @@ def make_handler(composer):
                         self.send(dict(mode=motif.mode, size=motif.size))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
+                    elif self.path == '/api/save_svg':
+                        self.send(dict(path=composer.save_svg(data['id'])))
                     elif self.path == '/api/save_collection':
                         self.send(dict(path=composer.save_collection(data['id'])))
                     else:
