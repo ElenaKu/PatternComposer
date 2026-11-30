@@ -736,6 +736,8 @@ summary{cursor:pointer;color:var(--muted);font-size:12px}
 
   <h2>Motifs <span class="muted" style="text-transform:none;letter-spacing:0">click a picture to add it</span></h2>
   <div id="groupTabs" class="tabs"></div>
+  <div class="row" style="margin:4px 0"><button id="allOff" title="Turn off every motif in the list shown (then switch on just the ones you want)">All off</button>
+    <button id="allOn" title="Turn the motifs in the list shown back on, with the roles they had before">All on</button></div>
   <div id="motifs"><div class="muted">No folder loaded.</div></div>
 
   <h2>Composition</h2>
@@ -964,7 +966,7 @@ async function load(){
   status('Loading...');
   try{
     const j=await api('/api/load',{folder:$('folder').value});
-    motifs=j.motifs; palettes=j.palettes; savedPalettes=j.saved_palettes; customSchemes=j.schemes; group='all';
+    motifs=j.motifs; motifs.forEach(m=>m.autoRole=m.role); palettes=j.palettes; savedPalettes=j.saved_palettes; customSchemes=j.schemes; group='all';
     try{localStorage.setItem('pui_folder',j.folder)}catch(e){}
     $('skipped').textContent=j.skipped.length?'Skipped: '+j.skipped.join('; '):'';
     layers=[{name:'Layer 1',visible:true,locked:false,P:[],block:newBlock()}];L=0;block=layers[0].block;
@@ -997,10 +999,20 @@ function renderMotifs(){
     <div><div class="name">${m.name}</div><div class="row" style="gap:2px"><div class="seg">${ROLES.map(r=>
       `<button data-id="${m.id}" data-role="${r}" class="${m.role===r?'on':''}">${r}</button>`).join('')}</div>
       <label class="up"><input type="checkbox" data-up="${m.id}" ${m.upright?'checked':''}> upright</label></div></div></div>`).join('');
-  $('motifs').querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{byId(+b.dataset.id).role=b.dataset.role;renderMotifs()});
+  $('motifs').querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{const m=byId(+b.dataset.id);
+    if(b.dataset.role==='off'&&m.role!=='off') m.prevRole=m.role;m.role=b.dataset.role;renderMotifs()});
   $('motifs').querySelectorAll('[data-up]').forEach(c=>c.onchange=()=>{byId(+c.dataset.up).upright=c.checked});
   $('motifs').querySelectorAll('[data-add]').forEach(i=>i.onclick=()=>addMotif(+i.dataset.add));
 }
+function shownMotifs(){return motifs.filter(m=>group==='all'||m.group===group)}
+function setAllMotifs(on){
+  shownMotifs().forEach(m=>{
+    if(!on&&m.role!=='off'){m.prevRole=m.role;m.role='off'}
+    else if(on&&m.role==='off'){m.role=m.prevRole||(m.autoRole!=='off'&&m.autoRole)||'medium'}});
+  renderMotifs();
+}
+$('allOff').onclick=()=>setAllMotifs(false);
+$('allOn').onclick=()=>setAllMotifs(true);
 function renderSchemes(){
   const names=[...Object.keys(SCHEMES),...customSchemes.map(s=>s.name)];
   if(!names.includes(scheme)) scheme='Half-drop';
