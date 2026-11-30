@@ -560,8 +560,20 @@ def spaced_style(name):
 
 
 def gap_factor():
-    """Ordered layouts: distance between motifs x this (motif size unchanged)."""
-    return 1.18 ** spacing
+    """Ordered layouts: distance between motifs x this (motif size unchanged).
+    1 as the layout is; Tight about 0.8, Wide 3 about 1.55."""
+    return (1.0 + spacing_gap()) / 1.25
+
+
+def spacing_gap():
+    """Free space between neighbouring silhouettes, as a share of the motif
+    size. Tight -1: they touch; 0: a quarter; Wide 3: about one."""
+    return 0.02 + 0.23 * (spacing + 1.0)
+
+
+def painted_width(motif, size):
+    """Width (tile units) of the motif drawn upright at this size."""
+    return motif.mask(max(3, round(size * GRID)), 0, False).any(axis=0).sum() / GRID
 
 
 class Layout:
@@ -1031,6 +1043,101 @@ def build_alone(layout, roles, style, rng, margin_px, hero_count, medium_count, 
     return layout
 
 
+def overlaps(mask, dx, dy):
+    """Does the silhouette overlap a copy of itself shifted by (dx, dy) px?"""
+    h, w = mask.shape
+    dx, dy = int(round(dx)), int(round(dy))
+    if abs(dx) >= w or abs(dy) >= h:
+        return False
+    a = mask[max(0, dy):h + min(0, dy), max(0, dx):w + min(0, dx)]
+    b = mask[max(0, -dy):h + min(0, -dy), max(0, -dx):w + min(0, -dx)]
+    return bool((a & b).any())
+
+
+def grid_pitch(mask, kind):
+    """Smallest cell (width, height) in px at which copies of the silhouette
+    sit in a straight / half-drop / brick lattice without touching. Of the
+    possible cells the one with the least area (the densest repeat) wins."""
+    h, w = mask.shape
+
+    def clear(px, py):
+        if kind == 'halfdrop':
+            near = [(0, py), (px, py / 2), (px, -py / 2), (px, 1.5 * py), (px, -1.5 * py),
+                    (2 * px, 0)]
+        elif kind == 'brick':
+            near = [(px, 0), (px / 2, py), (-px / 2, py), (1.5 * px, py), (-1.5 * px, py),
+                    (0, 2 * py)]
+        else:
+            near = [(px, 0), (0, py), (px, py), (px, -py)]
+        return not any(overlaps(mask, dx, dy) for dx, dy in near)
+
+    best = None
+    if kind == 'brick':                         # rows first: the cell width
+        for px in range(1, w + 2):
+            if not overlaps(mask, px, 0):
+                break
+        for px in range(px, int(px * 1.8) + 2):
+            for py in range(1, 2 * h + 2):
+                if clear(px, py):
+                    break
+            if best is None or px * py < best[0] * best[1]:
+                best = (px, py)
+        return best
+    for py in range(1, h + 2):
+        if not overlaps(mask, 0, py):
+            break
+    for py in range(py, int(py * 1.8) + 2):
+        for px in range(1, 2 * w + 2):
+            if clear(px, py):
+                break
+        if best is None or px * py < best[0] * best[1]:
+            best = (px, py)
+    return best
+
+
+def grid_cells(mains, sizes, kind, angles, flips, even, rng):
+    """Columns and rows of an ordered repeat and the size factor of its
+    motifs, so that the free space between neighbours is what Spacing asks.
+    sizes: wanted size of every motif (tile units)."""
+    ref = max(sizes.values())
+    unit = 64.0 / ref                           # px per tile unit for the silhouettes
+    union = None
+    for motif in mains:
+        for angle in angles:
+            for flip in flips:
+                mask = motif.mask(max(3, round(sizes[motif] * unit)), angle, flip)
+                if union is None:
+                    union = mask
+                    continue
+                h, w = max(union.shape[0], mask.shape[0]), max(union.shape[1], mask.shape[1])
+                grown = np.zeros((h, w), bool)
+                for m in (union, mask):
+                    y0, x0 = (h - m.shape[0]) // 2, (w - m.shape[1]) // 2
+                    grown[y0:y0 + m.shape[0], x0:x0 + m.shape[1]] |= m
+                union = grown
+    reach = max(0, round(spacing_gap() * 64.0 / 2))      # half the gap on every side
+    if reach:
+        union = ndimage.binary_dilation(np.pad(union, reach), iterations=reach)
+    px, py = grid_pitch(union, kind)
+    pitch_x, pitch_y = px / unit, py / unit     # tile units at the wanted size
+    even_x = even or kind == 'halfdrop'
+    even_y = even or kind == 'brick'
+    best = None
+    for cols in range(2 if even_x else 1, 25, 2 if even_x else 1):
+        for rows in range(2 if even_y else 1, 25, 2 if even_y else 1):
+            fx, fy = 1.0 / (cols * pitch_x), 1.0 / (rows * pitch_y)
+            k = min(fx, fy)                     # motifs scaled to fit the cells
+            if k * ref > 0.9 or cols * rows > 200:
+                continue
+            # close to the wanted size, and the spare room split evenly
+            cost = 1.6 * abs(math.log(k)) + 0.8 * abs(math.log(fx / fy))
+            if best is None or cost < best[0]:
+                best = (cost, cols, rows, k)
+    if best is None:
+        return 2, 2, min(0.9 / ref, 1.0)
+    return best[1], best[2], best[3]
+
+
 def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
     """Ordered repeat: half-drop (preferred), brick or straight lattice.
     kind: force one ('straight' = full drop, 'halfdrop', 'brick') or 'mirror' -
@@ -1046,53 +1153,60 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
     if mirrored:
         kind = 'straight'
     kind = kind or rng.choices(('halfdrop', 'brick', 'straight'), weights=(5, 3, 2))[0]
-    # equal visual weight: same painted area for every motif; the lattice gets
-    # fewer, larger cells when the user asks for bigger motifs
+    turning = rotation in ('tilt', 'free')             # grid stays straight on auto
+    mirror = not mirrored and rng.random() < 0.5       # every other motif flipped
+    # equal visual weight: same painted area for every motif; Size makes them
+    # bigger (fewer of them), Spacing sets the free space between neighbours
     wanted = 0.125 * scale
     fitting = [n for n in (2, 4, 6, 8) if 0.36 <= wanted * n <= 0.74]
     cells = rng.choice(fitting) if fitting else (2 if wanted > 0.2 else 8)
-    cell = 1.0 / cells
-    target_area = wanted ** 2
-    turning = rotation in ('tilt', 'free')             # grid stays straight on auto
-    limit = (0.70 if turning else 0.90) * cell
+    limit = (0.70 if turning else 0.90) / cells
+    sizes = {m: min(math.sqrt(wanted ** 2 / max(m.fill, 0.05)), limit) for m in mains}
+    angles = [0]
+    if turning:
+        angles = list(range(-12, 13, 6)) if rotation == 'tilt' else list(range(0, 360, 30))
+    elif mirrored and vertical:
+        angles = [0, 180]
+    flips = (False, True) if mirrored or mirror else (False,)
+    cols, rows, k = grid_cells(mains, sizes, kind, angles, flips, mirrored or mirror, rng)
+    cell_x, cell_y = 1.0 / cols, 1.0 / rows
+    cell = min(cell_x, cell_y)
     order = []
-    while len(order) < cells * cells:
+    while len(order) < cols * rows:
         block = mains[:]
         rng.shuffle(block)
         order += block
-    mirror = rng.random() < 0.5
-    k = 0
-    for row in range(cells):
-        for col in range(cells):
-            x, y = (col + 0.5) * cell, (row + 0.5) * cell
+    k_item = 0
+    for row in range(rows):
+        for col in range(cols):
+            x, y = (col + 0.5) * cell_x, (row + 0.5) * cell_y
             if kind == 'halfdrop' and col % 2:
-                y += cell / 2
+                y += cell_y / 2
             if kind == 'brick' and row % 2:
-                x += cell / 2
+                x += cell_x / 2
             if mirrored:                    # one motif per 2 x 2 block, mirrored
-                motif = order[(row // 2) * (cells // 2) + col // 2]
+                motif = order[(row // 2) * (cols // 2) + col // 2]
                 down = vertical and row % 2 == 1 and not motif.fixed
                 flip, angle = (col % 2 == 1) != down, 180 if down else 0
             else:
-                motif = order[k]
-                k += 1
+                motif = order[k_item]
+                k_item += 1
                 flip = mirror and (row + col) % 2 == 1
                 angle = pick_angle(motif, rng, rotation) if turning else 0
-            near = 1.0 / gap_factor()           # Spacing: smaller in the cell
-            size = min(math.sqrt(target_area / max(motif.fill, 0.05)) * near,
-                       limit * max(1.0, near))
-            layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, flip, 1)
+            layout.add(motif, 'medium', x % 1.0, y % 1.0, sizes[motif] * k, angle, flip, 1)
     if fillers:
         # one small motif in every gap of the lattice - all of them or none
         points = []
-        for row in range(cells):
-            for col in range(cells):
+        for row in range(rows):
+            for col in range(cols):
                 if kind == 'halfdrop':
-                    points.append(((col + 0.5) * cell, row * cell + (cell / 2 if col % 2 else 0)))
+                    points.append(((col + 0.5) * cell_x,
+                                   row * cell_y + (cell_y / 2 if col % 2 else 0)))
                 elif kind == 'brick':
-                    points.append((col * cell + (cell / 2 if row % 2 else 0), (row + 0.5) * cell))
+                    points.append((col * cell_x + (cell_x / 2 if row % 2 else 0),
+                                   (row + 0.5) * cell_y))
                 else:
-                    points.append((col * cell, row * cell))
+                    points.append((col * cell_x, row * cell_y))
         offset = rng.randrange(len(fillers))
         for size in (0.24 * cell, 0.19 * cell, 0.15 * cell):
             plan = [(fillers[(i + offset) % len(fillers)], x % 1.0, y % 1.0)
@@ -1144,7 +1258,9 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
     if any(m.tuck for pool in roles.values() for m in pool):
         layout.note = 'ends'
     mains, fillers = main_pools(roles)
-    pairs = max(1, round(2.2 / scale))
+    base_pairs = max(1, round(2.2 / scale))
+    pairs = max(1, round(2.2 / (scale * gap_factor())))     # Spacing: band height
+    grow = pairs / base_pairs                   # motifs stay as big as Size says
     bands = []                                  # (centre y, height, accent?)
     if fillers:
         for p in range(pairs):
@@ -1160,8 +1276,15 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
     accent = shuffled_cycle(fillers, rng) if fillers else None
     lines = []
     for b, (yc, h, is_accent) in enumerate(bands):
-        cap = (0.72 if is_accent else 0.86) * h * (0.8 if turning else 1.0)
-        n = max(1, round(1.0 / (cap * (1.7 if is_accent else 1.15) * gap_factor())))
+        cap = (0.72 if is_accent else 0.86) * h * grow * (0.8 if turning else 1.0)
+        want = (0.42 if is_accent else 0.62) * h * grow
+        pool = fillers if is_accent else mains
+        sizes = [equal_size(m, want, cap) for m in pool]
+        wide = [max(painted_width(m, z), 0.5 * z) if not turning else z
+                for m, z in zip(pool, sizes)]
+        # Spacing: free space between neighbours in the band
+        pitch = np.mean(wide) + spacing_gap() * np.mean(sizes) * (1.4 if is_accent else 1.0)
+        n = max(1, round(1.0 / pitch))
         if is_accent:
             order = [next(accent) for _ in range(n)]
         elif single:
@@ -1170,14 +1293,13 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
             if len(mains) <= n:                 # whole runs of the motif sequence
                 n = max(len(mains), round(n / len(mains)) * len(mains))
             order = [next(source) for _ in range(n)]
-        cap = min(cap, 0.92 / n)
+        cap = min(cap, cap / (n * pitch))
         offset = rng.random() / n
         y = (yc + shift) % 1.0
         flip_all = rng.random() < 0.5
         for i in range(n):
             motif = order[i]
-            size = equal_size(motif, (0.42 if is_accent else 0.62) * h
-                              / math.sqrt(gap_factor()), cap)
+            size = equal_size(motif, want, cap)
             angle = pick_angle(motif, rng, rotation) if turning else 0
             flip = flip_all != (i % 2 == 1) if single else rng.random() < 0.5
             layout.add(motif, 'filler' if is_accent else 'medium',
@@ -1228,7 +1350,9 @@ def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
     if any(m.tuck for pool in roles.values() for m in pool):
         layout.note = 'ends'
     mains, fillers = main_pools(roles)
-    spec, cells, nodes, limit = lattice_cells(kind, scale)
+    # Spacing: more or fewer cells, the motifs stay as big as Size says
+    spec, cells, nodes, room = lattice_cells(kind, scale * gap_factor())
+    limit = min(lattice_cells(kind, scale)[3], 1.3 * room)
     turning = rotation in ('tilt', 'free')
     if turning:
         limit *= 0.85
@@ -1236,11 +1360,11 @@ def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
     mirror = rng.random() < 0.5
     for k, (x, y) in enumerate(cells):
         motif = next(source)
-        size = equal_size(motif, 0.78 * limit / gap_factor(), limit)
+        size = equal_size(motif, 0.78 * limit, limit)
         angle = pick_angle(motif, rng, rotation) if turning else 0
         layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, mirror and k % 2 == 1, 1)
     if fillers:
-        add_accents(layout, fillers, nodes, limit, rng.randrange(len(fillers)))
+        add_accents(layout, fillers, nodes, room, rng.randrange(len(fillers)))
     layout.strokes = spec
     return layout
 
@@ -1261,7 +1385,7 @@ def build_trailing(roles, rng, scale=1.0, rotation='auto'):
         layout.note = 'ends'
     mains, fillers = main_pools(roles)
     fillers = fillers or mains
-    count = max(1, round(2.3 / scale))
+    count = max(1, round(2.3 / (scale * gap_factor())))  # Spacing: distance of the vines
     gap = 1.0 / count
     shift = rng.random()
     vines = []
@@ -1270,7 +1394,8 @@ def build_trailing(roles, rng, scale=1.0, rotation='auto'):
         vines.append([(v + 0.5) * gap + shift, rng.uniform(0.15, 0.21) * gap, k1,
                       rng.uniform(0, 2 * math.pi), rng.uniform(0.03, 0.07) * gap,
                       k1 + rng.choice((1, 2)), rng.uniform(0, 2 * math.pi)])
-    base = float(np.clip(0.2 * scale, 0.3 * gap, 0.5 * gap))
+    gap0 = 1.0 / max(1, round(2.3 / scale))     # motif size as without Spacing
+    base = float(np.clip(0.2 * scale, 0.3 * gap0, 0.5 * gap0))
     branches = []
     main_source, small_source = shuffled_cycle(mains, rng), shuffled_cycle(fillers, rng)
 
