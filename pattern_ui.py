@@ -681,8 +681,8 @@ details{margin-top:6px}
 .palbtn{display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;margin:3px 0}
 .palbtn.on{outline:2px solid var(--accent)}
 .strip4{display:flex;gap:2px}
-.cmap{display:flex;align-items:center;gap:4px;margin:2px 8px 2px 0}
-.cmap input[type=color]{width:26px;height:22px;padding:0;border:1px solid var(--line);border-radius:4px}
+#colorMap{margin-top:4px}
+#colorMap input[type=color]{width:30px;height:26px;padding:0;margin:0 4px 4px 0;border:1px solid var(--line);border-radius:4px;cursor:pointer}
 textarea{width:100%;height:70px;font:12px monospace;border:1px solid var(--line);border-radius:6px;padding:6px}
 #cwOverlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:10;overflow:auto;padding:24px}
 #cwBox{background:#fff;border-radius:10px;padding:14px;max-width:1300px;margin:0 auto}
@@ -724,8 +724,9 @@ summary{cursor:pointer;color:var(--muted);font-size:12px}
   <div id="colPane" style="margin-top:6px"></div>
   <div class="row" style="margin-top:6px"><span class="muted">Background</span><input type="color" id="bgColor" value="#f6f1e7">
     <label class="muted"><input type="checkbox" id="customBg"> own background</label></div>
-  <div class="muted" style="margin-top:6px">Colour map - original &rarr; now (click to change):</div>
-  <div id="colorMap" class="row" style="gap:0"></div>
+  <div class="row" style="margin-top:6px"><button id="recolBtn" title="Change the main colours of the motifs by hand">Recolour &#9656;</button>
+    <button id="recolReset" style="display:none" title="Undo the hand changes">Reset</button></div>
+  <div id="colorMap" class="row" style="gap:0;display:none"></div>
   <div class="row" style="margin-top:6px;flex-wrap:nowrap"><input type="text" id="palName" placeholder="palette name"><button id="palSave">Save palette</button></div>
 
   <h2>Shapes <span class="muted" style="text-transform:none;letter-spacing:0">click a shape to add it</span></h2>
@@ -1238,10 +1239,37 @@ function usePalette(p){curPal={name:p.name,bg:p.bg||'',colors:[...(p.colors||[])
   if(p.bg&&!$('customBg').checked) $('bgColor').value=toHex(p.bg); $('palName').value=p.name==='original'?'':p.name;
   renderColour(); loadMarkup();}
 function renderCurPal(){$('curPal').innerHTML=`<b style="font-size:12px">${curPal.name}</b> `+swatches([$('bgRect').getAttribute('fill'),...curPal.colors])}
-function renderColorMap(list){
-  $('colorMap').innerHTML=list.map(c=>`<span class="cmap"><span class="sw" style="background:${c.orig}"></span>&rarr;<input type="color" data-orig="${c.orig}" value="${toHex(c.now)}"></span>`).join('');
-  $('colorMap').querySelectorAll('input').forEach(i=>i.onchange=()=>{remap[i.dataset.orig]=i.value;loadMarkup()});
+// Recolour: the motif colours merged into a few main groups (similar shades together).
+// Changing a group's swatch shifts every shade in it by the same amount, so the shading stays.
+const MAXGROUPS=8;
+function okLab(h){const [L,C,H]=hexToOklch(toHex(h));return [L,C*Math.cos(H*Math.PI/180),C*Math.sin(H*Math.PI/180)]}
+function colourGroups(list){
+  const by={};list.forEach(c=>{const k=toHex(c.now);(by[k]=by[k]||[]).push(c)});
+  let gs=Object.entries(by).map(([now,items])=>({now,items,lab:okLab(now)}));
+  const d=(a,b)=>Math.hypot(a.lab[0]-b.lab[0],a.lab[1]-b.lab[1],a.lab[2]-b.lab[2]);
+  for(;;){let best=null;
+    for(let i=0;i<gs.length;i++)for(let j=i+1;j<gs.length;j++){const x=d(gs[i],gs[j]);if(!best||x<best[0])best=[x,i,j]}
+    if(!best||(gs.length<=MAXGROUPS&&best[0]>0.07))break;
+    const [,i,j]=best,[big,small]=gs[i].items.length>=gs[j].items.length?[gs[i],gs[j]]:[gs[j],gs[i]];
+    big.items.push(...small.items);gs.splice(gs.indexOf(small),1)}
+  return gs.sort((a,b)=>a.lab[0]-b.lab[0]);
 }
+let colourGroupList=[];
+function renderColorMap(list){
+  colourGroupList=colourGroups(list);
+  $('colorMap').innerHTML=colourGroupList.map((g,n)=>`<input type="color" data-g="${n}" value="${g.now}" title="${g.items.length} shade${g.items.length>1?'s':''}">`).join('');
+  $('colorMap').querySelectorAll('input').forEach(i=>i.onchange=()=>{
+    const g=colourGroupList[+i.dataset.g],a=g.lab,b=okLab(i.value),dl=[b[0]-a[0],b[1]-a[1],b[2]-a[2]];
+    g.items.forEach(c=>{if(toHex(c.now)===g.now){remap[c.orig]=i.value;return}
+      const m=okLab(c.now),L=Math.max(0,Math.min(1,m[0]+dl[0])),x=m[1]+dl[1],y=m[2]+dl[2];
+      remap[c.orig]=oklchHex(L,Math.hypot(x,y),(Math.atan2(y,x)*180/Math.PI+360)%360)});
+    loadMarkup()});
+  $('recolReset').style.display=Object.keys(remap).length&&$('colorMap').style.display!=='none'?'':'none';
+}
+$('recolBtn').onclick=()=>{const open=$('colorMap').style.display==='none';$('colorMap').style.display=open?'':'none';
+  $('recolBtn').innerHTML='Recolour '+(open?'&#9662;':'&#9656;');
+  $('recolReset').style.display=open&&Object.keys(remap).length?'':'none'};
+$('recolReset').onclick=()=>{remap={};loadMarkup()};
 const COLTABS=['Palettes','From image','Import','Harmony'];
 function renderColour(){
   $('colTabs').innerHTML=COLTABS.map(t=>`<button class="${t===colTab?'on':''}" data-t="${t}">${t}</button>`).join('');
