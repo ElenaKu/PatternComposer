@@ -485,7 +485,7 @@ ROTATIONS = ('auto', 'off', 'tilt', 'free')
 
 def pick_angle(motif, rng, rotation='auto'):
     """auto: upright motifs only tilt, others turn freely; or force one mode."""
-    if rotation == 'off' or motif.fixed:
+    if rotation in ('off', 'straight') or motif.fixed:
         return 0
     if rotation == 'tilt' or (rotation == 'auto' and motif.upright):
         return rng.choice((-12, -6, 0, 0, 6, 12))
@@ -2119,7 +2119,9 @@ class Composer:
         started = time.time()
         # (score, detail, items, tiling or None, label or None, extra)
         scored = []
-        upright = 'tilt' if rotation == 'tilt' else 'off'   # One-way / Two-way
+        # One-way / Two-way: motifs face up ('straight' = not tilted, but Two-way
+        # still turns every other copy upside down; 'off' = nothing ever turned)
+        upright = {'tilt': 'tilt', 'off': 'off'}.get(rotation, 'straight')
         new_rng = lambda: random.Random(random.getrandbits(48))
 
         def run(layout, kind=None):
@@ -2171,7 +2173,7 @@ class Composer:
         elif style_name in ('dense', 'airy', 'packed', 'spaced'):
             plain(scatter(style_name))
         elif style_name == 'tossed':
-            plain(scatter('dense', rot='free'))
+            plain(scatter('dense', rot='off' if rotation == 'off' else 'free'))
         elif style_name == 'oneway':
             plain(scatter('dense', rot=upright))
         elif style_name == 'twoway':
