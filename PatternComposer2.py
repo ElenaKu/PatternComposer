@@ -2812,7 +2812,7 @@ class Composer:
 # --------------------------------------------------------------------------
 # Browser UI
 # --------------------------------------------------------------------------
-PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>PatternComposer 2</title>
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>PatternComposer 2 · @VERSION@</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#f4f2ee;color:#26221d;display:flex;height:100vh}
 #side{width:380px;min-width:380px;background:#fff;border-right:1px solid #ddd8cf;display:flex;flex-direction:column}
@@ -2865,6 +2865,7 @@ button:disabled{opacity:.45;cursor:default}
 #zoombar .ghost{background:#eee8de;color:#26221d}
 </style></head><body>
 <div id="side"><div id="bar">
+<div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@</div>
 <div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
@@ -2957,6 +2958,35 @@ saveAs('#save','/api/save','Save PNG');saveAs('#savesvg','/api/save_svg','Save S
 GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 
 
+def code_version():
+    """Short commit hash of this program (shown in the page title), e.g. 8181b40."""
+    here = Path(__file__).resolve().parent
+    try:
+        import subprocess
+        out = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=here,
+                             capture_output=True, text=True, timeout=5)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:
+        pass
+    try:                                # no git on PATH: read .git directly
+        head = (here / '.git' / 'HEAD').read_text().strip()
+        if head.startswith('ref: '):
+            ref = head[5:]
+            path = here / '.git' / ref
+            if path.exists():
+                return path.read_text().strip()[:7]
+            for line in (here / '.git' / 'packed-refs').read_text().splitlines():
+                if line.endswith(' ' + ref):
+                    return line[:7]
+        return head[:7]
+    except Exception:
+        return 'unknown'
+
+
+VERSION = code_version()
+
+
 def make_handler(composer):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -2980,7 +3010,7 @@ def make_handler(composer):
         def do_GET(self):
             try:
                 if self.path == '/':
-                    self.send(PAGE, 'text/html; charset=utf-8')
+                    self.send(PAGE.replace('@VERSION@', VERSION), 'text/html; charset=utf-8')
                 elif self.path == '/api/motifs':
                     self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode,
                                     size=m.size)
@@ -3075,6 +3105,7 @@ def main():
         except OSError:
             port += 1
     url = f'http://127.0.0.1:{port}/'
+    print(f'PatternComposer 2, version {VERSION}')
     print(f'Open {url}   (Ctrl+C to stop)')
     threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
