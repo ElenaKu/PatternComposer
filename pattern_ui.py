@@ -12,7 +12,8 @@ block mode (e.g. a ditsy background layer under half-drop bouquets); show, lock,
 reorder, merge; saved SVGs keep one group per layer. Colour: built-in and saved palettes, palettes from an image,
 imported palettes (hex lists, QuiltFlow JSON, .ase, .gpl), OKLCH colour harmonies,
 recolouring by lightness with manual per-colour changes, a B/W check and a
-colourways sheet. Block mode: build one block (optionally mirror-symmetric)
+colourways sheet. Block mode: build one block (optionally mirror-symmetric,
+or alternating with its mirror image by columns, rows or checkerboard)
 and it repeats live on a half-drop, brick or grid lattice. A reference tile (any PNG/JPG, e.g. a generated pattern) can
 be shown underneath as a guide. Fill empty spots with filler motifs, recolour
 with palettes and save the tile, an Illustrator swatch and 3x3 previews.
@@ -776,6 +777,7 @@ summary{cursor:pointer;color:var(--muted);font-size:12px}
     <span class="muted">Rows</span><input type="range" id="bNr" min="1" max="6" step="1" value="1" style="width:70px"><span id="v_bNr" class="muted">1</span>
     <span class="muted">Block scale</span><input type="range" id="bK" min="0.4" max="1.8" step="0.02" value="1" style="width:90px"><span id="v_bK" class="muted">1</span>
     <label class="muted" title="Left half mirrors the right half"><input type="checkbox" id="bMirror"> mirror</label>
+    <span class="muted" title="Every other block is a left-right mirror image">Alternate</span><div id="altTabs" class="tabs"></div>
     <span class="muted">Overlap</span><div id="orderTabs" class="tabs"></div>
     <button id="bakeBtn" title="Turn the repeated blocks into free motifs">Bake</button>
   </div>
@@ -864,8 +866,11 @@ let motifs=[], palettes=[], savedPalettes=[], customSchemes=[], scheme='Half-dro
 let curPal={name:'original',bg:'',colors:[]}, remap={}, colTab='Palettes', draftPal=null, colorways=[];
 let P=[], sel=-1, hist=[], future=[], refImg=null, autoLayouts=[], autoSel=null;
 // Block mode: P holds one block (coordinates relative to the block centre); it repeats on a lattice.
-let block={on:false,lattice:'halfdrop',nc:2,nr:1,k:1,mirror:false};
+let block={on:false,lattice:'halfdrop',nc:2,nr:1,k:1,mirror:false,alt:'none'};
 const LATTICES={halfdrop:'Half-drop',brick:'Brick',grid:'Grid'};
+// Alternate: which block copies are flipped left-right (whole block mirrored around its centre).
+const ALTS={none:'Off',cols:'Columns',rows:'Rows',checker:'Checker'};
+const ALT_FN={none:()=>false,cols:(c,r)=>c%2===1,rows:(c,r)=>r%2===1,checker:(c,r)=>(c+r)%2===1};
 const $=id=>document.getElementById(id), byId=id=>motifs.find(m=>m.id===id);
 const mod=v=>((v%T)+T)%T;
 function latticePoints(b){
@@ -873,7 +878,7 @@ function latticePoints(b){
   for(let c=0;c<b.nc;c++)for(let r=0;r<b.nr;r++){let x=c*w+w/2,y=r*h+h/2;
     if(b.lattice==='halfdrop'&&c%2) y+=h/2;
     if(b.lattice==='brick'&&r%2) x+=w/2;
-    L.push([x,y]);}
+    L.push([x,y,c,r]);}
   return L;
 }
 function blockItems(items,b){
@@ -885,11 +890,12 @@ function blockItems(items,b){
 // Every motif a layer actually draws on the tile, with a link back to the editable item.
 function expandLayer(items,b){
   if(!b.on) return items.map((p,i)=>({p,src:i,m:false}));
-  const k=b.k,out=[],list=blockItems(items,b);
-  for(const [lx,ly] of latticePoints(b)) list.forEach((u,r)=>{const q=u.p;
+  const k=b.k,out=[],list=blockItems(items,b),altFn=ALT_FN[b.alt||'none']||ALT_FN.none;
+  for(const [lx,ly,c,rw] of latticePoints(b)){const fl=altFn(c,rw);
+    list.forEach((u,r)=>{const q=fl?{...u.p,x:-u.p.x,angle:-u.p.angle,flip:-u.p.flip}:u.p;
     const x=mod(lx+q.x*k), y=mod(ly+q.y*k);
     // kx, ky: this copy's block anchor (wrapped together with the motif); r: rank inside the block
-    out.push({p:{id:q.id,x,y,s:q.s*k,angle:q.angle,flip:q.flip},src:u.src,m:u.m,kx:x-q.x*k,ky:y-q.y*k,r});});
+    out.push({p:{id:q.id,x,y,s:q.s*k,angle:q.angle,flip:q.flip},src:u.src,m:u.m!==fl,kx:x-q.x*k,ky:y-q.y*k,r});});}
   return out;
 }
 const ORDERS={lower:'Lower on top',upper:'Upper on top',right:'Right on top',left:'Left on top'};
@@ -906,7 +912,7 @@ function drawList(l){
 const expand=()=>expandLayer(P,block);
 
 /* ---------- layers: P and block always belong to the active layer ---------- */
-const newBlock=()=>({on:false,lattice:'halfdrop',nc:2,nr:1,k:1,mirror:false,order:'lower'});
+const newBlock=()=>({on:false,lattice:'halfdrop',nc:2,nr:1,k:1,mirror:false,alt:'none',order:'lower'});
 let layers=[{name:'Layer 1',visible:true,locked:false,P:[],block:newBlock()}], L=0;
 function commit(){layers[L].P=P;layers[L].block=block}
 const layerPlacements=l=>expandLayer(l.P,l.block).map(e=>e.p);
@@ -1435,11 +1441,17 @@ function syncBlockUi(){
   $('orderTabs').innerHTML=Object.entries(ORDERS).map(([k,l])=>`<button class="${k===(block.order||'lower')?'on':''}" data-o="${k}">${l}</button>`).join('');
   $('orderTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{snapshot();block.order=b.dataset.o;syncBlockUi();render()});
   $('latTabs').innerHTML=Object.entries(LATTICES).map(([k,l])=>`<button class="${k===block.lattice?'on':''}" data-l="${k}">${l}</button>`).join('');
+  $('altTabs').innerHTML=Object.entries(ALTS).map(([k,l])=>`<button class="${k===(block.alt||'none')?'on':''}" data-a="${k}">${l}</button>`).join('');
+  $('altTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{snapshot();block.alt=b.dataset.a;fixLattice();syncBlockUi();render()});
   $('latTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{snapshot();block.lattice=b.dataset.l;fixLattice();syncBlockUi();render()});
 }
 function fixLattice(){  // a half-drop needs an even column count, a brick an even row count
   if(block.lattice==='halfdrop'&&block.nc%2) block.nc=Math.min(6,block.nc+1);
   if(block.lattice==='brick'&&block.nr%2) block.nr=Math.min(6,block.nr+1);
+  // alternating copies need an even count across the tile, or the flip breaks at the tile edge
+  const a=block.alt||'none';
+  if((a==='cols'||a==='checker')&&block.nc%2) block.nc=Math.min(6,block.nc+1);
+  if((a==='rows'||a==='checker')&&block.nr%2) block.nr=Math.min(6,block.nr+1);
 }
 function enterBlock(){
   snapshot();
