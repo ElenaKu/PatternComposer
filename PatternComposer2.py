@@ -160,6 +160,14 @@ ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}
 #   'bottom'  upright + the bottom end (a cut stem) is tucked under another motif
 #   'top'     upright + the top end is tucked under another motif
 MOTIF_MODES = ('', 'upright', 'bottom', 'top')
+# per-motif size factor (the badge at the bottom of a motif in the browser),
+# on top of the global Size; kept in motif_settings.json too
+MOTIF_SIZES = (0.5, 0.7, 0.85, 1.0, 1.2, 1.45, 1.75, 2.1)
+MAX_MOTIF_PX = int(0.9 * GRID)  # a motif never gets wider than 90 % of the tile
+# spacing between motifs (Spacing slider): -1 tight ... 0 as the layout is ... 3 wide.
+# Set by Composer.compose / collection for one run (they hold the lock).
+SPACING_RANGE = (-1.0, 3.0)
+spacing = 0.0
 SETTINGS_FILE = 'motif_settings.json'
 TIP_SHARE = 0.12            # height share of the end that must be hidden
 MAX_HIDDEN = 0.40           # a tucked motif may hide at most this share of itself
@@ -298,6 +306,7 @@ class Motif:
         self.group = '' if str(relative) == '.' else relative.as_posix()
         self.key = path.relative_to(root).as_posix()
         self.mode = ''
+        self.size = 1.0                 # per-motif size factor (MOTIF_SIZES)
         self.loaded = False
 
     @property
@@ -361,8 +370,15 @@ class Motif:
         self._tips = {}
         self.loaded = True
 
+    def px(self, size_px):
+        """Grid size this motif is really drawn at: layout builders ask for a
+        size, the motif's own size factor scales it."""
+        return int(np.clip(round(size_px * self.size), 3, MAX_MOTIF_PX))
+
     def mask(self, size_px, angle, flip, margin_px=0):
-        """Boolean silhouette on the layout grid (cached)."""
+        """Boolean silhouette on the layout grid (cached). size_px: the size the
+        layout asks for (scaled by the motif's own size factor, see px)."""
+        size_px = self.px(size_px)
         key = (size_px, angle, flip, margin_px)
         if key not in self._masks:
             rkey = (angle, flip)
@@ -383,7 +399,7 @@ class Motif:
         """Upright silhouette that keeps thin parts (stems), same shape as mask().
 
         mask() drops lines thinner than a grid cell; a tucked stem must not."""
-        key = ('reach', size_px, flip)
+        key = ('reach', self.px(size_px), flip)
         if key not in self._tips:
             h, w = self.mask(size_px, 0, flip).shape
             alpha = self.small.getchannel('A')
@@ -394,7 +410,7 @@ class Motif:
 
     def tip(self, size_px, flip):
         """Upright silhouette cut to its tucked end + the end's centre offset."""
-        key = (size_px, flip, self.tuck)
+        key = (self.px(size_px), flip, self.tuck)
         if key not in self._tips:
             mask = self.reach(size_px, flip)
             rows = np.nonzero(mask.any(axis=1))[0]
@@ -448,6 +464,11 @@ def free_distance(occupied):
 # --------------------------------------------------------------------------
 def assign_roles(motifs):
     ranked = sorted(motifs, key=lambda m: -m.complexity)
+    # a motif the user made bigger (its own size badge) moves towards hero,
+    # a smaller one towards filler
+    place = {m.index: i / max(1, len(ranked) - 1) - 0.25 * math.log2(m.size)
+             for i, m in enumerate(ranked)}
+    ranked.sort(key=lambda m: place[m.index])
     n = len(ranked)
     heroes = ranked[:max(1, math.ceil(n / 3))]
     fillers = ranked[n - n // 3:] if n >= 3 else []
@@ -524,9 +545,29 @@ def motif_orbit(motif, symmetry, x, y, angle, flip, size):
     return [(px, py, 0, pf) for px, py, pa, pf in points]
 
 
+def spaced_style(name):
+    """Style numbers with the user's Spacing: wider margins, fewer motifs and
+    larger allowed holes (or, tight, no margins and a little overlap)."""
+    style = dict(STYLES[name])
+    g = spacing
+    if g:
+        style['margin'] = max(0.0, style['margin'] + 0.015 * g)
+        style['coverage'] *= 0.8 ** g
+        style['hole'] *= 1.35 ** g
+        if g < 0:
+            style['grow'] = style.get('grow', 1.0) * (1.0 - 0.08 * g)
+    return style
+
+
+def gap_factor():
+    """Ordered layouts: distance between motifs x this (motif size unchanged)."""
+    return 1.18 ** spacing
+
+
 class Layout:
     def __init__(self, style, region=None):
         self.style = style
+        self.params = spaced_style(style)       # style with the Spacing applied
         self.symmetry = None
         self.note = None                        # why the layout is not as asked
         self.items = []                         # dicts, positions in tile units
@@ -613,7 +654,7 @@ class Layout:
         self.blocked[wrap_index(wide, x * GRID, y * GRID)] |= wide
         # z: drawing order (higher on top); tucked motifs go under their cover
         self.items.append(dict(motif=motif.index, role=role, x=x % 1.0, y=y % 1.0,
-                               size=size_px / GRID, angle=angle, flip=flip,
+                               size=motif.px(size_px) / GRID, angle=angle, flip=flip,
                                z=float(ROLE_ORDER[role] * 10 if z is None else z),
                                area=float(mask.sum()) / GRID ** 2))
         if tucked:
@@ -628,8 +669,8 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
                   region=None, centre=False):
     """region: cells the motifs must stay in (Border, Medallion); centre: the
     first hero goes in the middle of the tile."""
-    style = dict(STYLES[style_name])
     layout = Layout(style_name, region)
+    style = dict(layout.params)
     layout.symmetry = symmetry
     copies = len(orbit(symmetry, 0.31, 0.17, 0, False, 0.01))
     area = 1.0 if region is None else float(region.mean())
@@ -723,10 +764,14 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
                          margin_px, plain=True)
         layout.note = 'untucked'
     medium_free = free(mediums)
-    source = cycle(medium_free) if medium_free else None
-    for _ in range(round(medium_count * len(medium_free) / len(mediums))):
+    # fillers the user made bigger get some copies here, in the wide gaps (the
+    # holes left for fillers are too small for them)
+    big = [m for m in free(roles['filler']) if m.size > 1.05 and m not in medium_free]
+    pool = medium_free + big
+    source = cycle(pool) if pool else None
+    for _ in range(round(medium_count * len(pool) / len(mediums))):
         motif = next(source)
-        size = style['medium'] * jitter()
+        size = style['filler' if motif in big else 'medium'] * jitter()
         for shrink in (1.0, 0.85):
             size_px = round(size * shrink * GRID)
             distance = free_distance(layout.blocked)
@@ -767,18 +812,28 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         hole = 2 * distance[y, x] / GRID
         if hole < style['hole'] * 0.75:
             break
-        motif = next(source)
-        size = float(np.clip(hole * 0.95, style['filler'] * 0.7, style['filler'] * 1.5))
+        first = next(source)
+        # a motif the user made bigger keeps its size (never shrunk to a hole
+        # that is too small); then a plain-sized filler gets the hole instead
+        plain_size = [m for m in fillers if m.size <= 1.05 and m is not first]
+        tries = [first] + ([rng.choice(plain_size)] if first.size > 1.05 and plain_size
+                           else [])
         placed = False
-        for _try in range(5):
-            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-            cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
-            points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size)
-            if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
-                layout.add_orbit(motif, 'filler', points, size, margin_px)
-                placed = True
+        for motif in tries:
+            low = style['filler'] * (0.7 if motif.size <= 1.05 else 0.85)
+            size = float(np.clip(hole * 0.95 / min(motif.size, 1.0), low,
+                                 style['filler'] * 1.5))
+            for _try in range(5 if motif.size <= 1.05 else 2):
+                angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+                cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
+                points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size)
+                if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
+                    layout.add_orbit(motif, 'filler', points, size, margin_px)
+                    placed = True
+                    break
+                size *= 0.88
+            if placed:
                 break
-            size *= 0.88
         if not placed:
             dead[max(0, y - 2):y + 3, max(0, x - 2):x + 3] = True
     return grown(layout, style)
@@ -856,7 +911,7 @@ def cover_end(layout, prev, motifs, style, rng, margin_px):
     closes); otherwise its end stays open. Returns (index, closed) or None."""
     item = layout.items[prev]
     pmotif = next(m for m in motifs if m.index == item['motif'])
-    p_px = round(item['size'] * GRID)
+    p_px = round(item['size'] / pmotif.size * GRID)
     tip, _ = pmotif.tip(p_px, item['flip'])
     tipmap = np.zeros((GRID, GRID), bool)
     index = wrap_index(tip, item['x'] * GRID, item['y'] * GRID)
@@ -923,7 +978,8 @@ def rebuild(layout, keep, by_index, margin_px, plain=False):
     new_index = {old: new for new, old in enumerate(keep)}
     for old in keep:
         it = layout.items[old]
-        fresh.add(by_index[it['motif']], it['role'], it['x'], it['y'], it['size'],
+        motif = by_index[it['motif']]
+        fresh.add(motif, it['role'], it['x'], it['y'], it['size'] / motif.size,
                   it['angle'], it['flip'], margin_px, z=it['z'],
                   tucked=bool(it.get('tucked')) and not plain,
                   under=[] if plain else
@@ -1022,7 +1078,9 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
                 k += 1
                 flip = mirror and (row + col) % 2 == 1
                 angle = pick_angle(motif, rng, rotation) if turning else 0
-            size = min(math.sqrt(target_area / max(motif.fill, 0.05)), limit)
+            near = 1.0 / gap_factor()           # Spacing: smaller in the cell
+            size = min(math.sqrt(target_area / max(motif.fill, 0.05)) * near,
+                       limit * max(1.0, near))
             layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, flip, 1)
     if fillers:
         # one small motif in every gap of the lattice - all of them or none
@@ -1103,7 +1161,7 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
     lines = []
     for b, (yc, h, is_accent) in enumerate(bands):
         cap = (0.72 if is_accent else 0.86) * h * (0.8 if turning else 1.0)
-        n = max(1, round(1.0 / (cap * (1.7 if is_accent else 1.15))))
+        n = max(1, round(1.0 / (cap * (1.7 if is_accent else 1.15) * gap_factor())))
         if is_accent:
             order = [next(accent) for _ in range(n)]
         elif single:
@@ -1118,7 +1176,8 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
         flip_all = rng.random() < 0.5
         for i in range(n):
             motif = order[i]
-            size = equal_size(motif, (0.42 if is_accent else 0.62) * h, cap)
+            size = equal_size(motif, (0.42 if is_accent else 0.62) * h
+                              / math.sqrt(gap_factor()), cap)
             angle = pick_angle(motif, rng, rotation) if turning else 0
             flip = flip_all != (i % 2 == 1) if single else rng.random() < 0.5
             layout.add(motif, 'filler' if is_accent else 'medium',
@@ -1177,7 +1236,7 @@ def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
     mirror = rng.random() < 0.5
     for k, (x, y) in enumerate(cells):
         motif = next(source)
-        size = equal_size(motif, 0.78 * limit, limit)
+        size = equal_size(motif, 0.78 * limit / gap_factor(), limit)
         angle = pick_angle(motif, rng, rotation) if turning else 0
         layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, mirror and k % 2 == 1, 1)
     if fillers:
@@ -1258,7 +1317,7 @@ def build_trailing(roles, rng, scale=1.0, rotation='auto'):
         return None
 
     for vine in vines:
-        n = max(2, round(1.0 / (base * 1.05)))
+        n = max(2, round(1.0 / (base * 1.05 * gap_factor())))
         offset = rng.random() / n
         sides = []
         for i in range(n):
@@ -1294,7 +1353,7 @@ def build_border(roles, rng, scale=1.0, rotation='auto'):
         [m for m in roles['medium'] + roles['hero'] if not m.tuck]
     if pool:
         size = STYLES['dense']['filler'] * scale
-        n = max(3, round(1.0 / (size * 1.9)))
+        n = max(3, round(1.0 / (size * 1.9 * gap_factor())))
         if len(pool) <= n:
             n = max(len(pool), round(n / len(pool)) * len(pool))
         for i in range(n):
@@ -1325,7 +1384,7 @@ def build_medallion(roles, rng, symmetry, scale=1.0, rotation='auto'):
 # Quality score (0..100) - the design rules live here
 # --------------------------------------------------------------------------
 def score_layout(layout, motifs_by_index):
-    style = STYLES[layout.style]
+    style = layout.params
     items, occupied = layout.items, layout.occupied
     if len(items) < 2:
         return 0.0, {}
@@ -1993,21 +2052,45 @@ class Composer:
         except (OSError, ValueError):
             saved = {}
         for motif in self.motifs:
-            mode = saved.get(motif.key, '')
+            entry = saved.get(motif.key, '')
+            # old files: just the mode; now {"mode": ..., "size": ...} when sized
+            mode = entry.get('mode', '') if isinstance(entry, dict) else entry
             motif.mode = mode if mode in MOTIF_MODES else ''
+            try:
+                size = float(entry.get('size', 1.0)) if isinstance(entry, dict) else 1.0
+            except (TypeError, ValueError):
+                size = 1.0
+            motif.size = min(MOTIF_SIZES, key=lambda v: abs(v - size))
+
+    def write_settings(self):
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        data = {}
+        for m in self.motifs:
+            if m.size != 1.0:
+                data[m.key] = dict(mode=m.mode, size=m.size)
+            elif m.mode:
+                data[m.key] = m.mode
+        self.settings_path.write_text(json.dumps(data, indent=1, ensure_ascii=False),
+                                      encoding='utf-8')
 
     def set_mode(self, index, mode):
         """Remember a per-motif setting (upright-only / tucked end)."""
         if mode not in MOTIF_MODES:
             raise ValueError(f'unknown motif mode: {mode}')
         self.by_index[index].mode = mode
-        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
-        data = {m.key: m.mode for m in self.motifs if m.mode}
-        self.settings_path.write_text(json.dumps(data, indent=1, ensure_ascii=False),
-                                      encoding='utf-8')
+        self.write_settings()
         return mode
 
-    def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat'):
+    def set_size(self, index, size):
+        """Remember a per-motif size factor (one of MOTIF_SIZES)."""
+        size = min(MOTIF_SIZES, key=lambda v: abs(v - float(size)))
+        self.by_index[index].size = size
+        self.write_settings()
+        return size
+
+    def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0):
+        global spacing
+        spacing = float(np.clip(gap, *SPACING_RANGE))
         motifs = []
         for i in indices:
             motif = self.by_index[i]
@@ -2338,6 +2421,10 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .t.on{border-color:#c2552d;background-color:#fbe9e1}
 .mode{position:absolute;right:2px;top:2px;min-width:22px;padding:0 4px;border-radius:6px;background:#fffc;color:#b5ad9f;font-size:12px;line-height:18px;text-align:center;opacity:0}
 .t:hover .mode,.mode.set{opacity:1}.mode.set{background:#26221d;color:#fff}
+.msize{position:absolute;left:2px;bottom:2px;padding:0 4px;border-radius:6px;background:#fffc;color:#7a7266;font-size:11px;line-height:17px;opacity:0;user-select:none}
+.t:hover .msize,.msize.set{opacity:1}.msize.set{background:#c2552d;color:#fff}
+#gapv{width:62px;min-width:62px;text-align:right;color:#26221d}
+.row input[type=range]{flex:1;accent-color:#7a7266}
 .hint{font-size:11px;color:#7a7266;margin:0 0 8px}
 .grp{display:flex;gap:6px;align-items:flex-start;margin-bottom:6px}
 .grp>b{width:70px;min-width:70px;font-size:12px;font-weight:500;color:#7a7266;padding-top:5px}
@@ -2372,15 +2459,20 @@ button:disabled{opacity:.45;cursor:default}
 <div id="side"><div id="bar">
 <div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
+<div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
-<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden</p>
+<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, click bigger, right-click smaller, or scroll</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'};
+let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'},gap=0;
+const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
+function showSize(b,v){b.dataset.v=v;b.textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
+ b.title='Size of this motif: '+Math.round(v*100)+'% (click: bigger, right-click: smaller, scroll to change)';}
+function gapText(v){return v==0?'Normal':v<0?'Tight':v<=1?'Loose':v<=2?'Wide':'Very wide';}
 const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=t;$('#status').classList.toggle('warn',!!warn);};
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
@@ -2394,6 +2486,14 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
   groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;
    d.style.backgroundImage='url(/thumb/'+m.id+')';
    const b=document.createElement('span');b.className='mode';showMode(b,m.mode);d.append(b);
+   const z=document.createElement('span');z.className='msize';showSize(z,m.size||1);d.append(z);
+   const resize=async step=>{const i=SIZES.indexOf(+z.dataset.v),next=SIZES[Math.max(0,Math.min(SIZES.length-1,(i<0?3:i)+step))];
+    if(next==+z.dataset.v)return;showSize(z,next);
+    const r=await fetch('/api/motif',{method:'POST',body:JSON.stringify({id:m.id,size:next})});const data=await r.json();
+    if(data.error){status(data.error);return;}showSize(z,data.size);$('#cards').innerHTML='';refresh();};
+   z.onclick=e=>{e.stopPropagation();resize(1);};
+   z.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();resize(-1);};
+   z.onwheel=e=>{e.preventDefault();e.stopPropagation();resize(e.deltaY<0?1:-1);};
    b.onclick=async e=>{e.stopPropagation();const next=MODES[(MODES.indexOf(b.dataset.m)+1)%MODES.length];
     const r=await fetch('/api/motif',{method:'POST',body:JSON.stringify({id:m.id,mode:next})});const data=await r.json();
     if(data.error){status(data.error);return;}showMode(b,data.mode);$('#cards').innerHTML='';refresh();};
@@ -2406,8 +2506,9 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelect
 document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentElement;
  row.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));o.classList.add('on');
  opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
+$('#gap').oninput=e=>{gap=+e.target.value;$('#gapv').textContent=gapText(gap)+(gap?' '+(gap>0?'+':'')+gap:'');$('#cards').innerHTML='';refresh();};
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap})});const data=await r.json();
  if(data.error){status(data.error,true);refresh();return;}
  $('#cards').innerHTML='';$('#cards').classList.toggle('board',!!data.collection);collection=data.collection||null;
  $('#coll').style.display=collection?'flex':'none';
@@ -2463,7 +2564,8 @@ def make_handler(composer):
                 if self.path == '/':
                     self.send(PAGE, 'text/html; charset=utf-8')
                 elif self.path == '/api/motifs':
-                    self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode)
+                    self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode,
+                                    size=m.size)
                                for m in composer.motifs])
                 elif self.path.startswith('/thumb/'):
                     motif = composer.by_index[int(self.path.split('/')[-1])]
@@ -2494,11 +2596,16 @@ def make_handler(composer):
                         rotation = data.get('rotation', 'auto')
                         rotation = rotation if rotation in ROTATIONS else 'auto'
                         bg = 'mesh' if data.get('bg') == 'mesh' else 'flat'
+                        gap = float(data.get('spacing', 0.0))
                         self.send(composer.compose(data['ids'], data['style'],
-                                                   scale, rotation, bg))
+                                                   scale, rotation, bg, gap))
                     elif self.path == '/api/motif':
-                        self.send(dict(mode=composer.set_mode(int(data['id']),
-                                                              data.get('mode', ''))))
+                        motif = composer.by_index[int(data['id'])]
+                        if 'mode' in data:
+                            composer.set_mode(motif.index, data.get('mode') or '')
+                        if 'size' in data:
+                            composer.set_size(motif.index, data['size'])
+                        self.send(dict(mode=motif.mode, size=motif.size))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
                     elif self.path == '/api/save_collection':
