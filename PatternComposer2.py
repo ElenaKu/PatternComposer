@@ -100,7 +100,7 @@ GRID = 160                  # layout grid resolution (cells per tile side)
 CANDIDATES = 40             # layouts built per "Compose"
 RESULTS = 6                 # layouts shown
 OUTPUT_DIR = 'composed_patterns'
-PORT = 8765
+PORT = 8788
 
 # size = longest motif side as a share of the tile side
 STYLES = {
