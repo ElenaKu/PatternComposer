@@ -2433,10 +2433,21 @@ $('#save').onclick=async()=>{$('#save').disabled=true;$('#save').textContent='Sa
 </script></body></html>"""
 
 
+# The browser closed the connection (page reloaded, request cancelled, images
+# replaced while they were still loading). Nothing to answer, nothing broken.
+GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
+
+
 def make_handler(composer):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def handle(self):
+            try:
+                super().handle()
+            except GONE:
+                self.close_connection = True
 
         def send(self, body, kind='application/json', code=200):
             if not isinstance(body, bytes):
@@ -2466,8 +2477,13 @@ def make_handler(composer):
                               'image/png')
                 else:
                     self.send('not found', 'text/plain', 404)
+            except GONE:
+                self.close_connection = True
             except Exception as error:
-                self.send(str(error), 'text/plain', 500)
+                try:
+                    self.send(str(error), 'text/plain', 500)
+                except GONE:
+                    self.close_connection = True
 
         def do_POST(self):
             try:
@@ -2489,8 +2505,13 @@ def make_handler(composer):
                         self.send(dict(path=composer.save_collection(data['id'])))
                     else:
                         self.send(dict(error='unknown request'), code=404)
+            except GONE:
+                self.close_connection = True
             except Exception as error:
-                self.send(dict(error=str(error)))
+                try:
+                    self.send(dict(error=str(error)))
+                except GONE:
+                    self.close_connection = True
 
     return Handler
 
