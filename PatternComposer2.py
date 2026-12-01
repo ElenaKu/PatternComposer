@@ -2851,6 +2851,7 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .t:hover .mode,.mode.set{opacity:1}.mode.set{background:#26221d;color:#fff}
 .msize{position:absolute;left:2px;bottom:2px;padding:0 4px;border-radius:6px;background:#fffc;color:#7a7266;font-size:11px;line-height:17px;opacity:0;user-select:none}
 .t:hover .msize,.msize.set{opacity:1}.msize.set{background:#c2552d;color:#fff}
+.msize i{display:none;font-style:normal;font-weight:bold;padding:0 4px;cursor:pointer}.t:hover .msize i{display:inline}.msize i:hover{background:#0002;border-radius:4px}.msize b{font-weight:normal}
 #gapv{width:62px;min-width:62px;text-align:right;color:#26221d}
 .row input[type=range]{flex:1;accent-color:#7a7266}
 .hint{font-size:11px;color:#7a7266;margin:0 0 8px}
@@ -2897,7 +2898,7 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
 <div class="row" title="Your own background colours: they are used together with the three colours picked from the motifs. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e6d8"></label></div></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
-<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, click bigger, right-click smaller, or scroll</p>
+<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
@@ -2905,8 +2906,8 @@ button:disabled{opacity:.45;cursor:default}
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'},gap=0;
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
-function showSize(b,v){b.dataset.v=v;b.textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
- b.title='Size of this motif: '+Math.round(v*100)+'% (click: bigger, right-click: smaller, scroll to change)';}
+function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
+ b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
 function gapText(v){return v==0?'Normal':v<0?'Tight':v<=1?'Loose':v<=2?'Wide':'Very wide';}
 const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=t;$('#status').classList.toggle('warn',!!warn);};
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
@@ -2921,12 +2922,12 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
   groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;
    d.style.backgroundImage='url(/thumb/'+m.id+')';
    const b=document.createElement('span');b.className='mode';showMode(b,m.mode);d.append(b);
-   const z=document.createElement('span');z.className='msize';showSize(z,m.size||1);d.append(z);
+   const z=document.createElement('span');z.className='msize';z.innerHTML='<i>\u2212</i><b></b><i>+</i>';showSize(z,m.size||1);d.append(z);
    const resize=async step=>{const i=SIZES.indexOf(+z.dataset.v),next=SIZES[Math.max(0,Math.min(SIZES.length-1,(i<0?3:i)+step))];
     if(next==+z.dataset.v)return;showSize(z,next);
     const r=await fetch('/api/motif',{method:'POST',body:JSON.stringify({id:m.id,size:next})});const data=await r.json();
     if(data.error){status(data.error);return;}showSize(z,data.size);$('#cards').innerHTML='';refresh();};
-   z.onclick=e=>{e.stopPropagation();resize(1);};
+   z.onclick=e=>{e.stopPropagation();resize(e.target==z.firstChild?-1:1);};
    z.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();resize(-1);};
    z.onwheel=e=>{e.preventDefault();e.stopPropagation();resize(e.deltaY<0?1:-1);};
    b.onclick=async e=>{e.stopPropagation();const next=MODES[(MODES.indexOf(b.dataset.m)+1)%MODES.length];
