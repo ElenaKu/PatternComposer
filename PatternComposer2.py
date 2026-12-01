@@ -22,6 +22,9 @@ composed_patterns/motif_settings.json):
   * real-silhouette collisions, gap filling with small motifs
   * background colours taken from the motif palette, contrast-checked;
     Background "Mesh" turns that colour into a soft seamless mesh gradient
+  * Suggest (next to My colours): 3-5 backgrounds worked out from the selected
+    motifs' colours (contrast, complementary, harmonies, the motifs' own colours);
+    click one to put it first in My colours and compose with it
   * quality score: holes, stripes ("tracking"), density, repeats of the same
     motif side by side, colour balance, hero spacing, size hierarchy
 
@@ -1601,6 +1604,81 @@ def pick_backgrounds(motifs):
     return [(name, rgb) for _, _, name, rgb in good]
 
 
+def _wcag_lum(rgb):
+    c = np.asarray(rgb, dtype=np.float64) / 255.0
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    return c @ np.array([0.2126, 0.7152, 0.0722])
+
+
+def _lab_to_rgb(lab):
+    return lch_to_rgb(float(lab[0]), float(math.hypot(lab[1], lab[2])),
+                      math.degrees(math.atan2(lab[2], lab[1])))
+
+
+def suggest_backgrounds(motifs, count=5):
+    """3-5 background colours worked out from the motifs' colours (Suggest button).
+
+    k-means finds the main colours; candidates come from lightness contrast, a
+    muted complementary hue, analogous / split-complementary / triadic hues and
+    the motifs' own secondary colours made very pale or very dark. Each is scored
+    by WCAG contrast and delta E against the motif colours; near-twins are dropped
+    and at least one light and one dark colour is kept.
+    """
+    lab = np.concatenate([m.lab_pixels for m in motifs])
+    if len(lab) > 8000:
+        lab = lab[np.random.default_rng(0).choice(len(lab), 8000, replace=False)]
+    k = min(5, len(np.unique(lab.round(0), axis=0)))
+    centers = lab[np.random.default_rng(1).choice(len(lab), k, replace=False)]
+    for _ in range(12):
+        label = ((lab[:, None] - centers[None]) ** 2).sum(-1).argmin(1)
+        centers = np.array([lab[label == i].mean(0) if (label == i).any() else centers[i]
+                            for i in range(k)])
+    label = ((lab[:, None] - centers[None]) ** 2).sum(-1).argmin(1)
+    weight = np.bincount(label, minlength=k) / len(lab)
+    order = weight.argsort()[::-1]
+    centers, weight = centers[order], weight[order]
+    chroma = np.hypot(centers[:, 1], centers[:, 2])
+    hues = np.degrees(np.arctan2(centers[:, 2], centers[:, 1])) % 360
+    main = next((i for i in range(k) if chroma[i] > 8), 0)
+    hue = float(hues[main])
+    light = float((centers[:, 0] * weight).sum()) < 62   # motifs mostly mid / dark
+    l_bg, l_alt = (95.0, 20.0) if light else (20.0, 95.0)
+
+    cands = [('Contrast', l_bg, 3, hue), ('Complementary', l_bg, 7, hue + 180),
+             ('Complementary', l_alt, 8, hue + 180),
+             ('Analogous', l_bg, 6, hue + 30), ('Analogous', l_bg, 6, hue - 30),
+             ('Split-complementary', l_bg, 7, hue + 150), ('Split-complementary', l_bg, 7, hue + 210),
+             ('Triadic', l_bg, 7, hue + 120), ('Triadic', l_bg, 7, hue + 240)]
+    for i in range(1, k):   # the motifs' own secondary colours, much paler or darker
+        for l in (l_bg, l_alt):
+            cands.append(('From motifs', l, min(chroma[i] * 0.4, 8 if l > 60 else 14), hues[i]))
+
+    motif_lum = np.array([_wcag_lum(_lab_to_rgb(c)) for c in centers])
+    scored = []
+    for name, l, c, h in cands:
+        rgb = lch_to_rgb(l, c, h)
+        bl = rgb_to_lab(np.array(rgb, dtype=np.float64))
+        de = np.linalg.norm(centers - bl, axis=1)
+        lb = _wcag_lum(rgb)
+        wc = (np.maximum(lb, motif_lum) + 0.05) / (np.minimum(lb, motif_lum) + 0.05)
+        score = (weight * np.minimum(wc, 7)).sum() + 0.6 * min(wc.min(), 4.5) \
+            + 0.03 * (weight * np.minimum(de, 60)).sum() + 0.02 * min(de.min(), 30)
+        scored.append((score, name, rgb, bl, float((weight * wc).sum())))
+    scored.sort(key=lambda s: -s[0])
+    out = []
+    for s in scored:
+        if all(np.linalg.norm(s[3] - o[3]) > 5 for o in out):
+            out.append(s)
+        if len(out) == count:
+            break
+    if len({o[3][0] > 60 for o in out}) == 1 and len(out) > 2:
+        other = next((s for s in scored if (s[3][0] > 60) != (out[0][3][0] > 60)), None)
+        if other:
+            out[-1] = other
+    return [dict(name=name, hex='#%02x%02x%02x' % rgb, contrast=round(wc, 1))
+            for _, name, rgb, _, wc in out]
+
+
 # --------------------------------------------------------------------------
 # Mesh gradient background: soft blobs around the chosen background colour,
 # placed on a torus so the gradient repeats seamlessly with the motifs
@@ -2868,6 +2946,8 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .cc{width:26px;height:26px;border-radius:6px;border:1px solid #cfc8bb;cursor:pointer;position:relative}
 .cc:hover::after{content:'\00d7';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#fffa;border-radius:5px;color:#26221d;font-size:16px}
 #addc{display:flex;align-items:center;gap:4px;padding:3px 8px;border:1px dashed #b5ad9f;border-radius:6px;cursor:pointer;color:#7a7266;font-size:12px;position:relative}
+#sugg{padding:3px 8px;border:1px solid #cfc8bb;border-radius:6px;cursor:pointer;color:#7a7266;font-size:12px;background:#faf8f4}
+#suggs{display:flex;gap:6px;margin:-4px 0 8px 86px}#suggs span{width:22px;height:22px;border-radius:5px;border:1px solid #0002;cursor:pointer}
 #addc input{width:0;height:0;padding:0;border:0;opacity:0;position:absolute;left:0;bottom:0}
 button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c2552d;color:#fff;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
@@ -2895,7 +2975,8 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
-<div class="row" title="Your own background colours: they are used together with the three colours picked from the motifs. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e6d8"></label></div></div>
+<div class="row" title="Your own background colours: they are used together with the three colours picked from the motifs. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e6d8"></label><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
+<div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, click bigger, right-click smaller, or scroll</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
@@ -2947,6 +3028,14 @@ function showColors(){$('#colors').querySelectorAll('.cc').forEach(x=>x.remove()
   d.onclick=()=>{colors.splice(i,1);saveColors();};$('#addc').before(d);});
  $('#addc').style.display=colors.length>=6?'none':'flex';}
 function saveColors(){try{localStorage.setItem('pc2colors',JSON.stringify(colors));}catch(e){}showColors();$('#cards').innerHTML='';refresh();}
+$('#sugg').onclick=async()=>{if(!picked.size){status('Pick motifs first, then press Suggest.');return;}
+ $('#sugg').textContent='...';
+ try{const r=await fetch('/api/suggest_bg',{method:'POST',body:JSON.stringify({ids:[...picked]})});const data=await r.json();
+  if(data.error){status(data.error,true);return;}
+  $('#suggs').innerHTML='';data.suggestions.forEach(s=>{const d=document.createElement('span');d.style.background=s.hex;
+   d.title=s.name+' '+s.hex+', contrast '+s.contrast+':1 (click: use as background)';
+   d.onclick=()=>{colors=[s.hex,...colors.filter(c=>c!==s.hex)].slice(0,6);saveColors();$('#go').click();};$('#suggs').append(d);});
+ }finally{$('#sugg').textContent='Suggest';}};
 $('#pickc').onchange=e=>{const c=e.target.value.toLowerCase();if(!colors.includes(c)&&colors.length<6){colors.push(c);saveColors();}};
 showColors();
 $('#gap').oninput=e=>{gap=+e.target.value;$('#gapv').textContent=gapText(gap)+(gap?' '+(gap>0?'+':'')+gap:'');$('#cards').innerHTML='';refresh();};
@@ -3082,6 +3171,13 @@ def make_handler(composer):
                         if 'size' in data:
                             composer.set_size(motif.index, data['size'])
                         self.send(dict(mode=motif.mode, size=motif.size))
+                    elif self.path == '/api/suggest_bg':
+                        chosen = [composer.by_index[int(i)] for i in data.get('ids', [])]
+                        if not chosen:
+                            raise ValueError('Pick motifs first.')
+                        for m in chosen:
+                            m.load()
+                        self.send(dict(suggestions=suggest_backgrounds(chosen)))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
                     elif self.path == '/api/save_svg':
