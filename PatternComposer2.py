@@ -2042,8 +2042,12 @@ def collection_board(previews, palette, unit=BOARD_UNIT, gap=10):
 # --------------------------------------------------------------------------
 def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=None,
                 stroke_rgb=None):
-    canvas = mesh_background(background, mesh, tile_px) if mesh is not None \
-        else Image.new('RGB', (tile_px, tile_px), background)
+    if background is None:              # motifs only, on a transparent tile
+        canvas = Image.new('RGBA', (tile_px, tile_px), (0, 0, 0, 0))
+    elif mesh is not None:
+        canvas = mesh_background(background, mesh, tile_px)
+    else:
+        canvas = Image.new('RGB', (tile_px, tile_px), background)
     if strokes:
         render_strokes(canvas, strokes, stroke_rgb or (0, 0, 0))
     placed = []
@@ -2095,8 +2099,21 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=
             for dy in (-tile_px, 0, tile_px):
                 x, y = x0 + dx, y0 + dy
                 if x < tile_px and y < tile_px and x + image.width > 0 and y + image.height > 0:
-                    canvas.paste(image, (x, y), image)
+                    put(canvas, image, x, y)
     return canvas
+
+
+def put(canvas, image, x, y):
+    """Paste a motif; on a transparent tile blend the alpha properly too."""
+    if canvas.mode != 'RGBA':
+        canvas.paste(image, (x, y), image)
+        return
+    if image.mode != 'RGBA':
+        image = image.convert('RGBA')
+    l, t = max(0, -x), max(0, -y)
+    r, b = min(image.width, canvas.width - x), min(image.height, canvas.height - y)
+    if r > l and b > t:
+        canvas.alpha_composite(image, (x + l, y + t), (l, t, r, b))
 
 
 # --------------------------------------------------------------------------
@@ -2154,15 +2171,16 @@ def tile_image(source, tiling, width):
     width, height = tiling_size(tiling['name'], width)
     pixels = np.asarray(source)
     res = pixels.shape[0]
-    out = np.empty((height, width, 3), np.uint8)
+    bands = pixels.shape[2]
+    out = np.empty((height, width, bands), np.uint8)
     for row0 in range(0, height, 256):
         row1 = min(height, row0 + 256)
         sx, sy = tiling_coords(tiling, width, height, row0, row1)
         coords = [sy * res - 0.5, sx * res - 0.5]
-        for ch in range(3):
+        for ch in range(bands):
             out[row0:row1, :, ch] = ndimage.map_coordinates(
                 pixels[..., ch], coords, order=1, mode='grid-wrap')
-    return Image.fromarray(out, 'RGB')
+    return Image.fromarray(out, 'RGBA' if bands == 4 else 'RGB')
 
 
 def tile_mask(occupied, tiling):
@@ -2452,7 +2470,9 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX):
         body.append(f'<image width="{width}" height="{height}" '
                     f'xlink:href="{data_uri(image)}"/>')
     else:
-        if result.get('mesh') is not None:
+        if result['background'] is None:
+            pass                        # motifs only: transparent
+        elif result.get('mesh') is not None:
             mesh = mesh_background(result['background'], result['mesh'], SVG_MESH_PX)
             body.append(f'<image width="{tile}" height="{tile}" preserveAspectRatio="none" '
                         f'xlink:href="{data_uri(mesh, "JPEG")}"/>')
@@ -2580,9 +2600,6 @@ class Composer:
         if style_name not in LAYOUTS:
             raise ValueError(f'unknown layout: {style_name}')
         roles = assign_roles(motifs)
-        # the user's own colours first, then the three picked from the motifs
-        backgrounds = [(f'custom {c}', tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)))
-                       for c in colors] + pick_backgrounds(motifs)
         started = time.time()
         # (score, detail, items, tiling or None, label or None, extra)
         scored = []
@@ -2676,7 +2693,8 @@ class Composer:
         output = []
         notes = set()
         for rank, (score, detail, items, tiling, kind, extra) in enumerate(scored[:RESULTS]):
-            name, background = backgrounds[rank % len(backgrounds)]
+            # the motifs only: the backgrounds are the variants (see variants())
+            name, background = 'none', None
             self.counter += 1
             key = str(self.counter)
             notes.add(extra.get('note'))
@@ -2684,8 +2702,8 @@ class Composer:
             result = dict(items=items, background=background, background_name=name,
                           style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
                           detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
-                          stroke_color=stroke_color(background, motifs, strokes['kind'])
-                          if strokes else None,
+                          stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
+                          if strokes else None, motifs=[m.index for m in motifs],
                           mesh=random.getrandbits(31) if bg == 'mesh' else None)
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
@@ -2808,6 +2826,40 @@ class Composer:
                     palette=['#%02x%02x%02x' % tuple(palette[n])
                              for n in ('light', 'tint', 'main', 'dark', 'accent')])
 
+    def variants(self, key, colors=()):
+        """The pattern on every background: none (transparent), the user's own
+        colours, then the colours Suggest works out from its motifs."""
+        base = self.results[key]
+        motifs = [self.by_index[i] for i in base['motifs']]
+        if 'suggested' not in base:
+            base['suggested'] = suggest_backgrounds(motifs)
+        wanted = [('My colour', c) for c in colors] + \
+            [(s['name'], s['hex']) for s in base['suggested']]
+        seen, grounds = [], []
+        for name, hex_ in wanted:
+            rgb = tuple(int(hex_[i:i + 2], 16) for i in (1, 3, 5))
+            lab = rgb_to_lab(np.array(rgb, dtype=np.float64))
+            if all(np.linalg.norm(lab - o) > 3 for o in seen):
+                seen.append(lab)
+                grounds.append((name, rgb))
+        cache = base.setdefault('variant_keys', {})
+        output = [dict(id=key, label='No background', hex='')]
+        for name, rgb in grounds:
+            if rgb not in cache:
+                strokes = base.get('strokes')
+                result = dict(base, background=rgb, background_name=name, base=key,
+                              stroke_color=stroke_color(rgb, motifs, strokes['kind'])
+                              if strokes else None)
+                for k in ('preview', 'file_name', 'suggested', 'variant_keys'):
+                    result.pop(k, None)
+                buffer = io.BytesIO()
+                render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
+                result['preview'] = buffer.getvalue()
+                cache[rgb] = f'{key}-{len(cache) + 1}'
+                self.results[cache[rgb]] = result
+            output.append(dict(id=cache[rgb], label=name, hex='#%02x%02x%02x' % rgb))
+        return dict(variants=output, repeat=base.get('repeat', 'xy'))
+
     def save_collection(self, key):
         """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette."""
         collection = self.collections[key]
@@ -2863,7 +2915,7 @@ class Composer:
                                  round(REPEAT_TILE_PX * tile.height / tile.width)),
                                 Image.LANCZOS)
             rows = 3 if repeat == 'xy' else 1   # a border repeats left-right only
-            sheet = Image.new('RGB', (small.width * 3, small.height * rows))
+            sheet = Image.new(tile.mode, (small.width * 3, small.height * rows))
             for r in range(rows):
                 for c in range(3):
                     sheet.paste(small, (c * small.width, r * small.height))
@@ -2872,7 +2924,8 @@ class Composer:
         data = dict(name=name, style=result['style'], tile_px=list(tile.size),
                     kind=result.get('kind'), tiling=result.get('tiling'), score=result['score'],
                     score_detail=result['detail'], repeat=repeat,
-                    background='#%02x%02x%02x' % result['background'],
+                    background='#%02x%02x%02x' % result['background']
+                    if result['background'] else None,
                     mesh_seed=result.get('mesh'), strokes=result.get('strokes'),
                     stroke_color='#%02x%02x%02x' % tuple(color) if color else None,
                     items=[dict(it, file=self.by_index[it['motif']].path.relative_to(
@@ -2885,13 +2938,18 @@ class Composer:
     def file_name(self, result):
         """stem_style_NNN, the same for the PNG and the SVG of one pattern."""
         if not result.get('file_name'):
-            out = self.root / OUTPUT_DIR
-            stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
-            number = 1
-            while any((out / f'{stem}_{result["style"]}_{number:03d}{ext}').exists()
-                      for ext in ('.png', '.svg')):
-                number += 1
-            result['file_name'] = f'{stem}_{result["style"]}_{number:03d}'
+            base = self.results.get(result.get('base'), result)
+            if not base.get('stem_name'):
+                out = self.root / OUTPUT_DIR
+                stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+                number = 1
+                while any(next(out.glob(f'{stem}_{result["style"]}_{number:03d}{tail}'), None)
+                          for tail in ('.*', '_*.*')):
+                    number += 1
+                base['stem_name'] = f'{stem}_{result["style"]}_{number:03d}'
+            bg = result['background']
+            result['file_name'] = base['stem_name'] + (
+                '_%02x%02x%02x' % tuple(bg) if bg else '_transparent')
         return result['file_name']
 
     def save_svg(self, key):
@@ -2954,7 +3012,7 @@ button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c255
 button:disabled{opacity:.45;cursor:default}
 #main{flex:1;overflow:auto;padding:16px}
 #cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-.card{aspect-ratio:1;border-radius:10px;background-size:50% auto;cursor:pointer;position:relative;box-shadow:0 1px 4px #0002}
+.card{aspect-ratio:1;border-radius:10px;background-color:#fff;background-size:50% auto;cursor:pointer;position:relative;box-shadow:0 1px 4px #0002}
 .card.rx{background-repeat:repeat-x;background-position:center}
 .card.r0{background-size:contain;background-repeat:no-repeat;background-position:center}
 .card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
@@ -2968,7 +3026,11 @@ button:disabled{opacity:.45;cursor:default}
 #coll .chip{width:30px;height:30px;border-radius:7px;border:1px solid #cfc8bb}
 #zoom{position:fixed;inset:0;display:none;background-size:34% auto;background-color:#e9e5dd;z-index:5}
 #zoombar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
-#zoombar .ghost{background:#eee8de;color:#26221d}
+#zoombar .ghost,#varbar .ghost{background:#eee8de;color:#26221d}
+#vars{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
+#vargrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+#vargrid .card button{position:absolute;right:8px;bottom:8px;padding:5px 12px;font-size:12px}
+#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@</div>
@@ -2976,13 +3038,14 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
-<div class="row" title="Your own background colours: they are used together with the three colours picked from the motifs. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e6d8"></label><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
+<div class="row" title="Your own background colours: every pattern is shown on them (plus the suggested colours) when you open it. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e6d8"></label><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
 <div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'},gap=0;
@@ -3028,14 +3091,14 @@ function showColors(){$('#colors').querySelectorAll('.cc').forEach(x=>x.remove()
  colors.forEach((c,i)=>{const d=document.createElement('span');d.className='cc';d.style.background=c;d.title=c+' (click to remove)';
   d.onclick=()=>{colors.splice(i,1);saveColors();};$('#addc').before(d);});
  $('#addc').style.display=colors.length>=6?'none':'flex';}
-function saveColors(){try{localStorage.setItem('pc2colors',JSON.stringify(colors));}catch(e){}showColors();$('#cards').innerHTML='';refresh();}
+function saveColors(){try{localStorage.setItem('pc2colors',JSON.stringify(colors));}catch(e){}showColors();if(opened)openVariants(opened);}
 $('#sugg').onclick=async()=>{if(!picked.size){status('Pick motifs first, then press Suggest.');return;}
  $('#sugg').textContent='...';
  try{const r=await fetch('/api/suggest_bg',{method:'POST',body:JSON.stringify({ids:[...picked]})});const data=await r.json();
   if(data.error){status(data.error,true);return;}
   $('#suggs').innerHTML='';data.suggestions.forEach(s=>{const d=document.createElement('span');d.style.background=s.hex;
    d.title=s.name+' '+s.hex+', contrast '+s.contrast+':1 (click: use as background)';
-   d.onclick=()=>{colors=[s.hex,...colors.filter(c=>c!==s.hex)].slice(0,6);saveColors();$('#go').click();};$('#suggs').append(d);});
+   d.onclick=()=>{colors=[s.hex,...colors.filter(c=>c!==s.hex)].slice(0,6);saveColors();};$('#suggs').append(d);});
  }finally{$('#sugg').textContent='Suggest';}};
 $('#pickc').onchange=e=>{const c=e.target.value.toLowerCase();if(!colors.includes(c)&&colors.length<6){colors.push(c);saveColors();}};
 showColors();
@@ -3049,21 +3112,47 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
  data.results.forEach(c=>{const d=document.createElement('div');d.className='card';if(c.piece)d.classList.add(c.piece);
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
   if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
-  d.onclick=()=>{current=c.id;const z=$('#zoom').style;z.backgroundImage=d.style.backgroundImage;
-   z.backgroundSize=c.repeat==='none'?'contain':'34% auto';z.backgroundRepeat=c.repeat==='none'?'no-repeat':c.repeat==='x'?'repeat-x':'repeat';
-   z.backgroundPosition=c.repeat==='xy'?'0 0':'center';z.display='block';};
+  d.onclick=()=>collection?zoom(c.id,c.repeat):openVariants(c);
   $('#cards').append(d);});
  if(data.warning)status(data.warning,true);
  else if(collection)status('Collection: hero + coordinates in one palette. Click a piece to see its repeat, or save the whole collection. More gives another one.');
- else status('Best '+data.results.length+' layouts. Click one to see the repeat and save it.');refresh();};
+ else status('Best '+data.results.length+' layouts, motifs only. Click one to see it on all backgrounds and save.');refresh();};
 $('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (6 tiles, PNG + SVG)...';
  const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection})});const data=await r.json();
  b.disabled=false;b.textContent='Save collection';status(data.error||('Collection saved: '+data.path));};
 $('#close').onclick=()=>$('#zoom').style.display='none';
+function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='url(/tile/'+id+')';
+ z.backgroundColor=repeat==='none'?'#e9e5dd':'#fff';
+ z.backgroundSize=repeat==='none'?'contain':'34% auto';z.backgroundRepeat=repeat==='none'?'no-repeat':repeat==='x'?'repeat-x':'repeat';
+ z.backgroundPosition=repeat==='xy'?'0 0':'center';z.display='block';}
+let opened=null,variants=[];
+async function saveBoth(id){for(const api of ['/api/save','/api/save_svg']){
+ const r=await fetch(api,{method:'POST',body:JSON.stringify({id})});const data=await r.json();if(data.error)throw new Error(data.error);
+ if(api=='/api/save')var path=data.path;}return path;}
+async function openVariants(c){opened=c;$('#vars').style.display='block';$('#varstatus').textContent='Putting the pattern on the backgrounds...';
+ const r=await fetch('/api/variants',{method:'POST',body:JSON.stringify({id:c.id,colors})});const data=await r.json();
+ if(data.error){$('#varstatus').textContent=data.error;return;}
+ variants=data.variants;$('#vargrid').innerHTML='';
+ variants.forEach(v=>{const d=document.createElement('div');d.className='card';d.style.backgroundImage='url(/tile/'+v.id+')';
+  if(data.repeat==='x')d.classList.add('rx');if(data.repeat==='none')d.classList.add('r0');
+  d.innerHTML='<span>'+v.label+(v.hex?' '+v.hex:'')+'</span><button title="Save this one (PNG + SVG)">Save</button>';
+  const b=d.querySelector('button');
+  b.onclick=async e=>{e.stopPropagation();b.disabled=true;b.textContent='Saving...';
+   try{const p=await saveBoth(v.id);b.textContent='Saved';$('#varstatus').textContent='Saved: '+p;}
+   catch(err){b.disabled=false;b.textContent='Save';$('#varstatus').textContent=err.message;}};
+  d.onclick=()=>zoom(v.id,data.repeat);$('#vargrid').append(d);});
+ $('#varstatus').textContent='This pattern on '+(variants.length-1)+' backgrounds. Click one to see the repeat. Add your own in My colours.';}
+$('#varclose').onclick=()=>{$('#vars').style.display='none';opened=null;};
+$('#saveall').onclick=async()=>{const b=$('#saveall');b.disabled=true;
+ try{for(let i=0;i<variants.length;i++){b.textContent='Saving '+(i+1)+' / '+variants.length+'...';await saveBoth(variants[i].id);}
+  $('#varstatus').textContent='Saved all '+variants.length+' (PNG + SVG) in composed_patterns';
+  $('#vargrid').querySelectorAll('.card button').forEach(x=>{x.disabled=true;x.textContent='Saved';});}
+ catch(err){$('#varstatus').textContent=err.message;}
+ b.disabled=false;b.textContent='Save all';};
 function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabled=true;b.textContent='Saving...';
  const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
  b.disabled=false;b.textContent=label;$('#zoom').style.display='none';
- status(data.error||('Saved: '+data.path),!!data.error);};}
+ status(data.error||('Saved: '+data.path),!!data.error);if(opened)$('#varstatus').textContent=data.error||('Saved: '+data.path);};}
 saveAs('#save','/api/save','Save PNG');saveAs('#savesvg','/api/save_svg','Save SVG');
 </script></body></html>"""
 
@@ -3179,6 +3268,11 @@ def make_handler(composer):
                         for m in chosen:
                             m.load()
                         self.send(dict(suggestions=suggest_backgrounds(chosen)))
+                    elif self.path == '/api/variants':
+                        colors = [c.lower() for c in data.get('colors', [])[:6]
+                                  if isinstance(c, str)
+                                  and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
+                        self.send(composer.variants(str(data['id']), colors))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
                     elif self.path == '/api/save_svg':
