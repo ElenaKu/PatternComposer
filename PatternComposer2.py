@@ -31,7 +31,11 @@ composed_patterns/motif_settings.json):
 Layouts (the buttons on the left):
   Scatter    Dense, Airy, Packed (allover, motifs overlap), Spaced (sparse),
              Tossed (turned every way), One-way (directional), Two-way (up/down)
-  Repeat     Grid (picked by score), Full drop, Half drop, Half brick, Mirror
+  Repeat     Grid (picked by score), Full drop, Half drop, Half brick, Mirror,
+             Diagonal (one motif, upright, dense diagonal rows: the lower motif
+             covers the stem of the one above; sliders Density and Drop),
+             Columns (one motif in vertical chains, head on the stem end above,
+             half drop; mirror every other motif or every other column)
   Structure  Symmetry, Mosaic, Stripe, Lattice (ogee / diamond / scale
              framework), Trailing (vines join the motifs)
   Placed     Border (band along one edge, repeats left-right) / placement
@@ -113,6 +117,8 @@ STYLES = {
                  margin=0.028, hole=0.15),
     'grid': dict(coverage=0.40, hero=0.0, medium=0.0, filler=0.0,
                  margin=0.0, hole=0.16),
+    'diagonal': dict(coverage=0.60, hero=0.0, medium=0.0, filler=0.0,
+                     margin=0.0, hole=0.16),
     # allover / packed: drawn 18 % larger than placed, so motifs overlap a little
     'packed': dict(coverage=0.60, hero=0.30, medium=0.19, filler=0.085,
                    margin=0.0, hole=0.07, grow=1.18),
@@ -129,13 +135,14 @@ STYLES = {
     'blender': dict(coverage=0.13, hero=0.10, medium=0.095, filler=0.085,
                     margin=0.06, hole=0.30),
 }
-ORDERED = ('grid', 'stripe', 'lattice', 'trailing')
+ORDERED = ('grid', 'stripe', 'lattice', 'trailing', 'diagonal')
 # every layout in the browser: key -> label (the key is also the saved file's style)
 LAYOUTS = {
     'dense': 'Dense', 'airy': 'Airy', 'packed': 'Packed', 'spaced': 'Spaced',
     'tossed': 'Tossed', 'oneway': 'One-way', 'twoway': 'Two-way',
     'grid': 'Grid', 'fulldrop': 'Full drop', 'halfdrop': 'Half drop',
-    'brick': 'Half brick', 'mirror': 'Mirror', 'symmetry': 'Symmetry',
+    'brick': 'Half brick', 'mirror': 'Mirror', 'diagonal': 'Diagonal',
+    'columns': 'Columns', 'symmetry': 'Symmetry',
     'mosaic': 'Mosaic', 'stripe': 'Stripe', 'lattice': 'Lattice',
     'trailing': 'Trailing', 'border': 'Border', 'medallion': 'Medallion',
 }
@@ -176,6 +183,10 @@ MAX_MOTIF_PX = int(0.9 * GRID)  # a motif never gets wider than 90 % of the tile
 # Set by Composer.compose / collection for one run (they hold the lock).
 SPACING_RANGE = (-1.0, 3.0)
 spacing = 0.0
+# Diagonal layout (sliders shown with it): Density -2 airy ... 0 ... 2 packed,
+# Drop = how far every next column moves down, as a share of the vertical step
+DENSITY_RANGE = (-2.0, 2.0)
+DROP_RANGE = (0.15, 0.85)
 SETTINGS_FILE = 'motif_settings.json'
 TIP_SHARE = 0.12            # height share of the end that must be hidden
 MAX_HIDDEN = 0.40           # a tucked motif may hide at most this share of itself
@@ -1199,6 +1210,73 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
     return layout
 
 
+def build_diagonal(motif, scale=1.0, density=0.0, drop=0.4, choice=0, mirror=None):
+    """One motif, upright, on a slanted half-drop lattice: n columns, m motifs
+    in every column, each next column moved down by `drop` of a step, so the
+    motifs run in diagonal rows from top left to bottom right. Dense: the
+    columns are narrower than the motif and the steps shorter than it, so the
+    head of the lower motif lies over the stem of the one above (items carry
+    zy: every copy is drawn in order of its height on the plane, lower on top,
+    which stays right across the tile edges too).
+
+    Seamless by construction: drop is rounded to j / n, so after n columns
+    the shift is j whole steps. choice: 0 = the (n, m) closest to what the
+    sliders ask, 1, 2 ... the next closest (a little denser / airier).
+
+    mirror (the Columns layout): vertical chains instead - each motif's head
+    meets the end of the stem above, neighbour columns drop by half a step -
+    with every other motif ('motif') or every other column ('column') mirrored."""
+    layout = Layout('diagonal')
+    w0, h0 = motif.master.size
+    wn, hn = w0 / max(w0, h0), h0 / max(w0, h0)        # motif box per unit size
+    # the head: rows at least half as wide as the widest row (a flower without
+    # its stem); the step down is the head + a third of what hangs below it
+    widths = (np.asarray(motif.alpha_thumb) > 90).sum(axis=1)
+    rows = np.nonzero(widths >= 0.5 * widths.max())[0]
+    head = (rows[-1] - rows[0] + 1) / len(widths)
+    tight = 1.15 ** density
+    kx, ky = 0.87 / tight, (head + 0.35 * (1.0 - head)) / tight   # step / motif side
+    if mirror:
+        drop = 0.5
+        kx, ky = 0.87 / tight, 0.92 / tight ** 0.5      # chains: closer columns mostly
+        longest_k = 1.2                                 # fewer, larger chains
+    else:
+        longest_k = 1.0
+    longest = 0.38 * longest_k * scale * motif.size
+    nt, mt = 1.0 / (kx * wn * longest), 1.0 / (ky * hn * longest)
+    options = []
+    # mirrored chains repeat only if the flips do: an even number of columns,
+    # and for every other motif also an even number of rows and of drop steps
+    n_step = {'column': 2, 'motif': 4}.get(mirror, 1)
+    m_step = 2 if mirror == 'motif' else 1
+    for n in range(n_step, math.ceil(nt) + 3 * n_step, n_step):
+        if n < max(2, math.floor(nt) - 2 * n_step):
+            continue
+        for m in range(m_step, math.ceil(mt) + 3 * m_step, m_step):
+            if m < max(2, math.floor(mt) - 2 * m_step):
+                continue
+            # one size for both directions: the geometric best fit
+            size = math.sqrt((1.0 / n) / (kx * wn) * (1.0 / m) / (ky * hn))
+            size = min(size, 0.9)
+            ex = math.log((1.0 / n) / (kx * wn * size))
+            ey = math.log((1.0 / m) / (ky * hn * size))
+            es = math.log(size / longest)
+            options.append((ex * ex + ey * ey + 0.5 * es * es, n, m, size))
+    options.sort()
+    _, n, m, size = options[min(choice, len(options) - 1)]
+    j = max(1, min(n - 1, round(drop * n)))
+    s = j / n
+    for c in range(n):
+        for r in range(m):
+            x = (c + 0.5) / n
+            y = ((r + 0.5 + c * s) / m) % 1.0
+            flip = {'motif': r % 2 == 1, 'column': c % 2 == 1}.get(mirror, False)
+            layout.add(motif, 'medium', x, y, size / motif.size, 0, flip, 0)
+            layout.items[-1]['size'] = size
+            layout.items[-1]['zy'] = True
+    return layout
+
+
 def main_pools(roles):
     """Motifs for the cells of an ordered layout + separate small accents."""
     mains = list(dict.fromkeys(roles['hero'] + roles['medium']))
@@ -2074,6 +2152,19 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=
         x0 = round(item['x'] * tile_px - image.width / 2)
         y0 = round(item['y'] * tile_px - image.height / 2)
         placed.append((image, x0, y0))
+    if items and all(it.get('zy') for it in items):
+        # Diagonal: lower motifs on top, copy by copy (also across the edges)
+        copies = []
+        for i, (image, x0, y0) in enumerate(placed):
+            for dx in (-tile_px, 0, tile_px):
+                for dy in (-tile_px, 0, tile_px):
+                    x, y = x0 + dx, y0 + dy
+                    if x < tile_px and y < tile_px and x + image.width > 0 \
+                            and y + image.height > 0:
+                        copies.append((y + image.height / 2, x, image, y))
+        for _, x, image, y in sorted(copies, key=lambda c: (c[0], c[1])):
+            put(canvas, image, x, y)
+        return canvas
     for i in sorted(range(len(items)),
                     key=lambda i: items[i].get('z', ROLE_ORDER[items[i]['role']] * 10)):
         image, x0, y0 = placed[i]
@@ -2493,6 +2584,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX):
                 order.remove(i)
                 order.insert(first, i)
         ids = {}
+        uses = []
         for i in order:
             item = items[i]
             motif = motifs_by_index[item['motif']]
@@ -2512,10 +2604,13 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX):
                     if x + hw <= 0 or y + hh <= 0 or x - hw >= tile or y - hh >= tile:
                         continue
                     turn = f' rotate({num(-item["angle"])})' if item['angle'] else ''
-                    body.append(f'<use xlink:href="#{ids[motif.index]}" transform="'
+                    uses.append((y if item.get('zy') else 0, x if item.get('zy') else 0,
+                                 len(uses), f'<use xlink:href="#{ids[motif.index]}" transform="'
                                 f'translate({num(x)} {num(y)}){turn} '
                                 f'scale({"-" if item["flip"] else ""}{s:.6g} {s:.6g}) '
-                                f'translate({num(-w0 / 2)} {num(-h0 / 2)})"/>')
+                                f'translate({num(-w0 / 2)} {num(-h0 / 2)})"/>'))
+        # Diagonal (zy): every copy in order of its height, lower on top
+        body.extend(u[3] for u in sorted(uses))
     mm = lambda px: num(px / SVG_DPI * 25.4)
     svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
            f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
@@ -2582,7 +2677,7 @@ class Composer:
         return size
 
     def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
-                colors=()):
+                colors=(), density=0.0, drop=0.4, mirror='motif'):
         global spacing
         spacing = float(np.clip(gap, *SPACING_RANGE))
         motifs = []
@@ -2666,6 +2761,17 @@ class Composer:
             plain(grid())
         elif style_name in ('fulldrop', 'halfdrop', 'brick'):
             plain(grid({'fulldrop': 'straight'}.get(style_name, style_name)))
+        elif style_name == 'diagonal':
+            # one motif per pattern: the closest fits for every selected motif
+            groups = [[run(build_diagonal(m, scale, density, drop, c))
+                       for c in range(3)] for m in motifs]
+            for place in range(3):
+                scored.extend(g[place] for g in groups)
+        elif style_name == 'columns':
+            groups = [[run(build_diagonal(m, scale, density, 0.5, c, mirror))
+                       for c in range(3)] for m in motifs]
+            for place in range(3):
+                scored.extend(g[place] for g in groups)
         elif style_name == 'mirror':
             kinds([('mirror repeat', grid('mirror')),
                    ('mirror scatter', scatter('dense', 'mirror'))], CANDIDATES // 4)
@@ -2988,7 +3094,10 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .msize{position:absolute;left:2px;bottom:2px;padding:0 4px;border-radius:6px;background:#fffc;color:#7a7266;font-size:11px;line-height:17px;opacity:0;user-select:none}
 .t:hover .msize,.msize.set{opacity:1}.msize.set{background:#c2552d;color:#fff}
 .msize i{display:none;font-style:normal;font-weight:bold;padding:0 4px;cursor:pointer}.t:hover .msize i{display:inline}.msize i:hover{background:#0002;border-radius:4px}.msize b{font-weight:normal}
-#gapv{width:62px;min-width:62px;text-align:right;color:#26221d}
+#gapv,.sv{width:62px;min-width:62px;text-align:right;color:#26221d}
+.row.dens,.row.drop,.row.mir{display:none}
+body.diagonal .row.dens,body.columns .row.dens,body.diagonal .row.drop,body.columns .row.mir{display:flex}
+body.diagonal #gaprow,body.columns #gaprow{display:none}
 .row input[type=range]{flex:1;accent-color:#7a7266}
 .hint{font-size:11px;color:#7a7266;margin:0 0 8px}
 .grp{display:flex;gap:6px;align-items:flex-start;margin-bottom:6px}
@@ -3034,9 +3143,12 @@ button:disabled{opacity:.45;cursor:default}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@</div>
-<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: one motif, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: one motif in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
-<div class="row" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
+<div class="row dens" title="How close the motifs are (Airy leaves background, Dense overlaps more)"><b>Density</b><input type="range" id="dens" min="-2" max="2" step="0.5" value="0"><span id="densv" class="sv">Normal</span></div>
+<div class="row drop" title="Diagonal: how far every next column moves down (a share of the step); about 1/2 is a classic half drop, less gives a gentler diagonal"><b>Drop</b><input type="range" id="drop" min="0.15" max="0.85" step="0.05" value="0.4"><span id="dropv" class="sv">40%</span></div>
+<div class="row mir" data-k="mirror" title="Columns: mirror every other motif in a column, or every other column"><b>Mirror</b><div class="opt on" data-v="motif">Each motif</div><div class="opt" data-v="column">Each column</div></div>
+<div class="row" id="gaprow" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
 <div class="row" title="Your own background colours: every pattern is shown on them (plus the suggested colours) when you open it. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e6d8"></label><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
 <div id="suggs"></div>
@@ -3048,7 +3160,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat'},gap=0;
+let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif'},gap=0,dens=0,drop=0.4;
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
  b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
@@ -3082,7 +3194,7 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
    all.forEach(d=>{if(d.classList.contains('on')===on)d.click();});};
   $('#gallery').append(h,box);}});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
- t.classList.add('on');style=t.dataset.s;$('#cards').innerHTML='';refresh();});
+ t.classList.add('on');style=t.dataset.s;document.body.classList.toggle('diagonal',style=='diagonal');document.body.classList.toggle('columns',style=='columns');$('#cards').innerHTML='';refresh();});
 document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentElement;
  row.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));o.classList.add('on');
  opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
@@ -3103,8 +3215,10 @@ $('#sugg').onclick=async()=>{if(!picked.size){status('Pick motifs first, then pr
 $('#pickc').onchange=e=>{const c=e.target.value.toLowerCase();if(!colors.includes(c)&&colors.length<6){colors.push(c);saveColors();}};
 showColors();
 $('#gap').oninput=e=>{gap=+e.target.value;$('#gapv').textContent=gapText(gap)+(gap?' '+(gap>0?'+':'')+gap:'');$('#cards').innerHTML='';refresh();};
+$('#dens').oninput=e=>{dens=+e.target.value;$('#densv').textContent=dens==0?'Normal':(dens<0?'Airy ':'Dense ')+(dens>0?'+':'')+dens;$('#cards').innerHTML='';refresh();};
+$('#drop').oninput=e=>{drop=+e.target.value;$('#dropv').textContent=Math.round(drop*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror})});const data=await r.json();
  if(data.error){status(data.error,true);refresh();return;}
  $('#cards').innerHTML='';$('#cards').classList.toggle('board',!!data.collection);collection=data.collection||null;
  $('#coll').style.display=collection?'flex':'none';
@@ -3252,8 +3366,13 @@ def make_handler(composer):
                         colors = [c.lower() for c in data.get('colors', [])[:6]
                                   if isinstance(c, str)
                                   and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
+                        density = float(np.clip(float(data.get('density', 0.0)),
+                                                *DENSITY_RANGE))
+                        drop = float(np.clip(float(data.get('drop', 0.4)), *DROP_RANGE))
+                        mirror = 'column' if data.get('mirror') == 'column' else 'motif'
                         self.send(composer.compose(data['ids'], data['style'],
-                                                   scale, rotation, bg, gap, colors))
+                                                   scale, rotation, bg, gap, colors,
+                                                   density, drop, mirror))
                     elif self.path == '/api/motif':
                         motif = composer.by_index[int(data['id'])]
                         if 'mode' in data:
