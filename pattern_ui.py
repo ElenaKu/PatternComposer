@@ -11,6 +11,7 @@ waves and more, filled or outlined, any colour, added as motifs. Layers: each la
 block mode (e.g. a ditsy background layer under half-drop bouquets); show, lock,
 reorder, merge; saved SVGs keep one group per layer. Colour: built-in and saved palettes, palettes from an image,
 imported palettes (hex lists, QuiltFlow JSON, .ase, .gpl), OKLCH colour harmonies,
+suggested backgrounds (contrast, harmonies and the motifs' own colours, in OKLab),
 recolouring by lightness with manual per-colour changes, a B/W check and a
 colourways sheet. Block mode: build one block (optionally mirror-symmetric,
 or alternating with its mirror image by columns, rows or checkerboard)
@@ -457,6 +458,165 @@ def extract_palette(body):
     return {'bg': hexes[0], 'colors': hexes[1:] or hexes}
 
 
+# --------------------------------------------------------------------------
+# Background suggestions (OKLab): lightness contrast, muted complementary,
+# harmonies and the motifs' own palette, scored by delta E and WCAG contrast
+# --------------------------------------------------------------------------
+def _hex_rgb(h):
+    return [int(h[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+
+
+def _to_oklab(rgb):
+    import numpy as np
+    c = np.asarray(rgb, float)
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    lms = c @ np.array([[0.4122214708, 0.2119034982, 0.0883024619],
+                        [0.5363325363, 0.6806995451, 0.2817188376],
+                        [0.0514459929, 0.1073969566, 0.6299787005]])
+    lms = np.cbrt(lms)
+    return lms @ np.array([[0.2104542553, 1.9779984951, 0.0259040371],
+                           [0.7936177850, -2.4285922050, 0.7827717662],
+                           [-0.0040720468, 0.4505937099, -0.8086757660]])
+
+
+def _oklch_hex(L, C, h):
+    """OKLCH -> hex, chroma reduced until the colour fits in sRGB."""
+    import math
+    import numpy as np
+    for _ in range(30):
+        a, b = C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
+        lms = np.array([L + 0.3963377774 * a + 0.2158037573 * b,
+                        L - 0.1055613458 * a - 0.0638541728 * b,
+                        L - 0.0894841775 * a - 1.2914855480 * b]) ** 3
+        lin = np.array([[4.0767416621, -3.3077115913, 0.2309699292],
+                        [-1.2684380046, 2.6097574011, -0.3413193965],
+                        [-0.0041960863, -0.7034186147, 1.7076147010]]) @ lms
+        if lin.min() >= -1e-4 and lin.max() <= 1 + 1e-4:
+            break
+        C *= 0.85
+    lin = np.clip(lin, 0, 1)
+    srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
+    return '#%02x%02x%02x' % tuple(int(round(v * 255)) for v in srgb)
+
+
+def _rel_lum(rgb):
+    c = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _motif_pixels(body, mapping):
+    """RGB (0-1) samples of the motifs as they look now: rendered tile pixels,
+    or the motifs' colour lists when nothing can be rendered."""
+    import numpy as np
+    placements = [to_tuple(p) for p in body.get('placements', [])]
+    if placements and pc.render_rgba('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>') is not None:
+        import re
+        used = sorted({p[0].index: p[0] for p in placements}.values(), key=lambda m: m.index)
+        instances, _ = pc.with_edge_copies(placements, T)
+        svg = pc.build_tile_svg(instances, used, mapping, 'none', T, 'bg')
+        svg = re.sub(r'width="[^"]*" height="[^"]*"', 'width="200" height="200"', svg, count=1)
+        px = np.asarray(pc.render_rgba(svg), float).reshape(-1, 4)
+        px = px[px[:, 3] > 200, :3] / 255.0
+        if len(px) >= 20:
+            return px
+    used = {p[0].index: p[0] for p in placements}.values() or STATE['motifs']
+    cols = {mapping.get(c, c) for m in used for c in m.colors}
+    cols = [c for c in (pc.normalize_color(x) for x in cols if x) if c]
+    if not cols:
+        raise ValueError('Load motifs first.')
+    return np.array([_hex_rgb(c) for c in cols])
+
+
+def _kmeans(lab, k=5, iters=12):
+    import numpy as np
+    k = min(k, len(np.unique(lab.round(3), axis=0)))
+    rng = np.random.default_rng(1)
+    centers = lab[rng.choice(len(lab), k, replace=False)]
+    for _ in range(iters):
+        label = ((lab[:, None] - centers[None]) ** 2).sum(-1).argmin(1)
+        centers = np.array([lab[label == i].mean(0) if (label == i).any() else centers[i]
+                            for i in range(k)])
+    label = ((lab[:, None] - centers[None]) ** 2).sum(-1).argmin(1)
+    weight = np.bincount(label, minlength=k) / len(lab)
+    order = weight.argsort()[::-1]
+    return centers[order], weight[order]
+
+
+def suggest_background(body):
+    """3-5 background colours worked out from the motifs' colours."""
+    import math
+    import numpy as np
+    _, mapping = palette_of(body.get('palette'), '', STATE['motifs'], body.get('remap'))
+    px = _motif_pixels(body, mapping)
+    if len(px) > 6000:
+        px = px[np.random.default_rng(0).choice(len(px), 6000, replace=False)]
+    lab = _to_oklab(px)
+    centers, weight = _kmeans(lab)
+    Lmean = float((centers[:, 0] * weight).sum())
+    chroma = np.hypot(centers[:, 1], centers[:, 2])
+    # dominant hue = the biggest cluster that has a real colour
+    coloured = [i for i in range(len(centers)) if chroma[i] > 0.03] or [0]
+    d = coloured[0]
+    hue = math.degrees(math.atan2(centers[d, 2], centers[d, 1])) % 360
+    light = Lmean < 0.62   # light background under mostly mid/dark motifs, dark otherwise
+    Lbg = 0.95 if light else 0.24
+    Lalt = 0.22 if light else 0.95
+
+    cands = [
+        ('Contrast', _oklch_hex(Lbg, 0.012, hue)),
+        ('Complementary', _oklch_hex(Lbg, 0.035, hue + 180)),
+        ('Complementary dark' if light else 'Complementary light', _oklch_hex(Lalt, 0.03, hue + 180)),
+        ('Analogous', _oklch_hex(Lbg, 0.03, hue + 30)),
+        ('Analogous', _oklch_hex(Lbg, 0.03, hue - 30)),
+        ('Split-compl.', _oklch_hex(Lbg, 0.035, hue + 150)),
+        ('Split-compl.', _oklch_hex(Lbg, 0.035, hue + 210)),
+        ('Triadic', _oklch_hex(Lbg, 0.035, hue + 120)),
+        ('Triadic', _oklch_hex(Lbg, 0.035, hue + 240)),
+    ]
+    # from the motifs' own palette: a secondary colour, much lighter or darker
+    for i in range(1, len(centers)):
+        C = chroma[i]
+        h = math.degrees(math.atan2(centers[i, 2], centers[i, 1])) % 360
+        for Lx in (Lbg, Lalt):   # pale backgrounds stay quieter than dark ones
+            cands.append(('From motifs', _oklch_hex(Lx, min(C * 0.5, 0.035 if Lx > 0.6 else 0.06), h)))
+
+    motif_lum = [_rel_lum(_hex_rgb(_oklch_hex(*_lch(c)))) for c in centers]
+    scored = []
+    for name, hx in cands:
+        bl = _to_oklab(np.array([_hex_rgb(hx)]))[0]
+        de = np.sqrt(((centers - bl) ** 2).sum(1)) * 100           # OKLab delta E
+        lb = _rel_lum(_hex_rgb(hx))
+        wc = np.array([(max(lb, m) + 0.05) / (min(lb, m) + 0.05) for m in motif_lum])
+        # most of the motif area must read; the worst colour must not vanish
+        score = (weight * np.minimum(wc, 7)).sum() + 0.6 * min(wc.min(), 4.5) \
+            + 0.03 * (weight * np.minimum(de, 60)).sum() + 0.02 * min(de.min(), 30)
+        scored.append({'name': name, 'hex': hx, 'score': float(score),
+                       'contrast': round(float((weight * wc).sum()), 1), 'de': round(float(de.min()), 1)})
+    scored.sort(key=lambda s: -s['score'])
+    out = []
+    for s in scored:   # keep the best, but no two near-identical suggestions
+        lab_s = _to_oklab(np.array([_hex_rgb(s['hex'])]))[0]
+        if all(np.sqrt(((lab_s - o['_lab']) ** 2).sum()) * 100 > 4 for o in out):
+            out.append({**s, '_lab': lab_s})
+        if len(out) == 5:
+            break
+    # always offer at least one light and one dark background
+    sides = {o['_lab'][0] > 0.6 for o in out}
+    if len(sides) == 1 and len(out) > 2:
+        other = next((s for s in scored if (_to_oklab(np.array([_hex_rgb(s['hex'])]))[0][0] > 0.6) not in sides), None)
+        if other:
+            out[-1] = {**other, '_lab': None}
+    for o in out:
+        del o['_lab']
+    return {'suggestions': out}
+
+
+def _lch(lab):
+    import math
+    return (float(lab[0]), float(math.hypot(lab[1], lab[2])),
+            math.degrees(math.atan2(lab[2], lab[1])) % 360)
+
+
 def _poly(points):
     return ' '.join(f'{x:.2f},{y:.2f}' for x, y in points)
 
@@ -622,7 +782,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length) or b'{}')
         actions = {'/api/load': load_folder, '/api/markup': markup, '/api/fill': fill,
                    '/api/colors': colors, '/api/colorways': colorways,
-                   '/api/extract': extract_palette, '/api/save_palette': save_palette,
+                   '/api/extract': extract_palette, '/api/suggest_bg': suggest_background, '/api/save_palette': save_palette,
                    '/api/shape': add_shape,
                    '/api/auto': auto, '/api/save': save, '/api/save_scheme': save_scheme}
         if self.path not in actions:
@@ -723,7 +883,9 @@ summary{cursor:pointer;color:var(--muted);font-size:12px}
   <div id="colTabs" class="tabs"></div>
   <div id="colPane" style="margin-top:6px"></div>
   <div class="row" style="margin-top:6px"><span class="muted">Background</span><input type="color" id="bgColor" value="#f6f1e7">
-    <label class="muted"><input type="checkbox" id="customBg"> own background</label></div>
+    <label class="muted"><input type="checkbox" id="customBg"> own background</label>
+    <button id="bgSuggest" title="Suggest backgrounds that suit the motifs' colours">Suggest</button></div>
+  <div id="bgSugg" class="row" style="gap:4px;margin-top:4px"></div>
   <div class="muted" style="margin-top:6px">Colour map - original &rarr; now (click to change):</div>
   <div id="colorMap" class="row" style="gap:0"></div>
   <div class="row" style="margin-top:6px;flex-wrap:nowrap"><input type="text" id="palName" placeholder="palette name"><button id="palSave">Save palette</button></div>
@@ -1629,6 +1791,11 @@ $('undoBtn').onclick=undo; $('redoBtn').onclick=redo;
 $('saveBtn').onclick=savePattern; $('schemeSaveBtn').onclick=saveScheme;
 $('ctx').oninput=render; $('fast').onchange=loadMarkup; $('fade').onchange=render;
 $('bgColor').onchange=()=>{$('customBg').checked=true;loadMarkup()}; $('customBg').onchange=loadMarkup;
+$('bgSuggest').onclick=async()=>{
+  try{const j=await api('/api/suggest_bg',{placements:concrete(),palette:spec(),remap});
+    $('bgSugg').innerHTML=j.suggestions.map(c=>`<span class="sw" data-bg="${c.hex}" title="${c.name} ${c.hex} - contrast ${c.contrast}:1" style="background:${c.hex};width:22px;height:22px;cursor:pointer;border:1px solid #bbb;border-radius:4px"></span>`).join('');
+    $('bgSugg').querySelectorAll('[data-bg]').forEach(e=>e.onclick=()=>{$('bgColor').value=e.dataset.bg;$('customBg').checked=true;loadMarkup()});
+  }catch(e){status(e.message)}};
 $('refFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{refImg=r.result;renderRef();status('Reference tile shown under the motifs.')};r.readAsDataURL(f)};
 $('refOp').oninput=e=>{$('v_refOp').textContent=e.target.value;renderRef()};
