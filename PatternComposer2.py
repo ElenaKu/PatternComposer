@@ -71,7 +71,7 @@ Output (click a result, then "Save PNG"):
      symbols), PNG motifs and Mesh backgrounds are embedded images, Mosaic is
      one embedded image (its mirrors cut through the motifs).
   "Creative Fabrica" (opened pattern): <folder>/composed_patterns/creative_fabrica/pattern_NNN/
-      two 3:2 preview JPGs + pattern_NNN.zip with an SVG and a 5000 px PNG per background
+      two 3:2 preview JPGs + pattern_NNN.zip with an SVG, an EPS (needs Inkscape) and a 5000 px PNG per background
       and on a transparent background
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
@@ -79,6 +79,7 @@ Output (click a result, then "Save PNG"):
 
 Install:
     pip install pillow numpy scipy resvg-py      (resvg-py only for SVG motifs)
+    Inkscape 1.x (inkscape.org) only for the EPS files of the Creative Fabrica pack
 
 Usage:
     python PatternComposer2.py D:\\motifs\\nordic_flora
@@ -91,7 +92,10 @@ import json
 import math
 import random
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -3507,7 +3511,7 @@ class Composer:
 
     def creative_fabrica(self, ids):
         """A Creative Fabrica pack for one pattern: for every background an SVG and a
-        5000 px PNG (300 dpi) in one ZIP, the same on a transparent background (no
+        5000 px PNG (300 dpi) in one ZIP (and an EPS when Inkscape is installed), the same on a transparent background (no
         background at all), plus two 3:2 preview JPGs."""
         keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
         if not keys:
@@ -3529,10 +3533,14 @@ class Composer:
         # the motifs alone (transparent) come last, after the coloured backgrounds
         jobs = [(f'{stem}_bg{i}', self.results[key]) for i, key in enumerate(keys, 1)]
         jobs.append((f'{stem}_transparent', base))     # the 'No background' variant
+        inkscape = find_inkscape()      # EPS needs Inkscape; without it the pack has none
         with zipfile.ZipFile(archive, 'w') as pack:
             for i, (name, result) in enumerate(jobs, 1):
                 svg = render_svg_result(result, self.by_index, CF_PX)[0]
                 pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
+                if inkscape:
+                    pack.writestr(f'{name}.eps', svg_to_eps(inkscape, svg),
+                                  zipfile.ZIP_DEFLATED)
                 tile = render_result(result, self.by_index, CF_PX)
                 if result['background'] is not None:
                     tile = tile.convert('RGB')
@@ -3547,12 +3555,15 @@ class Composer:
         for m in motifs:
             m.load()
         motifs.sort(key=lambda m: -m.complexity)
-        formats = ['SVG', 'PNG']
+        formats = ['SVG', 'EPS', 'PNG'] if inkscape else ['SVG', 'PNG']
         cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
             folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
         cf_contents(swatches, colors, motifs, len(keys), formats).save(
             folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
         print(f'  saved Creative Fabrica pack {folder} in {time.time() - started:.0f}s')
+        if not inkscape:
+            return str(folder) + (' (no EPS: install Inkscape from inkscape.org and restart,'
+                                  ' then EPS files are added)')
         return str(folder)
 
     def save_collection(self, key):
@@ -3663,6 +3674,38 @@ class Composer:
         elif images:      # PNG motifs (and SVGs drawn on an opaque backdrop)
             note = f' ({vector} motifs as vectors, {images} as images)'
         return str(path) + note
+
+
+# --------------------------------------------------------------------------
+# Creative Fabrica pack: EPS (through Inkscape) and preview images
+# --------------------------------------------------------------------------
+def find_inkscape():
+    """Path of the Inkscape program (1.x), or None."""
+    found = shutil.which('inkscape')
+    if found:
+        return found
+    for base in (r'C:\Program Files\Inkscape', r'C:\Program Files (x86)\Inkscape',
+                 '/Applications/Inkscape.app/Contents/MacOS'):
+        for name in ('bin/inkscape.com', 'bin/inkscape.exe', 'inkscape'):
+            path = Path(base) / name
+            if path.is_file():
+                return str(path)
+    return None
+
+
+def svg_to_eps(inkscape, svg):
+    """The SVG text as EPS (PostScript level 3) made by Inkscape."""
+    with tempfile.TemporaryDirectory() as folder:
+        source, target = Path(folder) / 'tile.svg', Path(folder) / 'tile.eps'
+        source.write_text(svg, encoding='utf-8')
+        subprocess.run([inkscape, str(source), '--export-type=eps',
+                        f'--export-filename={target}', '--export-text-to-path'],
+                       capture_output=True, timeout=600,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if not target.is_file():
+            raise RuntimeError('Inkscape could not make the EPS file (Inkscape 1.0 or newer'
+                               ' is needed).')
+        return target.read_bytes()
 
 
 # --------------------------------------------------------------------------
@@ -3928,7 +3971,7 @@ button:disabled{opacity:.45;cursor:default}
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
