@@ -3132,13 +3132,12 @@ class Composer:
             output.append(dict(id=cache[rgb], label=name, hex='#%02x%02x%02x' % rgb))
         return dict(variants=output, repeat=base.get('repeat', 'xy'))
 
-    def creative_fabrica(self, ids, theme=''):
+    def creative_fabrica(self, ids):
         """A Creative Fabrica pack for one pattern: for every background an SVG and a
         5000 px JPG (300 dpi) in one ZIP, plus two 3:2 preview JPGs."""
         keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
         if not keys:
             raise ValueError('No backgrounds: add colours to My colours first.')
-        theme = re.sub(r'\s+', ' ', str(theme or '')).strip()[:40]
         first = self.results[keys[0]]
         self.file_name(first)
         base = self.results.get(first.get('base'), first)
@@ -3171,9 +3170,9 @@ class Composer:
             m.load()
         motifs.sort(key=lambda m: -m.complexity)
         formats = ['SVG', 'JPG']
-        cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', theme, formats).save(
+        cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
             folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
-        cf_contents(swatches, colors, motifs, theme, len(keys), formats).save(
+        cf_contents(swatches, colors, motifs, len(keys), formats).save(
             folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
         print(f'  saved Creative Fabrica pack {folder} in {time.time() - started:.0f}s')
         return str(folder)
@@ -3342,7 +3341,7 @@ def shadowed(canvas, image, xy, blur=14, offset=8):
     canvas.alpha_composite(image.convert('RGBA'), xy)
 
 
-def cf_cover(swatches, colors, title, theme, formats, size=CF_PREVIEW):
+def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
     """Preview 1: the patterns in a 3 x 2 grid, a white band with the title, a round badge
     with the file formats."""
     width, height = size
@@ -3370,15 +3369,8 @@ def cf_cover(swatches, colors, title, theme, formats, size=CF_PREVIEW):
     radius = round(height * 0.2)
     cx, cy = width - radius - round(width * 0.04), height // 2
     text_w = cx - radius - round(width * 0.09)
-    font, fs = fit_font(draw, [title], text_w, band_h * (0.42 if theme else 0.55), band_h)
-    y = top + band_h / 2
-    if theme:
-        small, ss = fit_font(draw, [theme.upper()], text_w * 0.8, band_h * 0.2, band_h // 4)
-        block = ss * 1.25 + fs
-        draw.text((round(width * 0.05), y - block / 2), theme.upper(), font=small, fill=ink)
-        draw.text((round(width * 0.05), y - block / 2 + ss * 1.25), title, font=font, fill=ink)
-    else:
-        draw.text((round(width * 0.05), y), title, font=font, fill=ink, anchor='lm')
+    font, fs = fit_font(draw, [title], text_w, band_h * 0.55, band_h)
+    draw.text((round(width * 0.05), top + band_h / 2), title, font=font, fill=ink, anchor='lm')
     # badge: a white disc, a ring of dots in the pack colours, the formats inside
     disc = Image.new('RGBA', size, (0, 0, 0, 0))
     ImageDraw.Draw(disc).ellipse((cx - radius, cy - radius + 8, cx + radius, cy + radius + 8),
@@ -3401,7 +3393,7 @@ def cf_cover(swatches, colors, title, theme, formats, size=CF_PREVIEW):
     return canvas.convert('RGB')
 
 
-def cf_contents(swatches, colors, motifs, theme, count, formats, size=CF_PREVIEW):
+def cf_contents(swatches, colors, motifs, count, formats, size=CF_PREVIEW):
     """Preview 2: small swatches of every pattern on the left, what is in the pack on
     the right, a column of the motifs as decoration."""
     width, height = size
@@ -3421,10 +3413,7 @@ def cf_contents(swatches, colors, motifs, theme, count, formats, size=CF_PREVIEW
         shadowed(canvas, ImageOps.fit(tile, (side, side), Image.LANCZOS),
                  (x0 + (i % cols) * (side + gap), y0 + (i // cols) * (side + gap)))
     # text
-    lines = [f'{count} seamless', 'pattern' + ('s' if count != 1 else '') + ' in' if theme else
-             'pattern' + ('s' if count != 1 else ''), '']
-    if theme:
-        lines += [w for w in wrap_words(theme.upper(), 14)] + ['concept', '']
+    lines = [f'{count} seamless', 'pattern' + ('s' if count != 1 else ''), '']
     for fmt in formats:
         lines.append(f'{count} {fmt} file' + ('s' if count != 1 else ''))
         if fmt == 'JPG':
@@ -3470,17 +3459,6 @@ def cf_contents(swatches, colors, motifs, theme, count, formats, size=CF_PREVIEW
         placed += 1
         draw.ellipse((x - d, yy - d, x + d, yy + d), fill=tuple(dots[rng.randrange(len(dots))]))
     return canvas.convert('RGB')
-
-
-def wrap_words(text, limit):
-    lines, line = [], ''
-    for word in text.split():
-        if line and len(line) + 1 + len(word) > limit:
-            lines.append(line)
-            line = word
-        else:
-            line = (line + ' ' + word).strip()
-    return lines + ([line] if line else [])
 
 
 # --------------------------------------------------------------------------
@@ -3550,7 +3528,6 @@ button:disabled{opacity:.45;cursor:default}
 #vars{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
 #vargrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #vargrid .card button{position:absolute;right:8px;bottom:8px;padding:5px 12px;font-size:12px}
-#cftheme{width:130px;padding:4px 8px;border:1px solid #ddd8cf;border-radius:8px;font:inherit;font-size:12px}
 #varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
 <div id="side"><div id="bar">
@@ -3570,7 +3547,7 @@ button:disabled{opacity:.45;cursor:default}
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><input id="cftheme" placeholder="Theme (optional)" maxlength="40" title="Creative Fabrica: a theme for the preview text, e.g. Autumn marsh"><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 JPG (300 dpi) for every background">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 JPG (300 dpi) for every background">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
@@ -3691,7 +3668,7 @@ $('#saveall').onclick=async()=>{const b=$('#saveall');b.disabled=true;
 $('#cf').onclick=async()=>{const b=$('#cf'),ids=variants.filter(v=>v.hex).map(v=>v.id);
  if(!ids.length){$('#varstatus').textContent='No backgrounds: add colours to My colours first.';return;}
  b.disabled=true;b.textContent='Preparing '+ids.length+'...';$('#varstatus').textContent='Making the Creative Fabrica pack: an SVG and a 5000 px JPG for each of '+ids.length+' backgrounds, this takes a while...';
- try{const r=await fetch('/api/creative_fabrica',{method:'POST',body:JSON.stringify({ids,theme:$('#cftheme').value})});const data=await r.json();
+ try{const r=await fetch('/api/creative_fabrica',{method:'POST',body:JSON.stringify({ids})});const data=await r.json();
   $('#varstatus').textContent=data.error||('Creative Fabrica pack (2 previews + ZIP): '+data.path);}
  catch(err){$('#varstatus').textContent=err.message;}
  b.disabled=false;b.textContent='Creative Fabrica';};
@@ -3832,7 +3809,7 @@ def make_handler(composer):
                         self.send(dict(path=composer.save_svg(data['id'])))
                     elif self.path == '/api/creative_fabrica':
                         self.send(dict(path=composer.creative_fabrica(
-                            [str(i) for i in data.get('ids', [])], data.get('theme', ''))))
+                            [str(i) for i in data.get('ids', [])])))
                     elif self.path == '/api/save_collection':
                         self.send(dict(path=composer.save_collection(data['id'])))
                     else:
