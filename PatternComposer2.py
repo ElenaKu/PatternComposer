@@ -73,6 +73,9 @@ Output (click a result, then "Save PNG"):
   "Creative Fabrica" (opened pattern): <folder>/composed_patterns/creative_fabrica/pattern_NNN/
       two 3:2 preview JPGs + pattern_NNN.zip with an SVG, an EPS (needs Inkscape) and a 5000 px PNG per background
       and on a transparent background
+  "Adobe Stock" (opened pattern): <folder>/composed_patterns/adobe_stock/pattern_NNN/
+      pattern_NNN.eps (all backgrounds side by side on white, soft shadows, vector) +
+      pattern_NNN.jpg (the same picture); adobe_stock/adobe_stock.csv: title + keywords
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
@@ -3791,28 +3794,11 @@ class Composer:
             raise ValueError('No backgrounds: add colours to My colours first.')
         first = self.results[keys[0]]
         base = self.results.get(first.get('base'), first)
-        # neutral numbered names (pattern_001, pattern_002, ...): nothing from the
-        # folder or motif names ends up in what the buyer downloads
+        # neutral numbered names (pattern_001, ...): nothing from folder or motif names
         out = self.root / OUTPUT_DIR / 'creative_fabrica'
         out.mkdir(parents=True, exist_ok=True)
-        # the next number after every pattern_NNN already there (any case, folder or
-        # file). Synced drives (Google Drive for desktop) can say a just-made or
-        # invisible folder 'already exists', so an existing EMPTY folder is reused
-        # and only a folder with files in it moves on to the next number
-        taken = [int(m.group(1)) for m in (re.fullmatch(r'pattern_(\d+)(?:\.\w+)?', p.name,
-                                                        re.I) for p in out.iterdir()) if m]
-        number = max(taken, default=0) + 1
-        while True:
-            stem = f'pattern_{number:03d}'
-            folder = out / stem
-            try:
-                folder.mkdir(exist_ok=True)
-            except FileExistsError:         # a file of that name
-                number += 1
-                continue
-            if not any(folder.iterdir()):
-                break
-            number += 1
+        folder = numbered_folder(out)
+        stem = folder.name
         started = time.time()
         swatches, colors = [], []
         archive = folder / f'{folder.name}.zip'
@@ -3868,6 +3854,72 @@ class Composer:
             return str(folder) + (' (no EPS: install Inkscape from inkscape.org and restart,'
                                   ' then EPS files are added)')
         return str(folder)
+
+    def adobe_stock(self, ids):
+        """An Adobe Stock pattern set: every background tile side by side (or in a
+        grid) on one white artboard with soft shadows and no text, as an EPS (vector,
+        via Inkscape) + a JPEG of the same picture, and a row in adobe_stock.csv
+        (bulk metadata: title and keywords made from the pattern)."""
+        keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
+        if not keys:
+            raise ValueError('No backgrounds: add colours to My colours first.')
+        first = self.results[keys[0]]
+        base = self.results.get(first.get('base'), first)
+        out = self.root / OUTPUT_DIR / 'adobe_stock'
+        out.mkdir(parents=True, exist_ok=True)
+        folder = numbered_folder(out)
+        stem = folder.name
+        started = time.time()
+        results = [self.results[k] for k in keys]
+        tile, places, size = stock_layout(len(results))
+        inkscape = find_inkscape()
+        # vector: every tile as a nested <svg> (ids made unique per tile)
+        parts, rasters = [], 0
+        for i, (result, (x, y)) in enumerate(zip(results, places), 1):
+            svg = render_svg_result(result, self.by_index, CF_PX)[0]
+            rasters += svg.count('<image')
+            parts.append(stock_shadow_svg(x, y, tile) + nested_svg(svg, f't{i}_', x, y, tile))
+            print(f'  Adobe Stock {i}/{len(results)} ({time.time() - started:.0f}s)')
+        w, h = size
+        svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+               f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
+               f'width="{w}pt" height="{h}pt" viewBox="0 0 {w} {h}">\n'
+               f'<rect width="{w}" height="{h}" fill="#ffffff"/>\n' + '\n'.join(parts)
+               + '\n</svg>\n')
+        notes = []
+        if inkscape:
+            eps = svg_to_eps(inkscape, svg)
+            (folder / f'{stem}.eps').write_bytes(eps)
+            if len(eps) > 45 * 2 ** 20:
+                notes.append(f'EPS is {len(eps) / 2 ** 20:.0f} MB, Adobe Stock takes 45 MB'
+                             ' at most: use fewer backgrounds or simpler motifs')
+        else:
+            (folder / f'{stem}.svg').write_text(svg, encoding='utf-8')
+            notes.append('no EPS: install Inkscape from inkscape.org and restart; the SVG'
+                         ' is saved instead (Adobe Stock takes SVG too)')
+        if rasters:
+            notes.append('the vector file has embedded pictures (PNG motifs, Mesh or Mosaic):'
+                         ' Adobe Stock rejects vectors with rasters, use SVG motifs and plain'
+                         ' backgrounds')
+        # the same picture as a JPEG (sRGB)
+        canvas = Image.new('RGBA', size, (255, 255, 255, 255))
+        for result, (x, y) in zip(results, places):
+            image = render_result(result, self.by_index, tile).convert('RGB')
+            if image.size != (tile, tile):
+                image = image.resize((tile, tile), Image.LANCZOS)
+            shadowed(canvas, image, (x, y), blur=round(tile * 0.025), offset=round(tile * 0.015))
+        canvas.convert('RGB').save(folder / f'{stem}.jpg', quality=92, dpi=(300, 300))
+        # metadata: one row per set in adobe_stock.csv (the Adobe Stock CSV upload)
+        motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
+        for m in motifs:
+            m.load()
+        title, keywords, ai = stock_metadata(base, motifs, [r['background'] for r in results])
+        filename = f'{stem}.eps' if inkscape else f'{stem}.svg'
+        write_stock_csv(out / 'adobe_stock.csv', filename, title, keywords)
+        print(f'  saved Adobe Stock set {folder} in {time.time() - started:.0f}s')
+        note = '; '.join(notes)
+        return dict(path=str(folder), title=title, ai=ai,
+                    note=note)
 
     def save_collection(self, key):
         """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette."""
@@ -4041,6 +4093,239 @@ def svg_to_eps(inkscape, svg):
             raise RuntimeError('Inkscape could not make the EPS file (Inkscape 1.0 or newer'
                                ' is needed).')
         return target.read_bytes()
+
+
+def numbered_folder(out):
+    """A new empty folder out/pattern_NNN, the next number after every pattern_NNN
+    already there (any case, folder or file). Synced drives (Google Drive for
+    desktop) can say a just-made or invisible folder 'already exists', so an
+    existing EMPTY folder is reused and only a folder with files moves on."""
+    taken = [int(m.group(1)) for m in (re.fullmatch(r'pattern_(\d+)(?:\.\w+)?', p.name, re.I)
+                                       for p in out.iterdir()) if m]
+    number = max(taken, default=0) + 1
+    while True:
+        folder = out / f'pattern_{number:03d}'
+        try:
+            folder.mkdir(exist_ok=True)
+        except FileExistsError:         # a file of that name
+            number += 1
+            continue
+        if not any(folder.iterdir()):
+            return folder
+        number += 1
+
+
+# --------------------------------------------------------------------------
+# Adobe Stock set: one white artboard, the tiles side by side with soft shadows
+# --------------------------------------------------------------------------
+STOCK_MP = 24e6             # artboard area: Adobe Stock wants 15-65 MP for vectors
+STOCK_GAP, STOCK_MARGIN = 0.14, 0.20    # share of the tile side
+STOCK_CATEGORY = 8          # Adobe Stock category 8 = Graphic Resources
+STOCK_AI_WORDS = ('qwen', 'seed', 'flux', 'sdxl', 'midjourney', 'dalle', 'dall-e',
+                  'stable', 'diffusion', 'firefly', 'comfy', 'leonardo', 'ideogram')
+STOCK_SKIP_WORDS = set(STOCK_AI_WORDS) | {
+    'lineart', 'svg', 'png', 'eps', 'jpg', 'motif', 'motifs', 'final', 'copy', 'img',
+    'image', 'images', 'untitled', 'new', 'old', 'test', 'output', 'outputs', 'the',
+    'and', 'with', 'for', 'vector', 'vectors', 'layer', 'layers', 'pattern', 'patterns',
+    'set', 'clean', 'traced', 'trace', 'export', 'file', 'files', 'drive', 'my',
+    'desktop', 'downloads', 'documents', 'users', 'user', 'pop', 'misc', 'other'}
+STOCK_STYLE_WORDS = {
+    'dense': ['allover'], 'airy': ['airy', 'scattered'], 'packed': ['allover', 'packed'],
+    'spaced': ['minimal', 'scattered'], 'tossed': ['tossed', 'scattered'],
+    'oneway': ['directional'], 'twoway': ['two way'], 'grid': ['geometric', 'repeat'],
+    'halfdrop': ['half drop'], 'fulldrop': ['repeat'], 'brick': ['repeat'],
+    'mirror': ['symmetric'], 'diagonal': ['diagonal'], 'columns': ['vertical'],
+    'symmetry': ['symmetric', 'ornament'], 'mosaic': ['kaleidoscope', 'geometric'],
+    'stripe': ['stripe'], 'lattice': ['lattice', 'ogee'], 'trailing': ['trailing', 'vine'],
+    'morris': ['william morris style', 'vintage'], 'botanical': ['botanical', 'jacobean'],
+    'border': ['border'], 'medallion': ['mandala', 'medallion'], 'blender': ['ditsy']}
+STOCK_FLORAL = {'flower', 'flowers', 'floral', 'rose', 'roses', 'peony', 'peonies', 'tulip',
+                'tulips', 'daisy', 'daisies', 'lily', 'lilies', 'leaf', 'leaves', 'botanical',
+                'blossom', 'bloom', 'poppy', 'poppies', 'orchid', 'allium', 'alliums',
+                'hibiscus', 'magnolia', 'sunflower', 'lotus', 'fern', 'palm', 'tropical',
+                'garden', 'wildflower', 'wildflowers', 'herb', 'herbs', 'plant', 'plants'}
+
+
+def stock_layout(count):
+    """(tile side, [(x, y) of each tile], (width, height)) of the artboard:
+    up to 4 tiles in one row, then 2 rows (3x2, 4x2), then a square-ish grid;
+    an unfinished last row is centred."""
+    cols = count if count <= 4 else math.ceil(count / 2) if count <= 8 \
+        else math.ceil(math.sqrt(count))
+    rows = math.ceil(count / cols)
+    a = cols + (cols - 1) * STOCK_GAP + 2 * STOCK_MARGIN
+    b = rows + (rows - 1) * STOCK_GAP + 2 * STOCK_MARGIN
+    tile = int(math.sqrt(STOCK_MP / (a * b)))
+    step, margin = round(tile * (1 + STOCK_GAP)), round(tile * STOCK_MARGIN)
+    width = 2 * margin + cols * tile + (cols - 1) * (step - tile)
+    height = 2 * margin + rows * tile + (rows - 1) * (step - tile)
+    places = []
+    for i in range(count):
+        r, c = divmod(i, cols)
+        in_row = min(cols, count - r * cols)
+        x0 = (width - (in_row * tile + (in_row - 1) * (step - tile))) // 2
+        places.append((x0 + c * step, margin + r * step))
+    return tile, places, (width, height)
+
+
+def stock_shadow_svg(x, y, tile, steps=18):
+    """A soft drop shadow made of opaque grey rounded rectangles (no blur filter,
+    no transparency: both would turn into pictures in the EPS)."""
+    spread, dx, dy = tile * 0.035, tile * 0.012, tile * 0.02
+    rects = []
+    for k in range(steps):
+        t = (k + 1) / steps                 # 0 outside .. 1 at the tile's edge
+        grow = spread * (1 - t)
+        grey = round(255 - 70 * t ** 2.2)
+        rects.append(f'<rect x="{num(x + dx - grow)}" y="{num(y + dy - grow)}" '
+                     f'width="{num(tile + 2 * grow)}" height="{num(tile + 2 * grow)}" '
+                     f'rx="{num(grow)}" fill="{svg_hex((grey, grey, grey))}"/>')
+    return '<g>' + ''.join(rects) + '</g>'
+
+
+def nested_svg(svg, prefix, x, y, tile):
+    """The inside of a tile SVG document as a group placed at x, y, tile wide (it
+    keeps its own clip to the tile); every id (and every reference to one) gets
+    the prefix, so tiles in one file never clash."""
+    start = svg.index('<svg')
+    head_end = svg.index('>', start) + 1
+    box = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg[start:head_end])
+    body = svg[head_end:svg.rindex('</svg>')]
+    body = re.sub(r'\bid="', f'id="{prefix}', body)
+    body = re.sub(r'(href=")#', rf'\1#{prefix}', body)
+    body = re.sub(r'url\(\s*(["\']?)#', rf'url(\1#{prefix}', body)
+    k = tile / float(box.group(1))
+    return f'<g transform="translate({x} {y}) scale({k:.8g})">{body}</g>'
+
+
+def color_word(rgb):
+    """A plain English colour name for titles and keywords."""
+    lab = rgb_to_lab(np.array(rgb, dtype=np.float64))
+    lightness, a, b = (float(v) for v in np.ravel(lab)[:3])
+    chroma = math.hypot(a, b)
+    hue = math.degrees(math.atan2(b, a)) % 360
+    if chroma < 7:
+        return 'white' if lightness > 93 else 'black' if lightness < 18 else \
+            'light gray' if lightness > 70 else 'dark gray' if lightness < 40 else 'gray'
+    if 40 <= hue < 105:     # yellows, golds, beiges, browns
+        if lightness > 88 and chroma < 30:
+            return 'cream'
+        if lightness > 72 and chroma < 32:
+            return 'beige'
+        if lightness < 45:
+            return 'brown' if hue < 80 else 'olive'
+        return 'yellow' if hue >= 95 or chroma >= 75 else 'gold' if lightness > 55 else 'mustard'
+    if hue < 40 or hue >= 345:
+        if lightness > 75:
+            return 'blush pink' if chroma < 25 else 'pink'
+        if lightness < 35:
+            return 'burgundy' if hue < 25 or hue >= 345 else 'brown'
+        if 25 <= hue < 40:
+            return 'terracotta' if chroma < 50 else 'orange'
+        return 'red' if chroma > 45 else 'rose'
+    if hue < 165:
+        if lightness > 80:
+            return 'mint' if hue > 140 else 'pale green'
+        if lightness < 35:
+            return 'dark green'
+        return 'sage green' if chroma < 25 else 'olive' if hue < 120 else 'green'
+    if hue < 230:
+        if lightness > 80:
+            return 'pale blue' if hue > 200 else 'mint'
+        if lightness < 35:
+            return 'teal' if hue < 210 else 'navy'
+        return 'teal' if hue < 210 else 'blue'
+    if hue < 290:
+        if lightness < 30:
+            return 'navy'
+        return 'light blue' if lightness > 78 else 'blue'
+    if lightness > 78:
+        return 'lavender'
+    return 'plum' if lightness < 35 else 'purple' if hue < 320 else 'magenta'
+
+
+def stock_metadata(base, motifs, backgrounds):
+    """(title of 70 characters at most, keywords (most important first, 49 at most),
+    whether the motifs look AI-made) for the Adobe Stock CSV."""
+    words = []
+    for m in motifs:
+        text = f'{m.group} {m.name}'.lower()
+        for word in re.split(r'[^a-z]+', text):
+            if len(word) > 2 and word not in STOCK_SKIP_WORDS and not re.fullmatch(
+                    r'v\d*|seed\w*|x+', word):
+                words.append(word)
+    subject = list(dict.fromkeys(words))[:6]
+    ai = any(w in f'{m.group} {m.name}'.lower() for m in motifs for w in STOCK_AI_WORDS)
+    grounds = list(dict.fromkeys(color_word(c) for c in backgrounds))
+    inks = []
+    for m in motifs:
+        pixels = getattr(m, 'lab_pixels', None)
+        if pixels is None or not len(pixels):
+            continue
+        chroma = np.hypot(pixels[:, 1], pixels[:, 2])
+        main = pixels[chroma > 10] if (chroma > 10).mean() > 0.15 else pixels
+        lab = np.median(main, axis=0)
+        inks.append(color_word(lab_to_rgb_safe(lab)))
+    colors = list(dict.fromkeys(grounds + inks))
+    floral = bool(STOCK_FLORAL & set(subject)) or base.get('style') in ('botanical', 'morris')
+    style = STOCK_STYLE_WORDS.get(base.get('style'), [])
+    head = ' '.join(subject[:2]).capitalize() if subject else ('Floral' if floral else 'Decorative')
+    title = f'{head} seamless pattern set'
+    # as many background colours as fit ('on cream, navy and sage green backgrounds')
+    for k in range(len(grounds), 0, -1):
+        some = grounds[:k]
+        extra = (f'on {", ".join(some[:-1])} and {some[-1]} backgrounds' if k > 1
+                 else f'on {some[0]} background')
+        if k < len(grounds) and len(grounds) > 2:
+            extra = f'in {len(grounds)} colors'
+        if len(f'{title}, {extra} vector') <= 70:
+            title = f'{title}, {extra}' if extra.startswith('on') else f'{title} {extra}'
+            break
+    if style and len(f'{title}, {style[0]} vector') <= 70:
+        title = f'{title}, {style[0]}'
+    if len(title + ' vector') <= 70:
+        title += ' vector'
+    keywords = ['seamless', 'pattern', 'seamless pattern', 'vector', 'set'] + subject
+    if floral:
+        keywords += ['floral', 'flower', 'botanical', 'leaves', 'nature', 'garden']
+    keywords += style + colors + [
+        'background', 'textile', 'fabric', 'wallpaper', 'print', 'repeat', 'design',
+        'decorative', 'ornament', 'surface design', 'wrapping paper', 'illustration',
+        'graphic', 'texture', 'tile', 'collection', 'trendy', 'modern', 'elegant',
+        'abstract', 'fashion', 'cover', 'card', 'scrapbook', 'packaging', 'interior',
+        'home decor', 'backdrop', 'endless', 'swatch', 'art', 'drawing']
+    keywords = [k for k in dict.fromkeys(k.strip() for k in keywords) if k][:49]
+    return title, keywords, ai
+
+
+def lab_to_rgb_safe(lab):
+    """Lab -> sRGB (0..255) without a library."""
+    L, a, b = (float(v) for v in lab)
+    fy = (L + 16) / 116
+    fx, fz = fy + a / 500, fy - b / 200
+    f = lambda t: t ** 3 if t ** 3 > 0.008856 else (t - 16 / 116) / 7.787
+    x, y, z = 0.95047 * f(fx), f(fy), 1.08883 * f(fz)
+    r = 3.2406 * x - 1.5372 * y - 0.4986 * z
+    g = -0.9689 * x + 1.8758 * y + 0.0415 * z
+    bl = 0.0557 * x - 0.2040 * y + 1.0570 * z
+    gamma = lambda c: 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+    return tuple(int(min(255, max(0, round(gamma(c) * 255)))) for c in (r, g, bl))
+
+
+def write_stock_csv(path, filename, title, keywords):
+    """Adobe Stock CSV upload (Filename, Title, Keywords, Category, Releases), UTF-8:
+    one row per set; a row for the same file name is replaced."""
+    import csv
+    rows = []
+    if path.is_file():
+        with open(path, newline='', encoding='utf-8-sig') as f:
+            rows = [r for r in csv.reader(f)][1:]
+    rows = [r for r in rows if r and r[0] != filename]
+    rows.append([filename, title, ', '.join(keywords), str(STOCK_CATEGORY), ''])
+    with open(path, 'w', newline='', encoding='utf-8') as f:
+        writer = csv.writer(f)
+        writer.writerow(['Filename', 'Title', 'Keywords', 'Category', 'Releases'])
+        writer.writerows(sorted(rows))
 
 
 # --------------------------------------------------------------------------
@@ -4321,7 +4606,7 @@ button:disabled{opacity:.45;cursor:default}
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: all backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
@@ -4450,6 +4735,13 @@ $('#cf').onclick=async()=>{const b=$('#cf'),ids=variants.filter(v=>v.hex).map(v=
   $('#varstatus').textContent=data.error||('Creative Fabrica pack (2 previews + ZIP): '+data.path);}
  catch(err){$('#varstatus').textContent=err.message;}
  b.disabled=false;b.textContent='Creative Fabrica';};
+$('#as').onclick=async()=>{const b=$('#as'),ids=variants.filter(v=>v.hex).map(v=>v.id);
+ if(!ids.length){$('#varstatus').textContent='No backgrounds: add colours to My colours first.';return;}
+ b.disabled=true;b.textContent='Preparing...';$('#varstatus').textContent='Making the Adobe Stock set from '+ids.length+' backgrounds...';
+ try{const r=await fetch('/api/adobe_stock',{method:'POST',body:JSON.stringify({ids})});const d=await r.json();
+  $('#varstatus').textContent=d.error||('Adobe Stock set (EPS + JPEG, title and keywords in adobe_stock.csv): '+d.path+' | '+d.title+(d.note?' | '+d.note:'')+(d.ai?' | Tick "Created using generative AI tools" when uploading':''));}
+ catch(err){$('#varstatus').textContent=err.message;}
+ b.disabled=false;b.textContent='Adobe Stock';};
 function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabled=true;b.textContent='Saving...';
  const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
  b.disabled=false;b.textContent=label;$('#zoom').style.display='none';
@@ -4596,6 +4888,8 @@ def make_handler(composer):
                     elif self.path == '/api/creative_fabrica':
                         self.send(dict(path=composer.creative_fabrica(
                             [str(i) for i in data.get('ids', [])])))
+                    elif self.path == '/api/adobe_stock':
+                        self.send(composer.adobe_stock([str(i) for i in data.get('ids', [])]))
                     elif self.path == '/api/save_collection':
                         self.send(dict(path=composer.save_collection(data['id'])))
                     else:
