@@ -28,14 +28,22 @@ Principles:
 
 ## Composition
 
-- [ ] Dense, three or more motifs: small motifs take turns (mediums and large ones
+- [x] Dense, three or more motifs: small motifs take turns (mediums and large ones
       join at small size when there are fewer than three small motifs), every hole
       gets the motif whose nearest copy is farthest, small motifs never outnumber the
       others by more than 1.618.
-- [ ] Score rule "repeats": a motif with more than 38 % of all copies loses points.
-- [ ] A wide hole gets one motif of up to medium size instead of several small ones.
-- [ ] Golden-ratio size ladder (sizes x0.618, copies x1.618) for Dense, Airy, Packed
+      Done in main: fill_holes(spread=True). Most frequent motif: Dense 4 motifs
+      59-60 % -> 26-31 % of all copies, Tossed 3 motifs 46-50 % -> 35-38 %.
+- [x] Score rule "repeats": a motif with more than 38 % of all copies loses points.
+      Done in main: WEIGHTS repeats=10.
+- [x] A wide hole gets one motif of up to medium size instead of several small ones.
+      Done in main: fill_holes: up to medium size when spreading.
+- [x] Golden-ratio size ladder (sizes x0.618, copies x1.618) for Dense, Airy, Packed
       and Spaced with one or two motifs (PR #44: +1 to +9 score points).
+      Done in main: build_ladder (shared with Fractal). Best score, before -> after:
+      Dense 1 motif 82-83 -> 84-85, Dense 2 77 -> 83-84, Airy 2 72-74 -> 85, Spaced 2
+      69-72 -> 73-74, Packed 1 91-92 -> 87-88. With 2 motifs both now appear about equally
+      (was 79-87 % one motif).
 - [ ] Golden-ratio sizes in the scattered layouts with three or more motifs, large
       motifs on a Fibonacci lattice (PR #44).
 - [ ] Golden ring: small motifs around a large one by the golden angle (137.5 degrees)
