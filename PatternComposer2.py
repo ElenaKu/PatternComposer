@@ -254,6 +254,36 @@ def svg_box(root):
     return 0.0, 0.0, w, h
 
 
+def strip_backdrop(root):
+    """Remove a solid rectangle that covers the whole canvas behind the drawing
+    (traced / exported SVGs often have one). Without it the motif is transparent,
+    so it stays editable vectors in the SVG and EPS export instead of an image."""
+    vx, vy, w, h = svg_box(root)
+    size = lambda v, full: full if (v or '').strip() == '100%' else float(
+        re.findall(r'-?\d*\.?\d+(?:[eE][-+]?\d+)?', v or '0')[0] or 0)
+    for child in list(root):
+        tag = child.tag.split('}')[-1]
+        if tag in ('defs', 'title', 'desc', 'metadata', 'style'):
+            continue
+        if tag != 'rect':
+            return False
+        try:
+            x, y = size(child.get('x'), 0), size(child.get('y'), 0)
+            cw, ch = size(child.get('width'), w), size(child.get('height'), h)
+        except (IndexError, ValueError):
+            return False
+        style = (child.get('style') or '') + ' ' + (child.get('opacity') or '')
+        fill = child.get('fill') or (re.findall(r'fill:\s*([^;]+)', style) or [''])[0]
+        covers = (x <= vx + w * 0.005 and y <= vy + h * 0.005 and x + cw >= vx + w * 0.995
+                  and y + ch >= vy + h * 0.995)
+        if covers and fill.strip().lower() not in ('', 'none', 'transparent') \
+                and not child.get('transform') and 'opacity' not in style:
+            root.remove(child)
+            return True
+        return False
+    return False
+
+
 def render_svg(path, longest, region=None):
     """Render an SVG file to an RGBA image with the given longest side.
 
@@ -265,6 +295,7 @@ def render_svg(path, longest, region=None):
         raise RuntimeError('SVG motifs need: pip install resvg-py')
     text = Path(path).read_text(encoding='utf-8', errors='replace')
     root = ET.fromstring(text)
+    strip_backdrop(root)
     vx, vy, w, h = svg_box(root)
     k = longest / max(w, h)
     width, height = max(1, round(w * k)), max(1, round(h * k))
@@ -2968,6 +2999,7 @@ def svg_motif(motif, prefix):
         try:
             text = motif.path.read_text(encoding='utf-8', errors='replace')
             root = ET.fromstring(text)
+            strip_backdrop(root)
             box = svg_box(root)
             vx, vy, w, h = box
             k = MASTER_PX / max(w, h)
@@ -3558,11 +3590,24 @@ class Composer:
         motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
         for m in motifs:
             m.load()
+        # every motif of the pattern on its own (transparent), numbered: motifs/
+        with zipfile.ZipFile(archive, 'a') as pack:
+            for i, motif in enumerate(motifs, 1):
+                name = f'motifs/{stem}_motif{i}'
+                svg, png = motif_files(motif)
+                buffer = io.BytesIO()
+                png.save(buffer, 'PNG', dpi=(300, 300), compress_level=6)
+                pack.writestr(f'{name}.png', buffer.getvalue(), zipfile.ZIP_STORED)
+                if svg:
+                    pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
+                    if inkscape:
+                        pack.writestr(f'{name}.eps', svg_to_eps(inkscape, svg),
+                                      zipfile.ZIP_DEFLATED)
         motifs.sort(key=lambda m: -m.complexity)
         formats = ['SVG', 'EPS', 'PNG'] if inkscape else ['SVG', 'PNG']
         cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
             folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
-        cf_contents(swatches, colors, motifs, len(keys), formats).save(
+        cf_contents(swatches, colors, motifs, len(keys), formats, len(motifs)).save(
             folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
         print(f'  saved Creative Fabrica pack {folder} in {time.time() - started:.0f}s')
         if not inkscape:
@@ -3683,6 +3728,38 @@ class Composer:
 # --------------------------------------------------------------------------
 # Creative Fabrica pack: EPS (through Inkscape) and preview images
 # --------------------------------------------------------------------------
+def motif_files(motif):
+    """One motif for the pack: (SVG text cropped to the drawing, or None for a PNG
+    motif; transparent PNG, 5000 px on the longest side for an SVG motif)."""
+    if motif.path.suffix.lower() != '.svg':
+        image = Image.open(motif.path).convert('RGBA')
+        if np.asarray(image)[..., 3].min() == 255:
+            image = remove_flat_background(image)
+        box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
+        return None, image.crop(box) if box else image
+    root = ET.fromstring(motif.path.read_text(encoding='utf-8', errors='replace'))
+    strip_backdrop(root)
+    vx, vy, w, h = svg_box(root)
+    # the drawn part (motif.crop is in px of the MASTER_PX render) plus a small margin
+    rw, rh = motif.render_size
+    x0, y0, x1, y1 = motif.crop
+    pad = 0.01 * max(w, h)
+    bx, by = vx + x0 * w / rw - pad, vy + y0 * h / rh - pad
+    bw, bh = (x1 - x0) * w / rw + 2 * pad, (y1 - y0) * h / rh + 2 * pad
+    root.set('viewBox', f'{bx:.6g} {by:.6g} {bw:.6g} {bh:.6g}')
+    root.set('width', f'{bw:.6g}')
+    root.set('height', f'{bh:.6g}')
+    root.attrib.pop('preserveAspectRatio', None)
+    ET.register_namespace('', SVG_NS)
+    ET.register_namespace('xlink', XLINK_NS)
+    svg = ET.tostring(root, encoding='unicode')
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / 'motif.svg'
+        path.write_text(svg, encoding='utf-8')
+        png = render_svg(path, CF_PX)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + svg, png
+
+
 def find_inkscape():
     """Path of the Inkscape program (1.x), or None."""
     found = shutil.which('inkscape')
@@ -3828,7 +3905,7 @@ def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
     return canvas.convert('RGB')
 
 
-def cf_contents(swatches, colors, motifs, count, formats, size=CF_PREVIEW):
+def cf_contents(swatches, colors, motifs, count, formats, motif_count=0, size=CF_PREVIEW):
     """Preview 2: small swatches of every pattern on the left, what is in the pack on
     the right, a column of the motifs as decoration."""
     width, height = size
@@ -3850,7 +3927,8 @@ def cf_contents(swatches, colors, motifs, count, formats, size=CF_PREVIEW):
     # text
     # + the same pattern on a transparent background: one more SVG and PNG
     lines = [f'{count} seamless', 'pattern' + ('s' if count != 1 else ''),
-             '+ 1 transparent', '']
+             '+ 1 transparent'] + ([f'+ {motif_count} motif' + ('s' if motif_count != 1 else '')]
+                                   if motif_count else []) + ['']
     for fmt in formats:
         lines.append(f'{count + 1} {fmt} files')
         if fmt == 'PNG':
