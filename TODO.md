@@ -106,9 +106,10 @@ Principles:
       scale, flip, blocks, layers, shapes, guides, palettes). Its settings live only
       in Edit, so the Compose step stays simple.
       Edit button on an opened result: the Pattern UI editor starts inside PatternComposer (its own port, 8769 or the next free one) with the result placed in it. SVG motifs only. Position, size, angle and mirroring checked against the composer preview.
-- [ ] Move the editor from the old `PatternComposer.py` engine to the
+- [x] Move the editor from the old `PatternComposer.py` engine to the
       `patterncomposer` package (motif loading, wrap-around tile, rendering, saving),
       so there is one engine.
+      pattern_ui.py now imports patterncomposer only: SVG markup, colours, palettes and the tile SVG moved to patterncomposer/vector.py; Auto, Fill gaps and roles run on the composer (patterncomposer/editor_engine.py: build_scatter, fill_holes, the score, role order). Auto scores are the composer's 0-100, higher is better. PatternComposer.py is no longer used by the editor (kept as the old command line tool).
 
 ## Collection and companions
 

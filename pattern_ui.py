@@ -40,9 +40,9 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from types import SimpleNamespace
 
-import PatternComposer as pc
+from patterncomposer import editor_engine as engine
+from patterncomposer import vector as pc
 
 HOST, PORT = '127.0.0.1', 8769
 SCHEME_DIR = Path(__file__).resolve().parent / 'schemes'
@@ -153,8 +153,8 @@ def load_folder(body):
             skipped.append(f'{path.name}: {error}')
     if not motifs:
         raise ValueError('No usable SVG motifs in this folder.')
-    pc._silhouettes.clear()
-    pc.assign_roles(motifs, folder)
+    engine.clear()
+    engine.assign_roles(motifs, folder)
     for m in motifs:
         m.upright = any(w in m.name.lower() for w in pc.UPRIGHT_WORDS)
     STATE.update(folder=folder, motifs=motifs)
@@ -223,14 +223,9 @@ def fill(body):
     fillers = [m for m in STATE['motifs'] if m.role == 'filler']
     if not fillers:
         raise ValueError('Mark some motifs as filler first.')
-    args = SimpleNamespace(rotation=float(s['rotation']), upright_rotation=float(s['upright_rotation']),
-                           upright_words=[])
-    specs = [{'motif': m, 'max': int(s['filler_max']), 'layer': 2,
-              'min_size': float(s['filler_min']), 'max_size': float(s['filler_max_size']),
-              'rotation': pc.rotation_range(m, args) / 2} for m in fillers]
     rng = random.Random(random.randrange(10 ** 7))
-    result, added, note = pc.fill_gaps(placements, T, specs, rng,
-                                       min_radius=float(s['filler_min']) / 2)
+    result, added = engine.fill(placements, fillers, rng, s)
+    note = '' if added else 'No hole was wide enough for a filler.'
     return {'placements': [to_client(t) for t in result], 'added': added, 'note': note}
 
 
@@ -241,20 +236,12 @@ def auto(body):
     if not any(m.role == 'hero' for m in motifs):
         raise ValueError('Mark at least one motif as hero.')
     s = body['settings']
-    args = SimpleNamespace(
-        hero_count=int(s['hero_count']), density=float(s['density']),
-        filler_max=int(s['filler_max']), rotation=float(s['rotation']),
-        upright_rotation=float(s['upright_rotation']), upright_words=[],
-        hero_size=(float(s['hero_min']), float(s['hero_max'])),
-        medium_size=(float(s['medium_min']), float(s['medium_max'])),
-        filler_size=(float(s['filler_min']), float(s['filler_max_size'])), gap=float(s['gap']))
     base = random.randrange(1, 10 ** 7)
     scored = []
     for n in range(int(s['candidates'])):
-        placements, _ = pc.auto_layout(motifs, T, args, random.Random(base + n))
-        result = pc.score_layout(placements, T)
-        scored.append((result['score'], base + n, placements, result))
-    scored.sort(key=lambda item: item[0])
+        score, placements, detail = engine.auto(motifs, s, random.Random(base + n))
+        scored.append((round(score, 1), base + n, placements, detail))
+    scored.sort(key=lambda item: -item[0])           # the composer's score: higher is better
     return {'layouts': [{'seed': seed, 'score': score, 'metrics': result,
                          'placements': [to_client(t) for t in placements]}
                         for score, seed, placements, result in scored[:int(s['keep'])]]}
