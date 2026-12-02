@@ -551,6 +551,14 @@ class Motif:
         self.size = 1.0                 # per-motif size factor (MOTIF_SIZES)
         self.loaded = False
         self.layer = None               # 'outlines' / 'fills': only that SVG layer
+        self._layered = None
+
+    @property
+    def layered(self):
+        """An SVG drawn in an outlines layer and a fills layer (+ background)."""
+        if self._layered is None:
+            self._layered = self.path.suffix.lower() == '.svg' and svg_has_layers(self.path)
+        return self._layered
 
     @property
     def fixed(self):
@@ -3391,7 +3399,7 @@ class Composer:
 
     def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
                 colors=(), density=0.0, drop=0.4, mirror='motif', stem=None,
-                medallion='single'):
+                medallion='single', layer=''):
         global spacing
         spacing = float(np.clip(gap, *SPACING_RANGE))
         motifs = []
@@ -3521,11 +3529,19 @@ class Composer:
             key = str(self.counter)
             notes.add(extra.get('note'))
             strokes = extra.get('strokes')
+            used = [m.index for m in motifs]
+            if layer in ('outlines', 'fills'):
+                # the same layout drawn with only the outlines / only the fills of
+                # the layered motifs (the layout is made with the whole motifs)
+                swap = {m.index: self.layer_motif(m, layer).index for m in motifs
+                        if m.layered}
+                items = [dict(it, motif=swap.get(it['motif'], it['motif'])) for it in items]
+                used = [swap.get(i, i) for i in used]
             result = dict(items=items, background=background, background_name=name,
                           style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
                           detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
                           stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
-                          if strokes else None, motifs=[m.index for m in motifs],
+                          if strokes else None, motifs=used,
                           mesh=random.getrandbits(31) if bg == 'mesh' else None)
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
@@ -4245,6 +4261,7 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" title="Your own background colours: an opened pattern is shown on exactly these (on suggested colours only while this is empty). Click a colour to remove it."><b>My colours</b><div id="colors"><span id="addw"><span id="addc">+ Add colour</span><span id="cpop"><input type="color" id="pickc" value="#f3e4b5" title="Pick a colour"><input id="hexc" value="#F3E4B5" title="Colour code, e.g. #C5D8DF"><span id="cadd">Add</span></span></span><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
 <div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
+<div class="row" data-k="layer" id="layerrow" style="display:none" title="Motifs drawn in layers (outlines, fills, background): the pattern with all layers, only the outlines (line art) or only the fills"><b>Layers</b><div class="opt on" data-v="">All</div><div class="opt" data-v="outlines">Lines</div><div class="opt" data-v="fills">Fills</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
@@ -4252,7 +4269,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
+let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
  b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
@@ -4261,9 +4278,10 @@ const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
 function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
-function refresh(){if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
+function refresh(){$('#layerrow').style.display=[...picked].some(i=>layered.has(i))?'':'none';if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
 fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
+ list.forEach(m=>{if(m.layered)layered.add(m.id);});
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
  for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
   const box=document.createElement('div');box.className='thumbs';
@@ -4322,7 +4340,7 @@ $('#dens').oninput=e=>{dens=+e.target.value;$('#densv').textContent=dens==0?'Nor
 $('#drop').oninput=e=>{drop=+e.target.value;$('#dropv').textContent=Math.round(drop*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#stemv').oninput=e=>{stem.wave=+e.target.value;$('#stemvv').textContent=Math.round(stem.wave*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,stem})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,layer:opts.layer,stem})});const data=await r.json();
  if(data.error){status(data.error,true);refresh();return;}
  $('#cards').innerHTML='';$('#cards').classList.toggle('board',!!data.collection);collection=data.collection||null;
  $('#coll').style.display=collection?'flex':'none';
@@ -4442,7 +4460,7 @@ def make_handler(composer):
                     self.send(PAGE.replace('@VERSION@', VERSION), 'text/html; charset=utf-8')
                 elif self.path == '/api/motifs':
                     self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode,
-                                    size=m.size)
+                                    size=m.size, layered=m.layered)
                                for m in composer.motifs])
                 elif self.path.startswith('/thumb/'):
                     motif = composer.by_index[int(self.path.split('/')[-1])]
@@ -4483,10 +4501,12 @@ def make_handler(composer):
                         mirror = 'column' if data.get('mirror') == 'column' else 'motif'
                         stem = data.get('stem') or {}
                         stem = dict(wave=float(np.clip(float(stem.get('wave', MORRIS_WAVE)), 0, 1)))
+                        layer = data.get('layer') if data.get('layer') in (
+                            'outlines', 'fills') else ''
                         self.send(composer.compose(data['ids'], data['style'],
                                                    scale, rotation, bg, gap, colors,
                                                    density, drop, mirror, stem,
-                                                   data.get('medallion', 'single')))
+                                                   data.get('medallion', 'single'), layer))
                     elif self.path == '/api/motif':
                         motif = composer.by_index[int(data['id'])]
                         if 'mode' in data:
