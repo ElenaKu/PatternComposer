@@ -44,18 +44,28 @@ Principles:
       Dense 1 motif 82-83 -> 84-85, Dense 2 77 -> 83-84, Airy 2 72-74 -> 85, Spaced 2
       69-72 -> 73-74, Packed 1 91-92 -> 87-88. With 2 motifs both now appear about equally
       (was 79-87 % one motif).
-- [ ] Golden-ratio sizes in the scattered layouts with three or more motifs, large
+- [x] Golden-ratio sizes in the scattered layouts with three or more motifs, large
       motifs on a Fibonacci lattice (PR #44).
-- [ ] Golden ring: small motifs around a large one by the golden angle (137.5 degrees)
+      Done in main: SCATTER_RULES: every plain scatter candidate draws
+      classic or golden sizes and spread or Fibonacci-lattice heroes; the score picks.
+- [x] Golden ring: small motifs around a large one by the golden angle (137.5 degrees)
       (PR #44).
-- [ ] Blue noise for small motifs (guaranteed minimum distance between neighbours)
+      Done in main: SCATTER_RULES small=ring.
+- [x] Blue noise for small motifs (guaranteed minimum distance between neighbours)
       (PR #44).
-- [ ] Visual weight balance: the centre of mass of the tile close to its middle
+      Done in main: SCATTER_RULES small=blue. On the cranes (Dense, 4 motifs) the best
+      six mixed all rules; golden heroes won 5 of 6. Picture: todo-main1/composition2.png.
+- [x] Visual weight balance: the centre of mass of the tile close to its middle
       (PR #44).
-- [ ] The wallpaper symmetry groups as layouts: 12 of the 17 fit a square tile
+      Done in main: score rule balance (6 points).
+- [x] The wallpaper symmetry groups as layouts: 12 of the 17 fit a square tile
       (PR #44).
-- [ ] Colour harmony in the score: hue angles on the colour wheel, the 60-30-10 rule
+      Done in main: Symmetry tries 6 of the 12 groups per Compose, More the
+      next 6. Best score on 3 crane motifs 83-85 -> 84-87.
+- [x] Colour harmony in the score: hue angles on the colour wheel, the 60-30-10 rule
       (PR #44).
+      Done in main: score rules harmony and proportion (4 points each). The
+      three new rules cost every layout 1-3 points, so scores are a little lower overall.
 
 ## Smart Pattern Composer: motif analytics (no AI models)
 
