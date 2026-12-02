@@ -998,14 +998,18 @@ def fill_holes(layout, fillers, style, rng, rotation='auto', symmetry=None, marg
         placed = False
         for motif in tries:
             low = style['filler'] * (0.7 if motif.size <= 1.05 else 0.85)
-            size = float(np.clip(hole * 0.95 / min(motif.size, 1.0), low,
-                                 style['filler'] * 1.5))
+            # spread: a wide hole gets one motif of up to medium size, not a small
+            # one with a ring of still smaller ones around it
+            high = max(style['filler'] * 1.5, style['medium']) if spread \
+                else style['filler'] * 1.5
+            size = float(np.clip(hole * 0.95 / min(motif.size, 1.0), low, high))
             for _try in range(5 if motif.size <= 1.05 else 2):
                 angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
                 cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
                 points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size, rotation)
                 if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
-                    layout.add_orbit(motif, 'filler', points, size, margin_px)
+                    role = 'medium' if spread and size >= 0.85 * style['medium'] else 'filler'
+                    layout.add_orbit(motif, role, points, size, margin_px)
                     used[motif.index] += len(points)
                     placed = True
                     break
