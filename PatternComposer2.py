@@ -3257,8 +3257,10 @@ body.diagonal #gaprow,body.columns #gaprow{display:none}
 #addc{display:flex;align-items:center;gap:4px;padding:3px 8px;border:1px dashed #b5ad9f;border-radius:6px;cursor:pointer;color:#7a7266;font-size:12px;position:relative}
 #sugg{padding:3px 8px;border:1px solid #cfc8bb;border-radius:6px;cursor:pointer;color:#7a7266;font-size:12px;background:#faf8f4}
 #suggs{display:flex;gap:6px;margin:-4px 0 8px 86px}#suggs span{width:22px;height:22px;border-radius:5px;border:1px solid #0002;cursor:pointer}
-#hexc{width:70px;padding:3px 6px;border:1px solid #cfc8bb;border-radius:6px;font:12px monospace;color:#5a5348;background:#fff}
-#addc input{width:0;height:0;padding:0;border:0;opacity:0;position:absolute;left:0;bottom:0}
+#addw{position:relative;display:inline-flex}#cpop{display:none;position:absolute;left:0;top:calc(100% + 4px);z-index:20;background:#fff;border:1px solid #cfc8bb;border-radius:8px;box-shadow:0 4px 14px #0002;padding:8px;gap:6px;align-items:center;white-space:nowrap}
+#cpop.on{display:flex}#pickc{width:30px;height:28px;padding:0;border:1px solid #cfc8bb;border-radius:5px;cursor:pointer;background:none}
+#hexc{width:76px;padding:4px 6px;border:1px solid #cfc8bb;border-radius:6px;font:13px monospace;color:#5a5348}
+#cadd{padding:4px 10px;border:1px solid #b5ad9f;border-radius:6px;cursor:pointer;background:#faf8f4;font-size:12px;color:#5a5348}
 button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c2552d;color:#fff;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
 #main{flex:1;overflow:auto;padding:16px}
@@ -3294,7 +3296,7 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row stem" title="Morris: how wavy the stems are (low: almost straight, high: a full ogee)"><b>Wave</b><input type="range" id="stemv" min="0" max="1" step="0.1" value="0.6"><span id="stemvv" class="sv">60%</span></div>
 <div class="row" id="gaprow" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
-<div class="row" title="Your own background colours: every pattern is shown on them (plus the suggested colours) when you open it. Click a colour to remove it."><b>My colours</b><div id="colors"><label id="addc">+ Add colour<input type="color" id="pickc" value="#f3e4b5"></label><input id="hexc" placeholder="#F3E4B5" maxlength="7" title="Type a colour code, e.g. #F3E4B5, and press Enter"><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
+<div class="row" title="Your own background colours: every pattern is shown on them (plus the suggested colours) when you open it. Click a colour to remove it."><b>My colours</b><div id="colors"><span id="addw"><span id="addc">+ Add colour</span><span id="cpop"><input type="color" id="pickc" value="#f3e4b5" title="Pick a colour"><input id="hexc" value="#F3E4B5" title="Colour code, e.g. #C5D8DF"><span id="cadd">Add</span></span></span><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
 <div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
@@ -3346,8 +3348,8 @@ let colors=[];try{colors=JSON.parse(localStorage.getItem('pc2colors')||'[]').fil
 try{if(!localStorage.getItem('pc2f3e4b5')){colors=['#f3e4b5',...colors.filter(c=>c!=='#f3e4b5')].slice(0,6);localStorage.setItem('pc2f3e4b5','1');localStorage.setItem('pc2colors',JSON.stringify(colors));}}catch(e){if(!colors.length)colors=['#f3e4b5'];}
 function showColors(){$('#colors').querySelectorAll('.cc').forEach(x=>x.remove());
  colors.forEach((c,i)=>{const d=document.createElement('span');d.className='cc';d.style.background=c;d.title=c+' (click to remove)';
-  d.onclick=()=>{colors.splice(i,1);saveColors();};$('#addc').before(d);});
- $('#addc').style.display=$('#hexc').style.display=colors.length>=6?'none':'';}
+  d.onclick=()=>{colors.splice(i,1);saveColors();};$('#addw').before(d);});
+ $('#addw').style.display=colors.length>=6?'none':'';}
 function saveColors(){try{localStorage.setItem('pc2colors',JSON.stringify(colors));}catch(e){}showColors();if(opened)openVariants(opened);}
 $('#sugg').onclick=async()=>{if(!picked.size){status('Pick motifs first, then press Suggest.');return;}
  $('#sugg').textContent='...';
@@ -3358,10 +3360,16 @@ $('#sugg').onclick=async()=>{if(!picked.size){status('Pick motifs first, then pr
    d.onclick=()=>{colors=[s.hex,...colors.filter(c=>c!==s.hex)].slice(0,6);saveColors();};$('#suggs').append(d);});
  }finally{$('#sugg').textContent='Suggest';}};
 function addColor(c){c=c.toLowerCase();if(!colors.includes(c)&&colors.length<6){colors.push(c);saveColors();}}
-$('#pickc').onchange=e=>addColor(e.target.value);
-$('#hexc').onkeydown=e=>{if(e.key!=='Enter')return;let v=e.target.value.trim().replace(/^#/,'');
- if(/^[0-9a-f]{3}$/i.test(v))v=v.replace(/./g,'$&$&');
- if(/^[0-9a-f]{6}$/i.test(v)){addColor('#'+v);e.target.value='';e.target.style.borderColor='';}else e.target.style.borderColor='#c0392b';};
+function hexOf(t){const m=String(t).replace(/\s+/g,'').match(/#?([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/i);if(!m)return null;
+ let v=m[1];if(v.length===3)v=v.replace(/./g,'$&$&');return '#'+v.toLowerCase();}
+function closePop(){$('#cpop').classList.remove('on');}
+$('#addc').onclick=e=>{e.stopPropagation();const p=$('#cpop');p.classList.toggle('on');if(p.classList.contains('on')){$('#hexc').focus();$('#hexc').select();}};
+$('#cpop').onclick=e=>e.stopPropagation();document.addEventListener('click',closePop);
+$('#pickc').oninput=e=>{$('#hexc').value=e.target.value.toUpperCase();$('#hexc').style.borderColor='';};
+$('#hexc').oninput=e=>{const c=hexOf(e.target.value);e.target.style.borderColor=c||!e.target.value?'':'#c0392b';if(c)$('#pickc').value=c;};
+function addFromPop(){const c=hexOf($('#hexc').value);if(!c){$('#hexc').style.borderColor='#c0392b';return;}addColor(c);closePop();}
+$('#cadd').onclick=addFromPop;
+$('#hexc').onkeydown=e=>{if(e.key==='Enter')addFromPop();else if(e.key==='Escape')closePop();};
 showColors();
 $('#gap').oninput=e=>{gap=+e.target.value;$('#gapv').textContent=gapText(gap)+(gap?' '+(gap>0?'+':'')+gap:'');$('#cards').innerHTML='';refresh();};
 $('#dens').oninput=e=>{dens=+e.target.value;$('#densv').textContent=dens==0?'Normal':(dens<0?'Airy ':'Dense ')+(dens>0?'+':'')+dens;$('#cards').innerHTML='';refresh();};
