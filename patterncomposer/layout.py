@@ -40,7 +40,10 @@ def free_distance(occupied):
 # Roles
 # --------------------------------------------------------------------------
 def assign_roles(motifs):
-    ranked = sorted(motifs, key=lambda m: -m.complexity)
+    # most suited for the large role first: visual weight, contrast and
+    # complexity (see analytics.role_order)
+    from .analytics import role_order
+    ranked = role_order(motifs)
     # a motif the user made bigger (its own size badge) moves towards hero,
     # a smaller one towards filler
     place = {m.index: i / max(1, len(ranked) - 1) - 0.25 * math.log2(m.size)

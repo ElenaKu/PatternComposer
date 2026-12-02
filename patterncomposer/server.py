@@ -140,6 +140,8 @@ def make_handler(composer):
                         for m in chosen:
                             m.load()
                         self.send(dict(suggestions=suggest_backgrounds(chosen)))
+                    elif self.path == '/api/fit':
+                        self.send(composer.fit([int(i) for i in data.get('ids', [])][:12]))
                     elif self.path == '/api/variants':
                         colors = [c.lower() for c in data.get('colors', [])[:6]
                                   if isinstance(c, str)

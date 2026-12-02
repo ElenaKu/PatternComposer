@@ -36,6 +36,7 @@ from .collection import (
 from .mosaic import render_result, score_mosaic, tile_mask
 from .svg_export import render_svg_result
 from .creative_fabrica import cf_contents, cf_cover
+from .analytics import compatibility, partners
 
 
 # --------------------------------------------------------------------------
@@ -66,6 +67,22 @@ class Composer:
             except (TypeError, ValueError):
                 size = 1.0
             motif.size = min(MOTIF_SIZES, key=lambda v: abs(v - size))
+
+    def fit(self, indices):
+        """Motif analytics for the browser: the selected motifs' table, or with
+        one motif picked, its best partners among the motifs of its folder."""
+        chosen = [self.by_index[i] for i in indices]
+        if len(chosen) == 1:
+            lead = chosen[0]
+            group = [m for m in self.motifs if m.group == lead.group][:40]
+            for m in group:
+                m.load()
+            return dict(lead=lead.index, partners=partners(lead, group, 6))
+        if len(chosen) < 2:
+            raise ValueError('Pick one motif (its best partners) or several (how they fit).')
+        for m in chosen:
+            m.load()
+        return compatibility(chosen)
 
     def write_settings(self):
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -265,6 +282,11 @@ class Composer:
             warning = (f'{LAYOUTS[style_name]} keeps marked motifs upright but does not hide'
                        ' their ends. Use a scattered layout (Dense, Airy, Packed, Spaced,'
                        ' Tossed, One-way, Two-way), Symmetry, Border or Medallion for that.')
+        if not warning and len(motifs) >= 3:
+            misfits = compatibility(motifs)['misfits']
+            if misfits:
+                warning = ('Does not fit the others well (Fit shows why): '
+                           + ', '.join(f"{m['name']} ({m['score']:.0f})" for m in misfits))
         return dict(results=output, warning=warning)
 
     def collection(self, motifs, scale=1.0, rotation='auto', bg='flat'):

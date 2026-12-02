@@ -65,6 +65,10 @@ button:disabled{opacity:.45;cursor:default}
 #vargrid .card button{position:absolute;right:8px;bottom:8px;padding:5px 12px;font-size:12px}
 #varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 #mathsw{cursor:pointer;text-decoration:underline dotted}body.nomath .info{display:none}
+#fitbox{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px;font-size:13px}
+#fitbox table{border-collapse:collapse;margin:8px 0}#fitbox td,#fitbox th{padding:3px 6px;text-align:center;border:1px solid #e2dccf}
+#fitbox img{width:40px;height:40px;object-fit:contain;vertical-align:middle}#fitbox th img{display:block}#fitbox .set{cursor:pointer;margin:4px 0;padding:6px 8px;background:#fff;border-radius:8px;display:inline-flex;gap:4px;align-items:center}
+#fitbox .set img{width:34px;height:34px;object-fit:contain}#fitbox .small{color:#7a7266;font-size:11px}button.ghost{background:#eee8de;color:#26221d}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@ · <span id="mathsw" title="Show or hide the math lines under every result">math: on</span></div>
@@ -81,16 +85,17 @@ button:disabled{opacity:.45;cursor:default}
 <div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
-<button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
+<button id="go" disabled>Compose</button> <button id="fit" class="ghost" title="How well the selected motifs go together (one motif picked: its best partners)">Fit</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 JPG (300 dpi) for every background">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="fitbox"><div id="fitbody"></div><div style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005"><button class="ghost" id="fitclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 (()=>{const sw=document.getElementById('mathsw');let off=false;try{off=localStorage.getItem('nomath')==='1';}catch(e){}
  const show=()=>{document.body.classList.toggle('nomath',off);sw.textContent='math: '+(off?'off':'on');};show();
  sw.onclick=()=>{off=!off;try{localStorage.setItem('nomath',off?'1':'0');}catch(e){}show();};})();
-let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
+let names={},style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
  b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
@@ -105,7 +110,7 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
  for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
   const box=document.createElement('div');box.className='thumbs';
-  groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;
+  groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;d.dataset.id=m.id;names[m.id]=m.name;
    d.style.backgroundImage='url(/thumb/'+m.id+')';
    const b=document.createElement('span');b.className='mode';showMode(b,m.mode);d.append(b);
    const z=document.createElement('span');z.className='msize';z.innerHTML='<i>\u2212</i><b></b><i>+</i>';showSize(z,m.size||1);d.append(z);
@@ -201,6 +206,33 @@ async function openVariants(c){opened=c;$('#vars').style.display='block';$('#var
    catch(err){b.disabled=false;b.textContent='Save';$('#varstatus').textContent=err.message;}};
   d.onclick=()=>zoom(v.id,data.repeat);$('#vargrid').append(d);});
  $('#varstatus').textContent='This pattern on '+(variants.length-1)+(colors.length?' backgrounds from My colours.':' suggested backgrounds (add colours to My colours to see only yours).')+' Click one to see the repeat.';}
+function pickOnly(ids){picked=new Set(ids);document.querySelectorAll('#gallery .t').forEach(d=>d.classList.toggle('on',picked.has(+d.dataset.id)));$('#cards').innerHTML='';refresh();$('#fitbox').style.display='none';}
+const thumb=id=>'<img src="/thumb/'+id+'" title="'+(names[id]||'')+'">',heat=v=>'background:hsl('+Math.round(Math.max(0,Math.min(1,(v-40)/45))*110)+',55%,82%)';
+$('#fit').onclick=async()=>{if(!picked.size){status('Pick one motif (its best partners) or several (how they fit), then press Fit.');return;}
+ $('#fitbox').style.display='block';$('#fitbody').textContent='Measuring the motifs...';
+ const r=await fetch('/api/fit',{method:'POST',body:JSON.stringify({ids:[...picked]})});const d=await r.json();
+ if(d.error){$('#fitbody').textContent=d.error;return;}
+ let h='';
+ if(d.partners){h='<b>Goes best with '+thumb(d.lead)+'</b><div class="small">Click a set to select it.</div>';
+  for(let n=1;n<=Math.min(3,d.partners.length);n++){const ids=[d.lead,...d.partners.slice(0,n+1).map(p=>p.id)];
+   h+='<div class="set" data-ids="'+ids.join(',')+'">'+ids.map(thumb).join('')+' <span>'+d.partners.slice(0,n+1).map(p=>Math.round(p.score)).join(' / ')+'</span></div><br>';}
+ }else{
+  h+='<b>Suggested sets</b> <span class="small">(mean pair score; click to select)</span><br>';
+  d.sets.forEach(s=>{h+='<div class="set" data-ids="'+s.ids.join(',')+'">'+s.ids.map(thumb).join('')+' <span>'+Math.round(s.score)+'</span></div><br>';});
+  if(d.misfits.length)h+='<p style="color:#a2401f">Does not fit the others: '+d.misfits.map(m=>m.name+' ('+Math.round(m.score)+')').join(', ')+'</p>';
+  const ids=d.motifs.map(m=>m.id),get=(a,b)=>d.pairs.find(p=>(p.a==a&&p.b==b)||(p.a==b&&p.b==a));
+  h+='<b>Pair scores</b> <span class="small">(100 = goes very well; weights: '+Object.entries(d.weights).map(([k,v])=>k+' '+v).join(', ')+'; hover for the parts)</span><table><tr><th></th>'+ids.map(i=>'<th>'+thumb(i)+'</th>').join('')+'</tr>';
+  ids.forEach(a=>{h+='<tr><th>'+thumb(a)+'</th>'+ids.map(b=>{if(a==b)return '<td>&middot;</td>';const p=get(a,b);
+   return '<td style="'+heat(p.score)+'" title="'+Object.entries(p.parts).map(([k,v])=>k+' '+v).join(', ')+'">'+Math.round(p.score)+'</td>';}).join('')+'</tr>';});
+  h+='</table><b>Measurements</b><table><tr><th></th><th>role rank</th><th>weight</th><th>lightness</th><th>direction</th><th>long</th><th>round</th><th>lacy</th><th>main colours</th></tr>';
+  d.motifs.forEach(m=>{h+='<tr><th>'+thumb(m.id)+'</th><td>'+m.rank+'</td><td>'+m.weight.toFixed(2)+'</td><td>'+Math.round(m.lightness)+'</td><td>'+Math.round(m.direction)+'&deg;</td><td>'+m.elongation.toFixed(2)+'</td><td>'+m.roundness.toFixed(2)+'</td><td>'+m.lacy.toFixed(2)+'</td><td>'+
+   m.palette.map(([lab,sh])=>'<span title="'+Math.round(sh*100)+'%" style="display:inline-block;width:'+Math.max(6,Math.round(sh*60))+'px;height:14px;background:'+labHex(lab)+'"></span>').join('')+'</td></tr>';});
+  h+='</table><div class="small">weight = painted share x how much the colour catches the eye; role rank 1 = most suited to be large (weight, contrast and complexity); direction 0&deg; upright, 90&deg; lying.</div>';}
+ $('#fitbody').innerHTML=h;$('#fitbody').querySelectorAll('.set').forEach(e=>e.onclick=()=>pickOnly(e.dataset.ids.split(',').map(Number)));};
+$('#fitclose').onclick=()=>{$('#fitbox').style.display='none';};
+function labHex([L,a,b]){let y=(L+16)/116,x=a/500+y,z=y-b/200;const f=t=>t**3>0.008856?t**3:(t-16/116)/7.787;x=0.95047*f(x);y=f(y);z=1.08883*f(z);
+ const c=[3.2406*x-1.5372*y-0.4986*z,-0.9689*x+1.8758*y+0.0415*z,0.0557*x-0.2040*y+1.0570*z].map(v=>{v=v>0.0031308?1.055*v**(1/2.4)-0.055:12.92*v;return Math.round(Math.max(0,Math.min(1,v))*255);});
+ return '#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');}
 $('#varclose').onclick=()=>{$('#vars').style.display='none';opened=null;};
 $('#saveall').onclick=async()=>{const b=$('#saveall');b.disabled=true;
  try{for(let i=0;i<variants.length;i++){b.textContent='Saving '+(i+1)+' / '+variants.length+'...';await saveBoth(variants[i].id);}

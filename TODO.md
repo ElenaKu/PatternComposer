@@ -76,16 +76,22 @@ Principles:
 
 ## Smart Pattern Composer: motif analytics (no AI models)
 
-- [ ] Measure every motif once when a folder is loaded: visual weight (area x fill x
+- [x] Measure every motif once when a folder is loaded: visual weight (area x fill x
       contrast), direction, a palette of 3-5 main colours with shares, outline
       character (round or angular, solid or lacy). Complexity, fill, proportions and
       mean Lab colour are measured already.
-- [ ] Pair score: size and weight contrast (best near the golden ratio), colour
+      patterncomposer/analytics.py: weight, direction and elongation, 3-5 main colours (k-means in Lab) with shares, roundness, lacy. Measured when a motif is first loaded (Fit or Compose), not for the whole folder at start: rendering 50 SVGs up front would slow the start.
+- [x] Pair score: size and weight contrast (best near the golden ratio), colour
       kinship, character kinship, complementary shapes.
-- [ ] Suggest motif sets with a score ("this large motif goes best with these").
-- [ ] Assign the roles by weight and contrast, not by complexity alone.
-- [ ] Warn about a motif that does not fit the others.
-- [ ] Show the compatibility table openly.
+      contrast 0.30 (lighter / heavier weight near 0.618), colour 0.30, character 0.25, shape 0.15 (long + compact).
+- [x] Suggest motif sets with a score ("this large motif goes best with these").
+      Fit button: several motifs selected -> best sets of up to 4; one motif selected -> its best partners in its folder. Click a set to select it.
+- [x] Assign the roles by weight and contrast, not by complexity alone.
+      Role rank = 0.4 weight + 0.2 contrast + 0.4 complexity (each ranked among the selected motifs).
+- [x] Warn about a motif that does not fit the others.
+      Mean pair score under 45 with the others: named in the Compose status line and in Fit.
+- [x] Show the compatibility table openly.
+      In Fit: pair table (hover a number for its parts) and every measurement.
 - [ ] Tune the weights on a few motif sets Elena calls good and a few she calls bad.
       Needs those sets from Elena.
 - [ ] Later: check the formulas against what sells on Spoonflower.
