@@ -254,10 +254,105 @@ def svg_box(root):
     return 0.0, 0.0, w, h
 
 
+BACKGROUND_NAME = re.compile(r'(?i)(background|backdrop|^bg\b|^bg[_ -]|^back$|фон|подложк)')
+SVG_NOT_DRAWN = ('defs', 'title', 'desc', 'metadata', 'style', 'namedview', 'sodipodi:namedview')
+
+
 def strip_backdrop(root):
-    """Remove a solid rectangle that covers the whole canvas behind the drawing
-    (traced / exported SVGs often have one). Without it the motif is transparent,
-    so it stays editable vectors in the SVG and EPS export instead of an image."""
+    """Remove what is drawn BEHIND the motif: a solid rectangle over the whole canvas
+    and a background layer (her SVGs: outline, fills and a background layer). Without
+    them the motif is transparent and stays editable vectors in SVG and EPS exports."""
+    removed = strip_canvas_rect(root)
+    return strip_background_layer(root) or removed
+
+
+def svg_fills(element, classes):
+    """Fill colours used by an element and everything inside it (lower case), and
+    whether anything in it has a visible stroke."""
+    fills, stroked = set(), False
+
+    def walk(node, inherited):
+        nonlocal stroked
+        tag = node.tag.split('}')[-1]
+        if tag in SVG_NOT_DRAWN or tag in ('clipPath', 'mask'):
+            return
+        style = node.get('style') or ''
+        props = {}
+        for name in (node.get('class') or '').split():
+            props.update(classes.get(name, {}))
+        props.update({k: node.get(k) for k in ('fill', 'stroke') if node.get(k)})
+        props.update({k.strip(): v.strip() for k, v in
+                      (part.split(':', 1) for part in style.split(';') if ':' in part)})
+        fill = props.get('fill', inherited)
+        if (props.get('stroke') or 'none').lower() not in ('none', 'transparent'):
+            stroked = True
+        if tag in ('path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line', 'use',
+                   'text'):
+            fills.add((fill or '#000000').lower())
+        for child in node:
+            walk(child, fill)
+
+    walk(element, None)
+    return fills, stroked
+
+
+def svg_light(color):
+    """True for a white / very light fill colour."""
+    color = color.strip().lower()
+    if color in ('white', '#fff', '#ffffff'):
+        return True
+    m = re.fullmatch(r'#([0-9a-f]{6})', color) or re.fullmatch(r'#([0-9a-f]{3})', color)
+    if m:
+        hx = m.group(1) if len(m.group(1)) == 6 else ''.join(c * 2 for c in m.group(1))
+        rgb = tuple(int(hx[i:i + 2], 16) for i in (0, 2, 4))
+    else:
+        m = re.fullmatch(r'rgb\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)\s*\)', color)
+        if not m:
+            return False
+        rgb = tuple(int(v) for v in m.groups())
+    return min(rgb) >= 215
+
+
+def strip_background_layer(root):
+    """Remove the background layer: a top-level group named background / bg / фон
+    (Inkscape label, id, Illustrator data-name), or else the bottom one of several
+    layers when it is a single flat light fill with no strokes (a white silhouette
+    behind the fills and outline)."""
+    classes = {}
+    for node in root.iter():
+        if node.tag.split('}')[-1] == 'style' and node.text:
+            for names, body in re.findall(r'([^{}]+)\{([^}]*)\}', node.text):
+                props = {k.strip(): v.strip() for k, v in
+                         (part.split(':', 1) for part in body.split(';') if ':' in part)}
+                for name in re.findall(r'\.([\w-]+)', names):
+                    classes.setdefault(name, {}).update(props)
+    parent = root
+    for _ in range(3):      # Illustrator / Inkscape wrap the layers in one group
+        drawn = [c for c in parent if c.tag.split('}')[-1] not in SVG_NOT_DRAWN]
+        if len(drawn) == 1 and drawn[0].tag.split('}')[-1] == 'g':
+            parent = drawn[0]
+        else:
+            break
+    layers = [c for c in parent if c.tag.split('}')[-1] not in SVG_NOT_DRAWN]
+    if len(layers) < 2:
+        return False
+    label = lambda node: ' '.join(v for k, v in node.attrib.items()
+                                  if k.split('}')[-1] in ('label', 'id', 'data-name'))
+    named = [c for c in layers if BACKGROUND_NAME.search(label(c) or '')]
+    if named:
+        for c in named:
+            parent.remove(c)
+        return True
+    bottom = layers[0]
+    fills, stroked = svg_fills(bottom, classes)
+    if len(fills) == 1 and not stroked and svg_light(next(iter(fills))):
+        parent.remove(bottom)
+        return True
+    return False
+
+
+def strip_canvas_rect(root):
+    """Remove a solid rectangle that covers the whole canvas behind the drawing."""
     vx, vy, w, h = svg_box(root)
     size = lambda v, full: full if (v or '').strip() == '100%' else float(
         re.findall(r'-?\d*\.?\d+(?:[eE][-+]?\d+)?', v or '0')[0] or 0)
