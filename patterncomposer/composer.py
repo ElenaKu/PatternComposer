@@ -45,14 +45,33 @@ from .analytics import compatibility, partners
 class Composer:
     def __init__(self, root):
         self.root = root
-        self.motifs = scan_folder(root)
-        self.by_index = {m.index: m for m in self.motifs}
+        self.stem = root.name            # start of saved file names
         self.results = {}
         self.counter = 0
         self.collections = {}
         self.collection_count = 0
+        self.spacing = 0.0
         self.lock = threading.Lock()
         self.settings_path = root / OUTPUT_DIR / SETTINGS_FILE
+        self.reload()
+
+    def reload(self):
+        """Read the motif folder again (after an upload). Motifs already known
+        keep their numbers (results refer to them), new ones get the next."""
+        old = {m.key: m for m in getattr(self, 'motifs', [])}
+        found = scan_folder(self.root)
+        if old:
+            top = max(m.index for m in old.values()) + 1
+            fresh = []
+            for m in found:
+                if m.key in old:
+                    fresh.append(old[m.key])
+                else:
+                    m.index, top = top, top + 1
+                    fresh.append(m)
+            found = fresh
+        self.motifs = found
+        self.by_index = {m.index: m for m in self.motifs}
         try:
             saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
@@ -118,7 +137,7 @@ class Composer:
     def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
                 colors=(), density=0.0, drop=0.4, mirror='motif', stem=None,
                 medallion='single'):
-        config.spacing = float(np.clip(gap, *SPACING_RANGE))
+        self.spacing = config.spacing = float(np.clip(gap, *SPACING_RANGE))
         motifs = []
         for i in indices:
             motif = self.by_index[i]
@@ -419,6 +438,7 @@ class Composer:
         kinds = SLOT_KINDS[piece]
         collection['turns'][piece] = (collection['turns'][piece] + 1) % len(kinds)
         kind = kinds[collection['turns'][piece]]
+        config.spacing = self.spacing
         motifs = [self.by_index[i] for i in collection['motifs']]
         opts = collection['options']
         result = self.coordinate(piece, kind, motifs, collection['palette'], opts['scale'],
@@ -519,7 +539,7 @@ class Composer:
             collection['pieces'] = [k for k in collection['pieces']
                                     if self.results[k]['piece'] in set(only) | {'hero'}]
         out = self.root / OUTPUT_DIR / 'collections'
-        stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+        stem = re.sub(r'[^\w-]+', '_', self.stem).strip('_') or 'pattern'
         number = 1
         while (out / f'{stem}_collection_{number:03d}').exists():
             number += 1
@@ -596,7 +616,7 @@ class Composer:
             base = self.results.get(result.get('base'), result)
             if not base.get('stem_name'):
                 out = self.root / OUTPUT_DIR
-                stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+                stem = re.sub(r'[^\w-]+', '_', self.stem).strip('_') or 'pattern'
                 number = 1
                 while any(next(out.glob(f'{stem}_{result["style"]}_{number:03d}{tail}'), None)
                           for tail in ('.*', '_*.*')):

@@ -152,14 +152,33 @@ Principles:
 
 ## Website
 
-- [ ] Interface mock-up for both steps (Compose and Edit) for Elena to review before
+- [x] Interface mock-up for both steps (Compose and Edit) for Elena to review before
       anything is built: loading motifs, choosing a layout, six results with the math,
       the way into the editor, download.
-- [ ] Uploads and downloads instead of folders on disk.
-- [ ] Separate state per visitor (now one shared list of results and one shared
+      Done: https://claude.ai/artifact/GcSxT4HJ5Lhc8Ze3TQRot2 - first mock-up and
+      variants A, B, C. Elena chose A (2026-12-02): motifs left, the pattern large in the
+      middle with its six results under it, layouts and settings right. The composer page is
+      now laid out that way (patterncomposer/web/index.html).
+- [x] Uploads and downloads instead of folders on disk.
+      Done: "+ Add motifs" (or drop files on the page) uploads SVG / PNG
+      (/api/upload, 40 files, 8 MB each); every save also downloads the file (/download/...),
+      a shop pack or collection folder as one ZIP. Local mode still saves into the folder.
+- [x] Separate state per visitor (now one shared list of results and one shared
       Spacing value).
-- [ ] Decide by measurement where the calculation runs: on a server (hosting with a
+      Done: python -m patterncomposer --site: every visitor gets a cookie
+      and their own composer on a temporary folder (motifs, results, settings), forgotten
+      after 3 idle hours (patterncomposer/sessions.py). Calculations run one at a time for all
+      (a queue; Spacing is a module global). Still shared / local only: the editor (Edit
+      step), it runs as its own server on 127.0.0.1.
+- [x] Decide by measurement where the calculation runs: on a server (hosting with a
       CPU and a queue; one Compose took 7-20 s of CPU here) or in the visitor's browser.
+      Done (2026-12-02, 4 crane motifs, one CPU core here): Dense 14.6 s, Symmetry 10.5 s,
+      Blocks 10.7 s, Stripe 3.3 s, Grid 1.3 s, Collection 2.0 s; the server process holds about
+      0.5 GB with one visitor's motifs loaded. Decision: on a server. In the browser it would
+      need Pyodide (numpy, scipy, Pillow: about 30 MB to download before the first Compose,
+      2-3x slower on one thread, so Dense 30-45 s) and resvg has no browser build, so all
+      rendering would have to be rewritten. Server sizing: 2-4 cores, 4-8 GB RAM; the queue
+      (sessions.COMPUTE) runs one Compose at a time, so a second core needs a second process.
 - [ ] Hosting, and sign-in if needed.
 
 ## Ideas mentioned, not confirmed
