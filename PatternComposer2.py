@@ -67,6 +67,8 @@ Output (click a result, then "Save PNG"):
      (same print size). SVG motifs stay vectors (defined once, placed as clones /
      symbols), PNG motifs and Mesh backgrounds are embedded images, Mosaic is
      one embedded image (its mirrors cut through the motifs).
+  "Creative Fabrica" (opened pattern): <folder>/composed_patterns/creative_fabrica/<name>/
+      two 3:2 preview JPGs + <name>.zip with an SVG and a 5000 px JPG per background
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
@@ -88,12 +90,13 @@ import sys
 import threading
 import time
 import webbrowser
+import zipfile
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 from scipy import ndimage
 
 # --------------------------------------------------------------------------
@@ -109,6 +112,8 @@ GRID = 160                  # layout grid resolution (cells per tile side)
 CANDIDATES = 40             # layouts built per "Compose"
 RESULTS = 6                 # layouts shown
 OUTPUT_DIR = 'composed_patterns'
+CF_PX = 5000                # Creative Fabrica pack: JPG / SVG tile size (300 dpi)
+CF_PREVIEW = (2400, 1600)   # Creative Fabrica preview images: 3:2 (they ask 3:2, 1200x800 or more)
 PORT = 8788
 
 # size = longest motif side as a share of the tile side
@@ -3127,6 +3132,52 @@ class Composer:
             output.append(dict(id=cache[rgb], label=name, hex='#%02x%02x%02x' % rgb))
         return dict(variants=output, repeat=base.get('repeat', 'xy'))
 
+    def creative_fabrica(self, ids, theme=''):
+        """A Creative Fabrica pack for one pattern: for every background an SVG and a
+        5000 px JPG (300 dpi) in one ZIP, plus two 3:2 preview JPGs."""
+        keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
+        if not keys:
+            raise ValueError('No backgrounds: add colours to My colours first.')
+        theme = re.sub(r'\s+', ' ', str(theme or '')).strip()[:40]
+        first = self.results[keys[0]]
+        self.file_name(first)
+        base = self.results.get(first.get('base'), first)
+        stem = base['stem_name']
+        out = self.root / OUTPUT_DIR / 'creative_fabrica'
+        folder, number = out / stem, 1
+        while folder.exists():
+            number += 1
+            folder = out / f'{stem}_{number}'
+        folder.mkdir(parents=True)
+        started = time.time()
+        swatches, colors = [], []
+        archive = folder / f'{folder.name}.zip'
+        with zipfile.ZipFile(archive, 'w') as pack:
+            for i, key in enumerate(keys, 1):
+                result = self.results[key]
+                name = f'{stem}_{i:02d}_' + '%02x%02x%02x' % tuple(result['background'])
+                svg = render_svg_result(result, self.by_index, CF_PX)[0]
+                pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
+                tile = render_result(result, self.by_index, CF_PX).convert('RGB')
+                buffer = io.BytesIO()
+                tile.save(buffer, 'JPEG', quality=95, dpi=(300, 300), subsampling=0)
+                pack.writestr(f'{name}.jpg', buffer.getvalue(), zipfile.ZIP_STORED)
+                swatches.append(tile.resize((1600, round(1600 * tile.height / tile.width)),
+                                            Image.LANCZOS))
+                colors.append(tuple(result['background']))
+                print(f'  Creative Fabrica {i}/{len(keys)} ({time.time() - started:.0f}s)')
+        motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
+        for m in motifs:
+            m.load()
+        motifs.sort(key=lambda m: -m.complexity)
+        formats = ['SVG', 'JPG']
+        cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', theme, formats).save(
+            folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
+        cf_contents(swatches, colors, motifs, theme, len(keys), formats).save(
+            folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
+        print(f'  saved Creative Fabrica pack {folder} in {time.time() - started:.0f}s')
+        return str(folder)
+
     def save_collection(self, key):
         """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette."""
         collection = self.collections[key]
@@ -3238,6 +3289,201 @@ class Composer:
 
 
 # --------------------------------------------------------------------------
+# Creative Fabrica pack: preview images
+# --------------------------------------------------------------------------
+SERIF_FONTS = ('georgia.ttf', 'times.ttf', 'Georgia.ttf', 'Times New Roman.ttf',
+               'LiberationSerif-Regular.ttf', 'DejaVuSerif.ttf', 'FreeSerif.ttf')
+
+
+def serif_font(size):
+    for name in SERIF_FONTS:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    for folder in ('/usr/share/fonts/truetype/liberation', '/usr/share/fonts/truetype/dejavu',
+                   '/Library/Fonts', '/System/Library/Fonts/Supplemental'):
+        for name in SERIF_FONTS:
+            try:
+                return ImageFont.truetype(str(Path(folder) / name), size)
+            except OSError:
+                continue
+    return ImageFont.load_default(size)
+
+
+def fit_font(draw, lines, width, height, start, spacing=1.18):
+    """The largest serif size at which every line fits the width and all fit the height."""
+    size = start
+    while size > 10:
+        font = serif_font(size)
+        widest = max(draw.textlength(line, font=font) for line in lines if line) if any(lines) else 0
+        if widest <= width and len(lines) * size * spacing <= height:
+            return font, size
+        size = int(size * 0.94)
+    return serif_font(size), size
+
+
+def luminance(rgb):
+    return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255
+
+
+def cf_ink(colors):
+    """Text colour: the darkest pack colour if it reads on white, else a warm black."""
+    dark = min(colors, key=luminance) if colors else (38, 34, 29)
+    return tuple(dark) if luminance(dark) < 0.42 else (38, 34, 29)
+
+
+def shadowed(canvas, image, xy, blur=14, offset=8):
+    shadow = Image.new('RGBA', (image.width + blur * 4, image.height + blur * 4), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rectangle((blur * 2, blur * 2, blur * 2 + image.width,
+                                      blur * 2 + image.height), fill=(0, 0, 0, 90))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(blur))
+    canvas.alpha_composite(shadow, (xy[0] - blur * 2 + offset, xy[1] - blur * 2 + offset))
+    canvas.alpha_composite(image.convert('RGBA'), xy)
+
+
+def cf_cover(swatches, colors, title, theme, formats, size=CF_PREVIEW):
+    """Preview 1: the patterns in a 3 x 2 grid, a white band with the title, a round badge
+    with the file formats."""
+    width, height = size
+    canvas = Image.new('RGBA', size, (255, 255, 255, 255))
+    cols, rows = 3, 2
+    cell = (width // cols, height // rows)
+    for i in range(cols * rows):
+        tile = swatches[i % len(swatches)]
+        # a closer look than the whole repeat, like a fabric swatch
+        w, h = tile.size
+        tile = tile.crop((round(w * 0.2), round(h * 0.2), round(w * 0.8), round(h * 0.8)))
+        side = max(cell)
+        tile = ImageOps.fit(tile, (side, side), Image.LANCZOS)
+        tile = tile.crop(((side - cell[0]) // 2, (side - cell[1]) // 2,
+                          (side - cell[0]) // 2 + cell[0], (side - cell[1]) // 2 + cell[1]))
+        canvas.paste(tile.convert('RGBA'), ((i % cols) * cell[0], (i // cols) * cell[1]))
+    ink = cf_ink(colors)
+    band_h = round(height * 0.24)
+    top = (height - band_h) // 2
+    shade = Image.new('RGBA', size, (0, 0, 0, 0))
+    ImageDraw.Draw(shade).rectangle((0, top + 6, width, top + band_h + 6), fill=(0, 0, 0, 70))
+    canvas.alpha_composite(shade.filter(ImageFilter.GaussianBlur(10)))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((0, top, width, top + band_h), fill=(255, 255, 255, 245))
+    radius = round(height * 0.2)
+    cx, cy = width - radius - round(width * 0.04), height // 2
+    text_w = cx - radius - round(width * 0.09)
+    font, fs = fit_font(draw, [title], text_w, band_h * (0.42 if theme else 0.55), band_h)
+    y = top + band_h / 2
+    if theme:
+        small, ss = fit_font(draw, [theme.upper()], text_w * 0.8, band_h * 0.2, band_h // 4)
+        block = ss * 1.25 + fs
+        draw.text((round(width * 0.05), y - block / 2), theme.upper(), font=small, fill=ink)
+        draw.text((round(width * 0.05), y - block / 2 + ss * 1.25), title, font=font, fill=ink)
+    else:
+        draw.text((round(width * 0.05), y), title, font=font, fill=ink, anchor='lm')
+    # badge: a white disc, a ring of dots in the pack colours, the formats inside
+    disc = Image.new('RGBA', size, (0, 0, 0, 0))
+    ImageDraw.Draw(disc).ellipse((cx - radius, cy - radius + 8, cx + radius, cy + radius + 8),
+                                 fill=(0, 0, 0, 80))
+    canvas.alpha_composite(disc.filter(ImageFilter.GaussianBlur(12)))
+    draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=(255, 255, 255, 255))
+    rng = random.Random(7)
+    dots = list(colors) or [ink]
+    for ring, count in ((0.86, 34), (0.76, 26)):
+        for k in range(count):
+            a = 2 * math.pi * (k + rng.random() * 0.4) / count
+            r = radius * (ring + rng.uniform(-0.03, 0.03))
+            d = radius * rng.uniform(0.025, 0.045)
+            x, yy = cx + r * math.cos(a), cy + r * math.sin(a)
+            draw.ellipse((x - d, yy - d, x + d, yy + d), fill=tuple(dots[rng.randrange(len(dots))]))
+    badge, bs = fit_font(draw, formats, radius * 1.05, radius * 1.15, radius // 2, 1.05)
+    y0 = cy - len(formats) * bs * 1.05 / 2 + bs * 1.05 / 2
+    for i, fmt in enumerate(formats):
+        draw.text((cx, y0 + i * bs * 1.05), fmt, font=badge, fill=ink, anchor='mm')
+    return canvas.convert('RGB')
+
+
+def cf_contents(swatches, colors, motifs, theme, count, formats, size=CF_PREVIEW):
+    """Preview 2: small swatches of every pattern on the left, what is in the pack on
+    the right, a column of the motifs as decoration."""
+    width, height = size
+    canvas = Image.new('RGBA', size, (255, 255, 255, 255))
+    draw = ImageDraw.Draw(canvas)
+    ink = cf_ink(colors)
+    pad = round(height * 0.06)
+    n = len(swatches)
+    cols = 1 if n <= 2 else 2 if n <= 6 else 3
+    rows = math.ceil(n / cols)
+    gap = round(height * 0.035)
+    area_w = width * 0.44 - pad
+    side = int(min((area_w - gap * (cols - 1)) / cols, (height - 2 * pad - gap * (rows - 1)) / rows))
+    x0 = pad + int((area_w - (side * cols + gap * (cols - 1))) / 2)
+    y0 = (height - (side * rows + gap * (rows - 1))) // 2
+    for i, tile in enumerate(swatches):
+        shadowed(canvas, ImageOps.fit(tile, (side, side), Image.LANCZOS),
+                 (x0 + (i % cols) * (side + gap), y0 + (i // cols) * (side + gap)))
+    # text
+    lines = [f'{count} seamless', 'pattern' + ('s' if count != 1 else '') + ' in' if theme else
+             'pattern' + ('s' if count != 1 else ''), '']
+    if theme:
+        lines += [w for w in wrap_words(theme.upper(), 14)] + ['concept', '']
+    for fmt in formats:
+        lines.append(f'{count} {fmt} file' + ('s' if count != 1 else ''))
+        if fmt == 'JPG':
+            lines += [f'({CF_PX}x{CF_PX} px,', '300 dpi)']
+        lines.append('')
+    lines = lines[:-1]
+    text_x = round(width * 0.47)
+    text_w = width * 0.31
+    font, fs = fit_font(draw, lines, text_w, height - 2 * pad, round(height * 0.085))
+    step = fs * 1.18
+    y = (height - len(lines) * step) / 2
+    for line in lines:
+        draw.text((text_x, y), line, font=font, fill=ink)
+        y += step
+    # decoration: the motifs in a column on the right, dots in the pack colours around
+    col_x, col_w = round(width * 0.8), round(width * 0.19)
+    rng = random.Random(11)
+    shown = motifs[:4]
+    if shown:
+        slot = (height - pad) / len(shown)
+        for i, motif in enumerate(shown):
+            image = motif.master.rotate(rng.uniform(-14, 14), expand=True, resample=Image.BICUBIC)
+            image = fit(image, int(min(col_w, slot * 0.92)))
+            k = min(col_w / image.width, slot * 0.92 / image.height)
+            if k < 1:
+                image = image.resize((max(1, int(image.width * k)), max(1, int(image.height * k))),
+                                     Image.LANCZOS)
+            cx = col_x + col_w // 2 + rng.randint(-col_w // 10, col_w // 10)
+            cy = int(pad / 2 + slot * (i + 0.5))
+            canvas.alpha_composite(image, (cx - image.width // 2, cy - image.height // 2))
+    dots = list(colors) or [ink]
+    placed = 0
+    for _ in range(400):
+        if placed == 14:
+            break
+        d = height * rng.uniform(0.006, 0.011)
+        x = rng.uniform(width * 0.77, width - d * 2)
+        yy = rng.uniform(d * 2, height - d * 2)
+        # only on the white, never on a motif
+        if any(min(canvas.getpixel((int(x + dx), int(yy + dy)))[:3]) < 245
+               for dx in (-2 * d, 0, 2 * d) for dy in (-2 * d, 0, 2 * d)):
+            continue
+        placed += 1
+        draw.ellipse((x - d, yy - d, x + d, yy + d), fill=tuple(dots[rng.randrange(len(dots))]))
+    return canvas.convert('RGB')
+
+
+def wrap_words(text, limit):
+    lines, line = [], ''
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > limit:
+            lines.append(line)
+            line = word
+        else:
+            line = (line + ' ' + word).strip()
+    return lines + ([line] if line else [])
+
+
+# --------------------------------------------------------------------------
 # Browser UI
 # --------------------------------------------------------------------------
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>PatternComposer 2 · @VERSION@</title>
@@ -3304,6 +3550,7 @@ button:disabled{opacity:.45;cursor:default}
 #vars{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
 #vargrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #vargrid .card button{position:absolute;right:8px;bottom:8px;padding:5px 12px;font-size:12px}
+#cftheme{width:130px;padding:4px 8px;border:1px solid #ddd8cf;border-radius:8px;font:inherit;font-size:12px}
 #varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
 <div id="side"><div id="bar">
@@ -3323,7 +3570,7 @@ button:disabled{opacity:.45;cursor:default}
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><input id="cftheme" placeholder="Theme (optional)" maxlength="40" title="Creative Fabrica: a theme for the preview text, e.g. Autumn marsh"><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 JPG (300 dpi) for every background">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
@@ -3441,6 +3688,13 @@ $('#saveall').onclick=async()=>{const b=$('#saveall');b.disabled=true;
   $('#vargrid').querySelectorAll('.card button').forEach(x=>{x.disabled=true;x.textContent='Saved';});}
  catch(err){$('#varstatus').textContent=err.message;}
  b.disabled=false;b.textContent='Save all';};
+$('#cf').onclick=async()=>{const b=$('#cf'),ids=variants.filter(v=>v.hex).map(v=>v.id);
+ if(!ids.length){$('#varstatus').textContent='No backgrounds: add colours to My colours first.';return;}
+ b.disabled=true;b.textContent='Preparing '+ids.length+'...';$('#varstatus').textContent='Making the Creative Fabrica pack: an SVG and a 5000 px JPG for each of '+ids.length+' backgrounds, this takes a while...';
+ try{const r=await fetch('/api/creative_fabrica',{method:'POST',body:JSON.stringify({ids,theme:$('#cftheme').value})});const data=await r.json();
+  $('#varstatus').textContent=data.error||('Creative Fabrica pack (2 previews + ZIP): '+data.path);}
+ catch(err){$('#varstatus').textContent=err.message;}
+ b.disabled=false;b.textContent='Creative Fabrica';};
 function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabled=true;b.textContent='Saving...';
  const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
  b.disabled=false;b.textContent=label;$('#zoom').style.display='none';
@@ -3576,6 +3830,9 @@ def make_handler(composer):
                         self.send(dict(path=composer.save(data['id'])))
                     elif self.path == '/api/save_svg':
                         self.send(dict(path=composer.save_svg(data['id'])))
+                    elif self.path == '/api/creative_fabrica':
+                        self.send(dict(path=composer.creative_fabrica(
+                            [str(i) for i in data.get('ids', [])], data.get('theme', ''))))
                     elif self.path == '/api/save_collection':
                         self.send(dict(path=composer.save_collection(data['id'])))
                     else:
