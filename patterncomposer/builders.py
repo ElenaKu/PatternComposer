@@ -175,19 +175,31 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
 
 
 def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
+    """Fractal layout: equal area on every size, so every level has
+    1 / GOLDEN ** 2 = 2.6 times the copies of the level above."""
+    return build_ladder(motifs, 'fractal', rng, scale, rotation, 1.0 / GOLDEN ** 2, 'fractal')
+
+
+def build_ladder(motifs, style_name, rng, scale=1.0, rotation='auto', growth=1.0 / GOLDEN,
+                 rule='ladder'):
     """Every motif at FRACTAL_LEVELS sizes, each GOLDEN (0.618) times the one
-    before - self-similar, like a fractal. Every level covers about the same
-    area, so it has 1 / GOLDEN ** 2 = 2.6 times the copies of the level above.
-    The largest copies are spread by the R2 quasi-random sequence; every
-    smaller level goes into the widest gaps left, away from its own copies."""
-    layout = Layout('fractal')
+    before - self-similar, like a fractal. Every level has `growth` times the
+    copies of the level above: 1 / GOLDEN = 1.618 gives Fibonacci-like counts
+    (5, 8, 13, 21) with less paint on every smaller size, 1 / GOLDEN ** 2
+    gives equal paint on every size. The largest copies are spread by the R2
+    quasi-random sequence; every smaller level goes into the widest gaps
+    left, away from its own copies. Used by Fractal, and by Dense when only
+    one or two motifs are selected (their size hierarchy can come from
+    nothing but size)."""
+    layout = Layout(style_name)
     style = layout.params
     margin_px = max(1, round(style['margin'] * GRID))
     base = min(style['hero'] * scale, 0.62)
     order = motifs[:]
     rng.shuffle(order)
     fill = float(np.mean([m.fill for m in motifs]))
-    first = max(2, round(style['coverage'] / FRACTAL_LEVELS / (fill * base ** 2)))
+    share = sum((growth * GOLDEN ** 2) ** k for k in range(FRACTAL_LEVELS))
+    first = max(2, round(style['coverage'] / share / (fill * base ** 2)))
     ox, oy = rng.random(), rng.random()
     turn, sizes, counts = 0, [], []
 
@@ -201,7 +213,7 @@ def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
         size_px = round(size * GRID)
         role = ('hero', 'medium', 'filler')[min(level, 2)]
         placed = 0
-        for i in range(round(first / GOLDEN ** (2 * level))):
+        for i in range(round(first * growth ** level)):
             motif = order[turn % len(order)]
             turn += 1
             best = None
@@ -234,7 +246,16 @@ def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
                 placed += 1
         sizes.append(round(size, 3))
         counts.append(placed)
-    layout.math = dict(rule='fractal', ratio=round(GOLDEN, 3), sizes=sizes, counts=counts)
+    closed = 0
+    if rule == 'ladder':                # a dense layout: no hole wider than the style allows
+        before = len(layout.items)
+        smallest = base * GOLDEN ** (FRACTAL_LEVELS - 1)
+        fill_holes(layout, order, dict(style, filler=smallest, medium=smallest * 1.5), rng,
+                   rotation, None, margin_px, hole_factor=1.0, spread=len(order) > 1,
+                   limit=max(3, round(counts[-1] * GOLDEN)))
+        closed = len(layout.items) - before
+    layout.math = dict(rule=rule, ratio=round(GOLDEN, 3), growth=round(growth, 3), sizes=sizes,
+                       counts=counts, closed=closed)
     return layout
 
 

@@ -38,12 +38,16 @@ def _sizes(items):
 
 def _placement(result):
     style, math_ = result['style'], result.get('math') or {}
-    if math_.get('rule') == 'fractal':
+    if math_.get('rule') in ('fractal', 'ladder'):
         sizes = ' > '.join(f'{s:.2f}' for s in math_['sizes'])
         counts = ' / '.join(str(c) for c in math_['counts'])
-        return (f"Fractal: sizes {sizes}, each x{math_['ratio']} (golden ratio); copies {counts}; "
+        name = 'Fractal' if math_['rule'] == 'fractal' else 'Golden ladder'
+        return (f"{name}: sizes {sizes}, each x{math_['ratio']} (golden ratio); copies {counts} "
+                f"(x{math_.get('growth', 2.618)} per size); "
                 f'largest by the R2 quasi-random sequence (step {R2[0]:.3f}, {R2[1]:.3f}), '
-                'smaller ones into the widest gaps')
+                'smaller ones into the widest gaps'
+                + (f"; {math_['closed']} more of the smallest size close the last holes"
+                   if math_.get('closed') else ''))
     if style in SCATTER:
         hole = STYLES.get(style, STYLES['dense'])['hole'] * 0.75
         return ('Placement: large by best of 60 random spots (farthest from the others); '

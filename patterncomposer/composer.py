@@ -22,7 +22,7 @@ from .motifs import scan_folder
 from .layout import assign_roles
 from .builders import (
     LATTICES, MORRIS_WAVE, build_border, build_diagonal, build_grid, build_lattice,
-    build_fractal, build_medallion, build_morris, build_placement, build_scatter, build_stripe,
+    build_fractal, build_ladder, build_medallion, build_morris, build_placement, build_scatter, build_stripe,
     build_trailing,
 )
 from .scoring import score_layout
@@ -167,6 +167,11 @@ class Composer:
             best_of_each(groups)
         elif style_name == 'symmetry':
             kinds([(name, scatter('dense', name)) for name in SYMMETRIES], CANDIDATES // 4)
+        elif style_name == 'dense' and len(motifs) <= 2 and not any(m.tuck for m in motifs):
+            # one or two motifs: the hierarchy can only come from size, so the
+            # sizes go down a golden-ratio ladder instead of three loose roles
+            plain(lambda rng: build_ladder(motifs, 'dense', rng, scale, rotation),
+                  CANDIDATES // 2)
         elif style_name in ('dense', 'airy', 'packed', 'spaced'):
             plain(scatter(style_name))
         elif style_name == 'fractal':
