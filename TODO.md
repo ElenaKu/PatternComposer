@@ -1,0 +1,104 @@
+# Pattern Composer: to-do
+
+Task list agreed on 2 December 2026, moved to `main` the same day. Work happens in
+`PatternComposer2.py` (and `pattern_ui.py`). The branch `pattern-composer-unified` (the
+`patterncomposer` package) is given up: Elena did not like it. The items below were
+first built there. Each one is ported into PatternComposer2.py only when its turn
+comes, and only where it keeps the interface small. The PR named in an item is the
+branch version to port from.
+
+## Goal
+
+One Pattern Composer: all functionality of PatternComposer 2 and Pattern UI in one
+program, published as a website with a good new interface.
+
+Principles:
+
+- Composition comes first. Recolouring is less important and comes later.
+- Everything is plain math, no AI models.
+- Minimum of settings: the program decides, the user picks from the results.
+- No black box: the placement rule and the numbers are shown under every result.
+- No dropdown lists in the interface, tabs instead.
+- The interface stays as small and simple as possible.
+
+## Being done in another thread
+
+- The math under every result, with a switch that hides it.
+- New layout Fractal: every motif at four sizes, each 0.618 of the one before.
+
+## Composition
+
+- [ ] Dense, three or more motifs: small motifs take turns (mediums and large ones
+      join at small size when there are fewer than three small motifs), every hole
+      gets the motif whose nearest copy is farthest, small motifs never outnumber the
+      others by more than 1.618.
+- [ ] Score rule "repeats": a motif with more than 38 % of all copies loses points.
+- [ ] A wide hole gets one motif of up to medium size instead of several small ones.
+- [ ] Golden-ratio size ladder (sizes x0.618, copies x1.618) for Dense, Airy, Packed
+      and Spaced with one or two motifs (PR #44: +1 to +9 score points).
+- [ ] Golden-ratio sizes in the scattered layouts with three or more motifs, large
+      motifs on a Fibonacci lattice (PR #44).
+- [ ] Golden ring: small motifs around a large one by the golden angle (137.5 degrees)
+      (PR #44).
+- [ ] Blue noise for small motifs (guaranteed minimum distance between neighbours)
+      (PR #44).
+- [ ] Visual weight balance: the centre of mass of the tile close to its middle
+      (PR #44).
+- [ ] The wallpaper symmetry groups as layouts: 12 of the 17 fit a square tile
+      (PR #44).
+- [ ] Colour harmony in the score: hue angles on the colour wheel, the 60-30-10 rule
+      (PR #44).
+
+## Smart Pattern Composer: motif analytics (no AI models)
+
+- [ ] Measure every motif once when a folder is loaded: visual weight, lightness,
+      direction, roundness, lacy or solid, main colours (PR #45).
+- [ ] Pair score and suggested motif sets ("this large motif goes best with these"),
+      a Fit button with the table (PR #45).
+- [ ] Assign the roles by weight and contrast, not by complexity alone (PR #45; check
+      on the cranes: they came out as fillers there).
+- [ ] Warn about a motif that does not fit the others (PR #45).
+- [ ] Tune the weights on a few motif sets Elena calls good and a few she calls bad.
+- [ ] Later: check the formulas against what sells on Spoonflower.
+
+## From Pattern UI
+
+- [ ] Block layouts in automatic mode: one block (bouquet) repeated as half drop,
+      brick or grid (PR #46).
+- [ ] Edit step: the Pattern UI editor opened on a chosen result (PR #46, #47).
+
+## Collection and companions
+
+- [ ] Coordinates made of the motifs (motif row, motif spot, silhouette check, tone on
+      tone) and more geometric families: scales, paisley, honeycomb, wave, basket
+      weave, golden dots (PR #48).
+- [ ] Several variants per coordinate (next variant button) and a choice of which
+      coordinates go into a collection (PR #48).
+
+## Recolouring (later, after composition)
+
+- [ ] Better colours in Pattern UI: motif colours split into as many groups as the
+      palette has colours, shades kept as lighter and darker steps instead of 4 flat
+      colours (PR #49).
+- [ ] Palette from a reference picture: 5-7 colours with their shares, shown as a strip
+      where one click removes a colour (PR #49).
+
+## Website
+
+- [x] Interface mock-up for Elena to review: https://claude.ai/artifact/GcSxT4HJ5Lhc8Ze3TQRot2
+      Elena chose variant A: motifs left, the pattern large in the middle with its six
+      results under it, layouts and settings right.
+- [x] Where the calculation runs: on a server. Measured on one core: Dense 14.6 s,
+      Symmetry 10.5 s, Grid 1.3 s per Compose, about 0.5 GB per active visitor. In the
+      browser it would need about 30 MB of Pyodide before the first Compose, run 2-3x
+      slower, and the SVG rendering would have to be rewritten.
+- [ ] The page laid out as variant A (PR #62).
+- [ ] Uploads and downloads instead of folders on disk (PR #62).
+- [ ] Separate state per visitor: motifs, results and settings (PR #62).
+- [ ] Hosting, and sign-in if needed.
+
+## Ideas mentioned, not confirmed
+
+- [ ] Every result shown at once on a light, a dark and a coloured background from
+      the palette.
+- [ ] Preview at two scales, large and small, to see the pattern as on fabric from afar.
