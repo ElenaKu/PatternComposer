@@ -30,10 +30,13 @@ SCATTER_RULES = dict(
 
 
 def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='auto',
-                  region=None, centre=False):
+                  region=None, centre=False, overrides=None):
     """region: cells the motifs must stay in (Border, Medallion); centre: the
-    first hero goes in the middle of the tile."""
+    first hero goes in the middle of the tile. overrides: style numbers to use
+    instead of the layout's own (the editor's Auto settings)."""
     layout = Layout(style_name, region)
+    if overrides:
+        layout.params.update(overrides)
     style = dict(layout.params)
     layout.symmetry = symmetry
     copies = len(orbit(symmetry, 0.31, 0.17, 0, False, 0.01))
