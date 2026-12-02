@@ -48,23 +48,31 @@ Principles:
 
 ## Composition
 
-- [ ] Even out the large and medium motifs before the holes are filled (Voronoi
+- [x] Even out the large and medium motifs before the holes are filled (Voronoi
       relaxation). Measure first how many score points it gives and how much slower
       Compose gets.
-- [ ] Golden ladder for Airy, Packed and Spaced with one or two motifs, after the
+      Measured on 4 of Elena's crane motifs: best score 79.4 with and without, Compose 20 % slower. Not switched on.
+- [x] Golden ladder for Airy, Packed and Spaced with one or two motifs, after the
       check of Dense.
-- [ ] Golden-ratio sizes in the scattered layouts with three or more motifs:
+      Best score with 1 / 2 motifs: Airy 80 -> 87 / 82 -> 83, Packed 86 -> 87 / 80 -> 83, Spaced 77 -> 82 / 67 -> 76.
+- [x] Golden-ratio sizes in the scattered layouts with three or more motifs:
       large, large x 0.618, large x 0.382.
-- [ ] Golden section grid: large motifs on the 0.382 and 0.618 lines of the tile,
+      A placement rule every candidate may draw; the score picks (see below).
+- [x] Golden section grid: large motifs on the 0.382 and 0.618 lines of the tile,
       used in the score.
-- [ ] Golden ring: small motifs around a large one by the golden angle (137.5 degrees).
-- [ ] Blue noise for small motifs (guaranteed minimum distance between neighbours).
-- [ ] Visual weight balance: the centre of mass of the tile close to its middle.
-- [ ] The 17 wallpaper symmetry groups as layouts.
-- [ ] Colour harmony in the score: hue angles on the colour wheel, the 60-30-10 rule.
-- [ ] Math line for the ordered layouts (Half drop, Diagonal, Lattice and others):
+      Done as a Fibonacci lattice for the large motifs (x step 0.618, y step 1 / n): a seamless tile has no edges, so fixed 0.382 / 0.618 lines would only put the large motifs in rows. Candidates with it scored 1.4-1.7 higher on average.
+- [x] Golden ring: small motifs around a large one by the golden angle (137.5 degrees).
+- [x] Blue noise for small motifs (guaranteed minimum distance between neighbours).
+- [x] Visual weight balance: the centre of mass of the tile close to its middle.
+      Score rule "balance": dark and saturated paint weighs more; seamless tiles must spread the weight evenly, placed designs (Border, Medallion) keep the centre of weight in the middle.
+- [x] The 17 wallpaper symmetry groups as layouts.
+      The 12 groups that fit a square tile are in Symmetry (six per Compose, More shows the next ones). The 5 hexagonal ones need a hexagonal cell that a square tile cannot repeat.
+- [x] Colour harmony in the score: hue angles on the colour wheel, the 60-30-10 rule.
+      Score rules "harmony" (hues fit monochrome, analogous, complementary, split complementary or triad) and "proportion" (colour families by hue and lightness about 60-30-10).
+- [x] Math line for the ordered layouts (Half drop, Diagonal, Lattice and others):
       lattice step, drop, row and column counts instead of one general phrase.
-- [ ] Switch that hides the math lines (debug view for Elena, hidden on the public site).
+- [x] Switch that hides the math lines (debug view for Elena, hidden on the public site).
+      "math: on / off" next to the version, remembered in the browser.
 
 ## Smart Pattern Composer: motif analytics (no AI models)
 

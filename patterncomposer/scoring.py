@@ -14,7 +14,8 @@ from .layout import free_distance, torus_delta
 # --------------------------------------------------------------------------
 # points taken off the 100 for each rule broken completely
 WEIGHTS = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
-               hero_spread=8, hero_rows=6, coverage=6, hierarchy=4, repeats=10)
+               hero_spread=8, hero_rows=6, coverage=6, hierarchy=4, repeats=10, balance=6,
+               harmony=4, proportion=4)
 
 
 def score_layout(layout, motifs_by_index):
@@ -54,6 +55,28 @@ def score_layout(layout, motifs_by_index):
         blur = blur[inner if inner.any() else region]
     bad['density'] = np.clip(blur.std() / max(coverage, 1e-6) / 0.36, 0, 1.5)
 
+    # visual weight balance: paint counts by how much it catches the eye (dark
+    # and saturated colours weigh more than pale ones). A seamless tile has no
+    # middle, so there the weight must be spread evenly (no heavy corner); a
+    # placed design (Border, Medallion) has its centre of weight near the middle.
+    bad['balance'] = 0.0
+    owner = getattr(layout, 'owner', None)
+    if owner is not None and (owner >= 0).any():
+        weight = np.array([visual_weight(motifs_by_index[it['motif']]) for it in items]
+                          + [0.0])
+        field_w = weight[owner]               # owner -1 -> the extra 0 at the end
+        mean_w = field_w[inside].mean()
+        if region is None:
+            blur_w = ndimage.gaussian_filter(field_w, GRID * 0.11, mode='wrap')
+            bad['balance'] = np.clip(blur_w.std() / max(mean_w, 1e-6) / 0.36 - 0.5, 0, 1.5)
+        else:
+            yy, xx = np.nonzero(inside)
+            w = field_w[yy, xx]
+            if w.sum() > 1e-9:
+                cx, cy = (xx * w).sum() / w.sum(), (yy * w).sum() / w.sum()
+                mx, my = xx.mean(), yy.mean()
+                bad['balance'] = np.clip(math.hypot(cx - mx, cy - my) / (0.08 * GRID), 0, 1.5)
+
     # the same motif must not sit next to itself
     xs = np.array([it['x'] for it in items])
     ys = np.array([it['y'] for it in items])
@@ -78,6 +101,10 @@ def score_layout(layout, motifs_by_index):
                 deltas.append(np.linalg.norm((labs * w[:, None]).sum(axis=0) / w.sum()
                                              - overall))
     bad['colour'] = np.clip(np.mean(deltas) / 35.0, 0, 1.5)
+
+    # colour harmony: the hues of the motifs on the colour wheel should fit one
+    # of the classic schemes, and the paint should split about 60-30-10
+    bad['harmony'], bad['proportion'] = colour_harmony(labs, areas)
 
     # heroes: spread evenly, never lined up in a row or a column
     heroes = [i for i, it in enumerate(items) if it['role'] == 'hero']
@@ -116,3 +143,61 @@ def score_layout(layout, motifs_by_index):
         bad['twins'] = bad['hero_rows'] = bad['hero_spread'] = 0.0
     total = 100.0 - sum(WEIGHTS[k] * float(v) for k, v in bad.items())
     return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
+
+
+def visual_weight(motif):
+    """How much a motif's paint catches the eye: darker and more saturated
+    colours weigh more (lightness L and chroma from its mean Lab colour)."""
+    L, a, b = (float(v) for v in motif.lab)
+    return 0.4 + 0.45 * (100.0 - L) / 100.0 + 0.15 * min(math.hypot(a, b) / 60.0, 1.0)
+
+
+# hue schemes on the colour wheel: sectors (centre offset, width) in degrees,
+# turned to fit best - one hue family, analogous, complementary, split
+# complementary, triad (Matsuda's templates, simplified)
+HUE_SCHEMES = {
+    'monochrome': [(0, 30)],
+    'analogous': [(0, 90)],
+    'complementary': [(0, 30), (180, 30)],
+    'split complementary': [(0, 30), (150, 30), (210, 30)],
+    'triad': [(0, 30), (120, 30), (240, 30)],
+}
+NEUTRAL_CHROMA = 12.0      # Lab chroma below this: a neutral, fits every scheme
+
+
+def colour_harmony(labs, areas):
+    """(harmony, proportion) penalties 0..1 from the motif colours and paint.
+
+    harmony: share of the coloured paint whose hue lies outside the best
+    fitting scheme, weighted by how far outside (30 degrees = full).
+    proportion: the paint grouped into colour families (30 degree hue steps,
+    neutrals one step, each split into dark / mid / light); the three largest
+    should be about 60 %, 30 % and 10 %."""
+    chroma = np.hypot(labs[:, 1], labs[:, 2])
+    hue = np.degrees(np.arctan2(labs[:, 2], labs[:, 1])) % 360
+    coloured = chroma >= NEUTRAL_CHROMA
+    harmony = 0.0
+    if coloured.sum() > 1:
+        w = areas[coloured] / areas[coloured].sum()
+        h = hue[coloured]
+        best = 1.0
+        for sectors in HUE_SCHEMES.values():
+            for turn in range(0, 360, 5):
+                off = np.full(len(h), 180.0)
+                for centre, width in sectors:
+                    d = np.abs((h - turn - centre + 180) % 360 - 180)
+                    off = np.minimum(off, np.maximum(d - width / 2, 0))
+                best = min(best, float((w * np.clip(off / 30.0, 0, 1)).sum()))
+        harmony = best
+    # a family: hue step (or neutral) and lightness band (dark / mid / light),
+    # so a one-hue palette still splits into dominant, secondary and accent
+    band = np.digitize(labs[:, 0], (40.0, 65.0))
+    families = np.where(coloured, (hue // 30).astype(int), -1) * 3 + band
+    shares = sorted((areas[families == f].sum() for f in set(families.tolist())),
+                    reverse=True)
+    total = sum(shares)
+    proportion = 0.0
+    if len(shares) > 1 and total > 0:
+        top = np.array((shares + [0, 0])[:3]) / total
+        proportion = float(np.clip(np.abs(top - (0.6, 0.3, 0.1)).sum() / 0.8, 0, 1))
+    return harmony, proportion

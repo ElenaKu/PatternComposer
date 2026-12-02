@@ -6,7 +6,7 @@ import numpy as np
 from scipy import ndimage
 
 from . import config
-from .config import GRID, MAX_HIDDEN, RADIAL, ROLE_ORDER, STYLES
+from .config import GRID, MAX_HIDDEN, RADIAL, ROLE_ORDER, STYLES, WALLPAPER
 
 
 # --------------------------------------------------------------------------
@@ -73,7 +73,12 @@ def orbit(symmetry, x, y, angle, flip, size):
     """All copies of one placement under the layout symmetry (whole motifs)."""
     points = [(x, y, angle, flip)]
     dx, dy = x - 0.5, y - 0.5
-    if symmetry in ('halfturn', 'twoway'):
+    if symmetry in WALLPAPER:
+        points = []
+        for op in WALLPAPER[symmetry]:
+            u, v, a, f = op(dx, dy, angle, flip)
+            points.append(((0.5 + u) % 1.0, (0.5 + v) % 1.0, a, f))
+    elif symmetry in ('halfturn', 'twoway'):
         points = [(x, y, angle, flip), (1 - x, 1 - y, angle + 180, flip)]
     elif symmetry in RADIAL:            # medallion: turns about the tile centre
         turns, mirrored = RADIAL[symmetry]

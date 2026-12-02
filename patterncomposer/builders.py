@@ -18,6 +18,17 @@ from .layout import (
 # --------------------------------------------------------------------------
 # Layout builders
 # --------------------------------------------------------------------------
+GOLDEN_ANGLE = 137.50776      # degrees: 360 x (1 - 0.618), the sunflower angle
+# Plain scatters (Dense, Airy, Packed, Spaced ...) try several placement rules;
+# every candidate draws one of each, the score picks the winners and the rule
+# is shown under the result. key -> choices
+SCATTER_RULES = dict(
+    sizes=('classic', 'golden'),            # golden: large, x 0.618, x 0.382
+    heroes=('spread', 'golden'),            # golden: Fibonacci lattice
+    small=('holes', 'ring', 'blue'),        # ring: golden angle; blue: blue noise
+)
+
+
 def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='auto',
                   region=None, centre=False):
     """region: cells the motifs must stay in (Border, Medallion); centre: the
@@ -30,6 +41,12 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     if symmetry:
         style['hero'] *= SYMMETRY_SIZE[symmetry]
         style['medium'] *= SYMMETRY_SIZE[symmetry]
+    plain = symmetry is None and region is None and not centre and not any(
+        m.tuck for pool in roles.values() for m in pool)
+    rules = {k: rng.choice(v) for k, v in SCATTER_RULES.items()} if plain else None
+    if rules and rules['sizes'] == 'golden':   # large, large x 0.618, large x 0.382
+        style['medium'] = style['hero'] * GOLDEN
+        style['filler'] = style['hero'] * GOLDEN ** 2
     for role in ('hero', 'medium', 'filler'):          # user size: S / M / L / XL
         style[role] = min(style[role] * scale, 0.62)
     margin_px = max(1, round(style['margin'] * GRID))
@@ -80,6 +97,9 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
                 todo -= 1
                 break
             size *= 0.9
+    if rules and rules['heroes'] == 'golden':
+        golden_heroes(layout, source, todo, style, rng, rotation, margin_px, jitter)
+        todo = 0
     for _ in range(todo):
         motif = next(source)
         size = style['hero'] * jitter()
@@ -167,11 +187,89 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
             pool += [m for m in more if m not in pool]
     if len(pool) < 2:                   # a single motif: nothing to balance
         fill_holes(layout, fillers, style, rng, rotation, symmetry, margin_px)
+        if rules:
+            layout.math = dict(rule='scatter', **dict(rules, small='holes'))
         return grown(layout, style)
     limit = max(6, round(FILLER_LIMIT * len(layout.items)))
+    start = len(layout.items)
+    if rules and rules['small'] == 'ring':
+        golden_ring(layout, pool, style, rng, rotation, margin_px, limit)
+    elif rules and rules['small'] == 'blue':
+        blue_noise(layout, pool, style, rng, rotation, margin_px, limit)
     fill_holes(layout, pool, style, rng, rotation, symmetry, margin_px, spread=True,
-               limit=limit)
+               limit=limit - (len(layout.items) - start))
+    if rules:
+        layout.math = dict(rule='scatter', **rules)
     return grown(layout, style)
+
+
+def golden_heroes(layout, source, count, style, rng, rotation, margin_px, jitter):
+    """Large motifs on a Fibonacci lattice: copy i at x = i x 0.618, y = (i + 0.5) / n
+    (shifted at random). The golden step never lines two copies up in a row or a
+    column and spreads them evenly. A copy that does not fit looks close by."""
+    ox, oy = rng.random(), rng.random()
+    for i in range(count):
+        motif = next(source)
+        size = style['hero'] * jitter()
+        bx, by = ox + i * GOLDEN, oy + (i + 0.5) / count
+        for _try in range(12):
+            reach = 0.0 if _try < 3 else 0.06
+            x, y = bx + rng.uniform(-reach, reach), by + rng.uniform(-reach, reach)
+            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+            if layout.fits(motif.mask(round(size * GRID), angle, flip), x, y):
+                layout.add(motif, 'hero', x, y, size, angle, flip, margin_px)
+                break
+
+
+def least_used(pool, layout, used, rng):
+    return min(pool, key=lambda m: used[m.index] + rng.uniform(0, 0.5))
+
+
+def golden_ring(layout, pool, style, rng, rotation, margin_px, limit):
+    """Small motifs around every large one, turning by the golden angle (137.5
+    degrees, like seeds in a sunflower), every next one a little farther out."""
+    used = {m.index: sum(it['motif'] == m.index for it in layout.items) for m in pool}
+    placed = 0
+    heroes = [it for it in layout.items if it['role'] == 'hero']
+    size = style['filler']
+    for hero in heroes:
+        base = math.sqrt(hero['area'] / math.pi) + 0.6 * size
+        turn = rng.uniform(0, 360)
+        for k in range(5):
+            if placed >= limit:
+                return
+            a = math.radians(turn + k * GOLDEN_ANGLE)
+            r = base + 0.35 * size * math.sqrt(k)
+            x, y = hero['x'] + r * math.cos(a), hero['y'] + r * math.sin(a)
+            motif = least_used(pool, layout, used, rng)
+            s = size * rng.uniform(0.9, 1.1)
+            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+            if layout.fits(motif.mask(round(s * GRID), angle, flip), x, y):
+                layout.add(motif, 'filler', x, y, s, angle, flip, margin_px)
+                used[motif.index] += 1
+                placed += 1
+
+
+def blue_noise(layout, pool, style, rng, rotation, margin_px, limit):
+    """Small motifs by blue noise (Poisson disc): random spots, but no two small
+    motifs closer than 1.6 x their size, so they never clump."""
+    used = {m.index: sum(it['motif'] == m.index for it in layout.items) for m in pool}
+    size = style['filler']
+    gap = 1.6 * size
+    spots = []
+    for _dart in range(300):
+        if len(spots) >= limit:
+            return
+        x, y = rng.random(), rng.random()
+        if any(torus_dist(x, y, a, b) < gap for a, b in spots):
+            continue
+        motif = least_used(pool, layout, used, rng)
+        s = size * rng.uniform(0.9, 1.1)
+        angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+        if layout.fits(motif.mask(round(s * GRID), angle, flip), x, y):
+            layout.add(motif, 'filler', x, y, s, angle, flip, margin_px)
+            used[motif.index] += 1
+            spots.append((x, y))
 
 
 def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
@@ -256,7 +354,7 @@ def build_ladder(motifs, style_name, rng, scale=1.0, rotation='auto', growth=1.0
         closed = len(layout.items) - before
     layout.math = dict(rule=rule, ratio=round(GOLDEN, 3), growth=round(growth, 3), sizes=sizes,
                        counts=counts, closed=closed)
-    return layout
+    return grown(layout, style)   # Packed: drawn a little larger, overlapping
 
 
 def grown(layout, style):
@@ -522,6 +620,8 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
                 for m, x, y in plan:
                     layout.add(m, 'filler', x, y, size, 0, False, 0)
                 break
+    layout.math = dict(rule='grid', kind='mirror' if mirrored else kind, cells=cells,
+                       step=round(cell, 3), mains=len(mains), accents=len(fillers))
     return layout
 
 
@@ -616,6 +716,8 @@ def build_diagonal(motifs, scale=1.0, density=0.0, drop=0.4, choice=0, mirror=No
             layout.add(motif, 'medium', x, y, own / motif.size, 0, flip, 0)
             layout.items[-1]['size'] = min(own, 0.9)
             layout.items[-1]['zy'] = True
+    layout.math = dict(rule='columns' if mirror else 'diagonal', columns=n, rows=m,
+                       drop=round(s, 3), turn=a, mirror=mirror, size=round(size, 3))
     return layout
 
 
@@ -672,7 +774,7 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
     single = rng.random() < 0.5                 # one motif per band, or all mixed
     source = shuffled_cycle(mains, rng)
     accent = shuffled_cycle(fillers, rng) if fillers else None
-    lines = []
+    lines, counts = [], []
     for b, (yc, h, is_accent) in enumerate(bands):
         cap = (0.72 if is_accent else 0.86) * h * (0.8 if turning else 1.0)
         n = max(1, round(1.0 / (cap * (1.7 if is_accent else 1.15) * gap_factor())))
@@ -698,8 +800,11 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
                        ((i + 0.5) / n + offset) % 1.0, y, size, angle, flip, 1)
         if is_accent:
             lines += [(yc - h / 2 + shift) % 1.0, (yc + h / 2 + shift) % 1.0]
+        counts.append(n)
     if lines and rng.random() < 0.5:             # ribbons: thin lines along the accents
         layout.strokes = dict(kind='lines', ys=lines, width=0.0035)
+    layout.math = dict(rule='stripe', bands=len(bands), accents=sum(b[2] for b in bands),
+                       counts=counts, single=single)
     return layout
 
 
@@ -756,6 +861,8 @@ def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
     if fillers:
         add_accents(layout, fillers, nodes, limit, rng.randrange(len(fillers)))
     layout.strokes = spec
+    layout.math = dict(rule='framework', kind=kind, m=spec['m'], cells=len(cells),
+                       accents=len(nodes) if fillers else 0)
     return layout
 
 

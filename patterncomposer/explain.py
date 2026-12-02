@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from .config import KIND_LABELS, LAYOUTS, R2, STYLES
+from .config import KIND_LABELS, LAYOUTS, R2, STYLES, WALLPAPER, WALLPAPER_TEXT
 from .mosaic import MOSAIC_WEIGHTS
 from .scoring import WEIGHTS
 
@@ -48,11 +48,58 @@ def _placement(result):
                 'smaller ones into the widest gaps'
                 + (f"; {math_['closed']} more of the smallest size close the last holes"
                    if math_.get('closed') else ''))
+    kind = result.get('kind')
+    if style == 'symmetry' and kind in WALLPAPER:
+        return (f'Wallpaper group {kind}: {WALLPAPER_TEXT[kind]}; every placement repeated '
+                f'{len(WALLPAPER[kind])} times on the tile; large by best of 60 spots, '
+                'medium into the widest gaps, small into the holes, each with all its copies')
+    if math_.get('rule') == 'scatter':
+        hole = STYLES.get(style, STYLES['dense'])['hole'] * 0.75
+        sizes = ('sizes large, x0.618, x0.382 (golden ratio)' if math_['sizes'] == 'golden'
+                 else 'sizes large, x0.63, x0.28')
+        heroes = ('large on a Fibonacci lattice (x step 0.618, y step 1/n)'
+                  if math_['heroes'] == 'golden'
+                  else 'large by best of 60 random spots (farthest from the others)')
+        small = {'ring': 'small first around every large one, turning by the golden angle '
+                         '137.5°',
+                 'blue': 'small first by blue noise (no two closer than 1.6 x their size)',
+                 'holes': 'small'}[math_['small']]
+        return (f'Placement: {sizes}; {heroes}; medium into the widest gaps; {small} '
+                f'into every hole wider than {round(100 * hole, 1)}% of the tile')
     if style in SCATTER:
         hole = STYLES.get(style, STYLES['dense'])['hole'] * 0.75
         return ('Placement: large by best of 60 random spots (farthest from the others); '
                 'medium into the widest gaps; small into every hole wider than '
                 f'{round(100 * hole, 1)}% of the tile, the motif whose nearest copy is farthest')
+    rule = math_.get('rule')
+    if rule == 'grid':
+        kind = {'halfdrop': 'half drop (every other column down by half a step)',
+                'brick': 'half brick (every other row across by half a step)',
+                'straight': 'full drop (straight rows and columns)',
+                'mirror': 'full drop, mirrored in 2 x 2 blocks'}[math_['kind']]
+        step = math_['step']
+        return (f"Lattice: {kind}; {math_['cells']} x {math_['cells']} cells, step "
+                f"{step:.3f} of the tile; {math_['mains']} main motifs in turn, same painted "
+                'area each' + (f"; a small motif in every gap ({math_['accents']} kinds)"
+                               if math_['accents'] else ''))
+    if rule in ('diagonal', 'columns'):
+        line = (f"Lattice: {math_['columns']} columns x {math_['rows']} rows, steps "
+                f"{1 / math_['columns']:.3f} x {1 / math_['rows']:.3f} of the tile; every "
+                f"next column {math_['drop']:.3f} of the tile down")
+        if rule == 'diagonal':
+            line += f"; motifs turn by {math_['turn']} per column"
+        if math_.get('mirror'):
+            line += f"; every other {math_['mirror']} mirrored"
+        return line + f"; motif size {math_['size']:.2f}"
+    if rule == 'framework':
+        return (f"Framework: {math_['kind']}, {math_['m']} across; one motif in each of "
+                f"{math_['cells']} cells" + (f", {math_['accents']} accents on the crossings"
+                                             if math_['accents'] else ''))
+    if rule == 'stripe':
+        counts = ' / '.join(str(c) for c in math_['counts'])
+        return (f"Stripes: {math_['bands']} bands ({math_['accents']} narrow accent bands); "
+                f"motifs per band {counts}; "
+                + ('one motif per band' if math_['single'] else 'motifs mixed in every band'))
     return 'Placement: ordered lattice, positions set by the repeat'
 
 
