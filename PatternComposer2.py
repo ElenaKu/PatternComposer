@@ -1514,6 +1514,7 @@ def build_trailing(roles, rng, scale=1.0, rotation='auto'):
 # Morris (after William Morris): Packed density, but the motifs follow an
 # invisible structure instead of falling at random. Wave 0..1 (browser slider)
 MORRIS_WAVE = 0.6
+GROW = 1.22                 # Morris: motifs drawn this much larger than placed
 
 
 def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
@@ -1526,11 +1527,11 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
         turned with the curve, so the eye follows the line;
       * hierarchy and even density: the gaps are then filled largest-first,
         mirrored, and every motif is drawn 22 % larger than placed (like Packed),
-        so they overlap and little background shows.
+        so they overlap and little background shows;
+      * tails: a motif marked "bottom / top end hidden" gets another motif
+        over that end (its head on the stem), and is drawn under it.
     One cell repeats m x m times and the curves are periodic: seamless."""
     layout = Layout('lattice')
-    if any(m.tuck for pool in roles.values() for m in pool):
-        layout.note = 'ends'
     motifs = list(dict.fromkeys(roles['hero'] + roles['medium'] + roles['filler']))
     mains, fillers = main_pools(roles)
     m = max(1, round(1.4 / scale))
@@ -1577,7 +1578,34 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
             return False
         for x, y, a, f in spots:
             layout.add(motif, role, x, y, s, a, f, 1)
+        placed.append((motif, cx, cy, s))
         return True
+
+    placed = []                         # (motif, x, y, size) in cell 0, left half
+
+    def cover_tails(start):
+        """A motif over the hidden end of every marked motif placed since
+        `start` (its head on the stem); covers with ends of their own chain on."""
+        covers = [mo for mo in motifs if not mo.tuck] or motifs
+        pool = shuffled_cycle(covers, rng)
+        for motif, cx, cy, s in placed[start:]:
+            if not motif.tuck:
+                continue
+            size_px = max(3, round(s * GROW * GRID))      # as it will be drawn
+            tip, (ox, oy) = motif.tip(size_px, False)
+            cols = np.nonzero(tip.any(axis=0))[0]
+            width = (cols[-1] - cols[0] + 1) / GRID if len(cols) else 0.03
+            cover = next(pool)
+            size = float(np.clip(3.2 * width / GROW, 0.35 * hero, 0.6 * hero))
+            # the upper (lower) part of the cover lies on a bottom (top) end
+            down = 0.2 * size * GROW if motif.tuck == 'bottom' else -0.2 * size * GROW
+            tx = cx + ox / GRID / u
+            ty = cy + (oy / GRID + down) / u
+            angle = 0
+            if turning and not cover.fixed and not (rotation == 'auto' and cover.upright):
+                angle = int(rng.choice((-15, 0, 15))) % 360
+            place(cover, 'medium', tx if tx <= 0.5 else 1.0 - tx, ty % 1.0, size, angle,
+                  False)
 
     # 1. large motifs on the bends of the meander (where it turns back)
     ys = np.linspace(0, 1, 400, endpoint=False)
@@ -1592,6 +1620,11 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
         motif = next(hero_pool)
         size = equal_size(motif, 0.85 * hero, 1.1 * hero)
         place(motif, 'hero', xs[i], ys[i], size, angle_for(motif, ys[i]), False)
+    for _ in range(3):                  # tails of the large motifs (and of their covers)
+        before = len(placed)
+        cover_tails(0 if _ == 0 else mark)
+        mark = before
+    mid_start = len(placed)
     # 2. medium motifs along the curve, between the bends, leaning with it
     mid_pool = shuffled_cycle(motifs, rng)
     steps = max(2, round(1.0 / (0.55 * hero / u)))
@@ -1603,6 +1636,8 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
             size = equal_size(motif, shrink * hero, 0.8 * hero)
             if place(motif, 'medium', curve(y), y, size, angle_for(motif, y), True):
                 break
+    start = len(placed)
+    cover_tails(mid_start)              # tails of the medium ones
     # 3. fill the gaps, largest first, mirrored, until little is left
     small_pool = shuffled_cycle(fillers or motifs, rng)
     floor = 0.026 * GRID
@@ -1628,6 +1663,8 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
             if any(place(motif, role, cx, cy, size * k, angle, True)
                    for k in (1.0, 0.8, 0.62, 0.48)):
                 done = True
+                if motif.tuck:
+                    cover_tails(len(placed) - 1)
                 break
         if not done:                        # nothing fits here: leave this spot
             yy, xx = np.ogrid[:GRID, :GRID]
@@ -1635,8 +1672,80 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
                     + np.minimum(abs(xx - gx), GRID - abs(xx - gx)) ** 2) <= (0.5 * r) ** 2
             layout.blocked |= near
     for item in layout.items:          # drawn larger than placed, as in Packed
-        item['size'] = min(item['size'] * 1.22, 0.9)
+        item['size'] = min(item['size'] * GROW, 0.9)
+    hide_tails(layout, {mo.index: mo for mo in motifs},
+               [mo for mo in motifs if not mo.tuck] or motifs, rng)
     return layout
+
+def hide_tails(layout, by_index, covers=None, rng=None):
+    """Every motif marked "bottom / top end hidden" is drawn under the motifs
+    that cover its end (render_tile cuts away what they paint over). covers:
+    motifs to put over an end nothing covers yet (one more try). Ends still
+    uncovered stay visible; layout.misses counts them."""
+    def grid_of(item, kind):
+        motif = by_index[item['motif']]
+        size_px = max(3, round(item['size'] * GRID / motif.size))
+        if kind == 'tip':
+            mask = motif.tip(size_px, item['flip'])[0]
+        else:
+            mask = motif.mask(size_px, item['angle'], item['flip'])
+        grid = np.zeros((GRID, GRID), bool)
+        grid[wrap_index(mask, item['x'] * GRID, item['y'] * GRID)] |= mask
+        return grid
+
+    for attempt in range(4):
+        masks = [grid_of(item, 'mask') for item in layout.items]
+        missed = []
+        for i, item in enumerate(layout.items):
+            motif = by_index[item['motif']]
+            if not motif.tuck:
+                continue
+            tip = grid_of(item, 'tip')
+            need = tip.sum()
+            hosts, covered = [], np.zeros_like(tip)
+            for j, other in enumerate(masks):
+                if j != i and (other & tip).any() \
+                        and i not in layout.items[j].get('under', []):
+                    hosts.append(j)
+                    covered |= other & tip
+            if need and covered.sum() >= 0.75 * need:
+                item['tucked'] = motif.tuck
+                item['under'] = hosts
+                item['z'] = min(layout.items[h]['z'] for h in hosts) - 0.5
+            else:
+                missed.append((i, tip))
+        layout.misses = len(missed)
+        if not missed or attempt == 3 or not covers:
+            break
+        for i, tip in missed:                   # another cover, right on the end
+            item = layout.items[i]
+            ys, xs = np.nonzero(tip)
+            span = (np.ptp(xs) + 1) / GRID
+            cover = rng.choice(covers)
+            size = float(np.clip(4.0 * span, 0.06, 0.6 * item['size']))
+            # tip centre (wrapped mean) and the cover's upper / lower part on it
+            ty = math.atan2(np.sin(2 * math.pi * ys / GRID).mean(),
+                            np.cos(2 * math.pi * ys / GRID).mean()) / (2 * math.pi) % 1.0
+            tx = math.atan2(np.sin(2 * math.pi * xs / GRID).mean(),
+                            np.cos(2 * math.pi * xs / GRID).mean()) / (2 * math.pi) % 1.0
+            down = 0.2 * size if by_index[item['motif']].tuck == 'bottom' else -0.2 * size
+            layout.add(cover, 'filler', tx, (ty + down) % 1.0, size / cover.size, 0,
+                       item['flip'], 0, z=item['z'] + 1)
+    # small motifs whose end is still showing (and that hide no other end): drop them
+    used = {h for item in layout.items for h in item.get('under', [])}
+    drop = {i for i, _ in missed if layout.items[i]['size'] < 0.14 and i not in used}
+    if drop:
+        keep = [i for i in range(len(layout.items)) if i not in drop]
+        new_index = {old: new for new, old in enumerate(keep)}
+        layout.items = [layout.items[i] for i in keep]
+        for item in layout.items:
+            if 'under' in item:
+                item['under'] = [new_index[h] for h in item['under']]
+        layout.misses -= len(drop)
+        missed = [(i, t) for i, t in missed if i not in drop]
+    # a tiny motif's end (a few pixels) does not count
+    if any(layout.items[i if not drop else new_index[i]]['size'] >= 0.06 for i, _ in missed):
+        layout.note = 'untucked'
 
 
 def fill_holes(layout, fillers, style, rng, rotation='auto', symmetry=None, margin_px=1,
@@ -2919,6 +3028,7 @@ class Composer:
 
         def run(layout, kind=None):
             score, detail = score_layout(layout, self.by_index)
+            score -= 4 * getattr(layout, 'misses', 0)        # ends left showing
             return (score, detail, layout.items, None, kind,
                     dict(strokes=layout.strokes, repeat=layout.repeat, note=layout.note))
 
