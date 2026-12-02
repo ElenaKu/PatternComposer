@@ -14,7 +14,7 @@ from PIL import Image
 from . import config
 from .config import (
     CANDIDATES, CF_PX, KIND_LABELS, LAYOUTS, MOTIF_MODES, MOTIF_SIZES, OUTPUT_DIR, PREVIEW_PX,
-    RADIAL, REPEAT_TILE_PX, RESULTS, SETTINGS_FILE, SPACING_RANGE, SYMMETRIES, TILE_PX,
+    RADIAL, REPEAT_TILE_PX, RESULTS, SETTINGS_FILE, SPACING_RANGE, SYMMETRIES, TILE_PX, WALLPAPER, WALLPAPER_SHOWN,
     TILINGS,
 )
 from .color import rgb_to_lab
@@ -166,8 +166,15 @@ class Composer:
                 groups.append(sorted(group, key=lambda c: -c[0]))
             best_of_each(groups)
         elif style_name == 'symmetry':
-            kinds([(name, scatter('dense', name)) for name in SYMMETRIES], CANDIDATES // 4)
-        elif style_name == 'dense' and len(motifs) <= 2 and not any(m.tuck for m in motifs):
+            # wallpaper groups: WALLPAPER_SHOWN of them per Compose, More the next ones
+            names = list(WALLPAPER)
+            self.wallpaper_turn = getattr(self, 'wallpaper_turn', -WALLPAPER_SHOWN) \
+                + WALLPAPER_SHOWN
+            shown = [names[(self.wallpaper_turn + k) % len(names)]
+                     for k in range(WALLPAPER_SHOWN)]
+            kinds([(name, scatter('dense', name)) for name in shown],
+                  max(4, CANDIDATES // WALLPAPER_SHOWN))
+        elif style_name in ('dense', 'airy', 'packed', 'spaced') and len(motifs) <= 2 and not any(m.tuck for m in motifs):
             # one or two motifs: the hierarchy can only come from size, so the
             # sizes go down a golden-ratio ladder instead of three loose roles
             plain(lambda rng: build_ladder(motifs, 'dense', rng, scale, rotation),

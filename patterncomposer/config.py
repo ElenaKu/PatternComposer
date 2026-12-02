@@ -88,10 +88,57 @@ SYMMETRIES = {
     'mirror': 0.80,         # two mirrors, motifs flipped not cut (pmm)
     'rosette': 0.62,        # quarter-turns + mirrors (p4m)
 }
+# The 12 wallpaper groups that fit a square tile, for the Symmetry layout:
+# name -> the copies of one placement, as (x, y, angle, mirrored) maps of the
+# offset from the tile centre (u, v) = (x - 0.5, y - 0.5), the motif angle a
+# and its mirroring f. The tile is one lattice cell; positions wrap around.
+# (The 5 hexagonal groups p3, p3m1, p31m, p6, p6m need a hexagonal cell,
+# which a square tile cannot repeat; Mosaic has p6m and p3m1 as tilings.)
+_I = lambda u, v, a, f: (u, v, a, f)
+_R2 = lambda u, v, a, f: (-u, -v, a + 180, f)                 # half-turn
+_R4 = lambda u, v, a, f: (v, -u, a + 90, f)                   # quarter-turn
+_MX = lambda u, v, a, f: (-u, v, -a, not f)                   # mirror, vertical axis
+_MY = lambda u, v, a, f: (u, -v, 180 - a, not f)              # mirror, horizontal axis
+_GY = lambda u, v, a, f: (-u, v + 0.5, -a, not f)             # glide along y
+_GX = lambda u, v, a, f: (u + 0.5, -v, 180 - a, not f)        # glide along x
+_C = lambda u, v, a, f: (u + 0.5, v + 0.5, a, f)              # centring
+_MA = lambda u, v, a, f: (0.5 - v, 0.5 - u, 270 - a, not f)   # mirror x + y = 1/2
+
+
+def _then(g, h):
+    return lambda u, v, a, f: g(*h(u, v, a, f))
+
+
+_P4 = [_I, _R4, _then(_R4, _R4), _then(_R4, _then(_R4, _R4))]
+WALLPAPER = {
+    'p1': [_I],
+    'p2': [_I, _R2],
+    'pm': [_I, _MX],
+    'pg': [_I, _GY],
+    'cm': [_I, _MX, _C, _then(_C, _MX)],
+    'pmm': [_I, _MX, _MY, _R2],
+    'pmg': [_I, _MX, _GX, _then(_MX, _GX)],
+    'pgg': [_I, _R2, _then(_C, _MY), _then(_C, _MX)],
+    'cmm': [_I, _MX, _MY, _R2, _C, _then(_C, _MX), _then(_C, _MY), _then(_C, _R2)],
+    'p4': _P4,
+    'p4m': _P4 + [_then(r, _MX) for r in _P4],
+    'p4g': _P4 + [_then(r, _MA) for r in _P4],
+}
+WALLPAPER_SIZE = {1: 1.0, 2: 1.0, 4: 0.8, 8: 0.62}
+WALLPAPER_TEXT = {
+    'p1': 'shifts only', 'p2': 'half-turns', 'pm': 'mirrors in one direction',
+    'pg': 'glide mirrors (mirror + half a step)', 'cm': 'mirrors, every other row shifted',
+    'pmm': 'mirrors both ways', 'pmg': 'mirrors one way, glides the other way',
+    'pgg': 'glides both ways', 'cmm': 'mirrors both ways, centred',
+    'p4': 'quarter-turns (pinwheel)', 'p4m': 'quarter-turns + mirrors (rosette)',
+    'p4g': 'quarter-turns + mirrors between the turn centres',
+}
+WALLPAPER_SHOWN = 6         # Symmetry: groups tried per Compose (More: the next ones)
 # radial (medallion) symmetries about the tile centre: name -> (turns, mirrored)
 RADIAL = {'radial6': (6, False), 'mandala6': (6, True), 'mandala8': (8, True)}
 # size factor of every symmetry (Symmetry style ones above + the others)
 SYMMETRY_SIZE = dict(SYMMETRIES, twoway=1.0, radial6=0.62, mandala6=0.50, mandala8=0.42)
+SYMMETRY_SIZE.update({k: WALLPAPER_SIZE[len(v)] for k, v in WALLPAPER.items()})
 KIND_LABELS = {'radial6': 'radial 6', 'mandala6': 'mandala 6', 'mandala8': 'mandala 8'}
 ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}
 # per-motif setting (chosen in the browser, kept in motif_settings.json):
