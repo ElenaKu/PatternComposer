@@ -1,0 +1,167 @@
+"""Local HTTP server for the browser UI."""
+
+import io
+import json
+import re
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+import numpy as np
+
+from .config import DENSITY_RANGE, DROP_RANGE
+from .motifs import fit
+from .layout import ROTATIONS
+from .builders import MORRIS_WAVE
+from .backgrounds import suggest_backgrounds
+
+
+# --------------------------------------------------------------------------
+# Browser UI
+# --------------------------------------------------------------------------
+PAGE = (Path(__file__).resolve().parent / 'web' / 'index.html').read_text(encoding='utf-8')
+
+
+# The browser closed the connection (page reloaded, request cancelled, images
+# replaced while they were still loading). Nothing to answer, nothing broken.
+GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
+
+
+def code_version():
+    """Short commit hash of this program (shown in the page title), e.g. 8181b40."""
+    here = Path(__file__).resolve().parent.parent
+    try:
+        import subprocess
+        out = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=here,
+                             capture_output=True, text=True, timeout=5)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:
+        pass
+    try:                                # no git on PATH: read .git directly
+        head = (here / '.git' / 'HEAD').read_text().strip()
+        if head.startswith('ref: '):
+            ref = head[5:]
+            path = here / '.git' / ref
+            if path.exists():
+                return path.read_text().strip()[:7]
+            for line in (here / '.git' / 'packed-refs').read_text().splitlines():
+                if line.endswith(' ' + ref):
+                    return line[:7]
+        return head[:7]
+    except Exception:
+        return 'unknown'
+
+
+VERSION = code_version()
+
+
+def make_handler(composer):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def handle(self):
+            try:
+                super().handle()
+            except GONE:
+                self.close_connection = True
+
+        def send(self, body, kind='application/json', code=200):
+            if not isinstance(body, bytes):
+                body = (body if isinstance(body, str) else json.dumps(body)).encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            try:
+                if self.path == '/':
+                    self.send(PAGE.replace('@VERSION@', VERSION), 'text/html; charset=utf-8')
+                elif self.path == '/api/motifs':
+                    self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode,
+                                    size=m.size)
+                               for m in composer.motifs])
+                elif self.path.startswith('/thumb/'):
+                    motif = composer.by_index[int(self.path.split('/')[-1])]
+                    with composer.lock:
+                        motif.load()
+                    buffer = io.BytesIO()
+                    fit(motif.small, 160).save(buffer, 'PNG')
+                    self.send(buffer.getvalue(), 'image/png')
+                elif self.path.startswith('/tile/'):
+                    self.send(composer.results[self.path.split('/')[-1]]['preview'],
+                              'image/png')
+                else:
+                    self.send('not found', 'text/plain', 404)
+            except GONE:
+                self.close_connection = True
+            except Exception as error:
+                try:
+                    self.send(str(error), 'text/plain', 500)
+                except GONE:
+                    self.close_connection = True
+
+        def do_POST(self):
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+                with composer.lock:
+                    if self.path == '/api/compose':
+                        scale = min(2.5, max(0.5, float(data.get('scale', 1.0))))
+                        rotation = data.get('rotation', 'auto')
+                        rotation = rotation if rotation in ROTATIONS else 'auto'
+                        bg = 'mesh' if data.get('bg') == 'mesh' else 'flat'
+                        gap = float(data.get('spacing', 0.0))
+                        colors = [c.lower() for c in data.get('colors', [])[:6]
+                                  if isinstance(c, str)
+                                  and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
+                        density = float(np.clip(float(data.get('density', 0.0)),
+                                                *DENSITY_RANGE))
+                        drop = float(np.clip(float(data.get('drop', 0.4)), *DROP_RANGE))
+                        mirror = 'column' if data.get('mirror') == 'column' else 'motif'
+                        stem = data.get('stem') or {}
+                        stem = dict(wave=float(np.clip(float(stem.get('wave', MORRIS_WAVE)), 0, 1)))
+                        self.send(composer.compose(data['ids'], data['style'],
+                                                   scale, rotation, bg, gap, colors,
+                                                   density, drop, mirror, stem,
+                                                   data.get('medallion', 'single')))
+                    elif self.path == '/api/motif':
+                        motif = composer.by_index[int(data['id'])]
+                        if 'mode' in data:
+                            composer.set_mode(motif.index, data.get('mode') or '')
+                        if 'size' in data:
+                            composer.set_size(motif.index, data['size'])
+                        self.send(dict(mode=motif.mode, size=motif.size))
+                    elif self.path == '/api/suggest_bg':
+                        chosen = [composer.by_index[int(i)] for i in data.get('ids', [])]
+                        if not chosen:
+                            raise ValueError('Pick motifs first.')
+                        for m in chosen:
+                            m.load()
+                        self.send(dict(suggestions=suggest_backgrounds(chosen)))
+                    elif self.path == '/api/variants':
+                        colors = [c.lower() for c in data.get('colors', [])[:6]
+                                  if isinstance(c, str)
+                                  and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
+                        self.send(composer.variants(str(data['id']), colors))
+                    elif self.path == '/api/save':
+                        self.send(dict(path=composer.save(data['id'])))
+                    elif self.path == '/api/save_svg':
+                        self.send(dict(path=composer.save_svg(data['id'])))
+                    elif self.path == '/api/creative_fabrica':
+                        self.send(dict(path=composer.creative_fabrica(
+                            [str(i) for i in data.get('ids', [])])))
+                    elif self.path == '/api/save_collection':
+                        self.send(dict(path=composer.save_collection(data['id'])))
+                    else:
+                        self.send(dict(error='unknown request'), code=404)
+            except GONE:
+                self.close_connection = True
+            except Exception as error:
+                try:
+                    self.send(dict(error=str(error)))
+                except GONE:
+                    self.close_connection = True
+
+    return Handler
