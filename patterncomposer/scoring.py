@@ -7,6 +7,7 @@ from scipy import ndimage
 
 from .config import GRID, ORDERED, REPEAT_SHARE
 from .layout import free_distance, torus_delta
+from .analytics import visual_weight
 
 
 # --------------------------------------------------------------------------
@@ -143,13 +144,6 @@ def score_layout(layout, motifs_by_index):
         bad['twins'] = bad['hero_rows'] = bad['hero_spread'] = 0.0
     total = 100.0 - sum(WEIGHTS[k] * float(v) for k, v in bad.items())
     return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
-
-
-def visual_weight(motif):
-    """How much a motif's paint catches the eye: darker and more saturated
-    colours weigh more (lightness L and chroma from its mean Lab colour)."""
-    L, a, b = (float(v) for v in motif.lab)
-    return 0.4 + 0.45 * (100.0 - L) / 100.0 + 0.15 * min(math.hypot(a, b) / 60.0, 1.0)
 
 
 # hue schemes on the colour wheel: sectors (centre offset, width) in degrees,
