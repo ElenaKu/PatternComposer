@@ -6,7 +6,9 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from .config import GRID, MAX_HIDDEN, STYLES, SYMMETRY_SIZE, TIP_SHARE
+from .config import (
+    FILLER_LIMIT, FRACTAL_LEVELS, GOLDEN, GRID, MAX_HIDDEN, R2, STYLES, SYMMETRY_SIZE, TIP_SHARE,
+)
 from .layout import (
     Layout, free_distance, gap_factor, motif_orbit, orbit, pick_angle, torus_delta, torus_dist,
     wrap_index,
@@ -154,9 +156,86 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         tuck_pass(layout, plan, style, rng, margin_px, jitter, same_motif_gap, False)
 
     # 4. fillers: close every hole wider than the style allows
+    #    One small motif must not take over the tile: with fewer than three
+    #    filler motifs the mediums (then the heroes) join them at filler size,
+    #    every hole gets the motif whose nearest copy is farthest away, and the
+    #    fillers never outnumber the other motifs by more than the golden ratio.
     fillers = free(roles['filler']) or free(roles['medium']) or free(roles['hero'])
-    fill_holes(layout, fillers, style, rng, rotation, symmetry, margin_px)
+    pool = list(fillers)
+    for more in (free(roles['medium']), free(roles['hero'])):
+        if len(pool) < 3:
+            pool += [m for m in more if m not in pool]
+    if len(pool) < 2:                   # a single motif: nothing to balance
+        fill_holes(layout, fillers, style, rng, rotation, symmetry, margin_px)
+        return grown(layout, style)
+    limit = max(6, round(FILLER_LIMIT * len(layout.items)))
+    fill_holes(layout, pool, style, rng, rotation, symmetry, margin_px, spread=True,
+               limit=limit)
     return grown(layout, style)
+
+
+def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
+    """Every motif at FRACTAL_LEVELS sizes, each GOLDEN (0.618) times the one
+    before - self-similar, like a fractal. Every level covers about the same
+    area, so it has 1 / GOLDEN ** 2 = 2.6 times the copies of the level above.
+    The largest copies are spread by the R2 quasi-random sequence; every
+    smaller level goes into the widest gaps left, away from its own copies."""
+    layout = Layout('fractal')
+    style = layout.params
+    margin_px = max(1, round(style['margin'] * GRID))
+    base = min(style['hero'] * scale, 0.62)
+    order = motifs[:]
+    rng.shuffle(order)
+    fill = float(np.mean([m.fill for m in motifs]))
+    first = max(2, round(style['coverage'] / FRACTAL_LEVELS / (fill * base ** 2)))
+    ox, oy = rng.random(), rng.random()
+    turn, sizes, counts = 0, [], []
+
+    def same_motif_gap(motif, x, y):
+        gaps = [torus_dist(x, y, it['x'], it['y']) for it in layout.items
+                if it['motif'] == motif.index]
+        return min(gaps) if gaps else 1.0
+
+    for level in range(FRACTAL_LEVELS):
+        size = base * GOLDEN ** level
+        size_px = round(size * GRID)
+        role = ('hero', 'medium', 'filler')[min(level, 2)]
+        placed = 0
+        for i in range(round(first / GOLDEN ** (2 * level))):
+            motif = order[turn % len(order)]
+            turn += 1
+            best = None
+            if level == 0:
+                x, y = (ox + (i + 1) * R2[0]) % 1.0, (oy + (i + 1) * R2[1]) % 1.0
+                for _try in range(6):
+                    angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+                    points = motif_orbit(motif, None, x, y, angle, flip, size, rotation)
+                    if layout.orbit_fits(motif, size_px, points, margin_px):
+                        best = (0.0, points)
+                        break
+            else:
+                distance = free_distance(layout.blocked)
+                ys, xs = np.nonzero(distance >= 0.33 * size_px)
+                if not len(ys):
+                    break
+                weights = distance[ys, xs] ** 2
+                for p in rng.choices(range(len(ys)), weights=weights.tolist(), k=24):
+                    x, y = (xs[p] + 0.5) / GRID, (ys[p] + 0.5) / GRID
+                    angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+                    points = motif_orbit(motif, None, x, y, angle, flip, size, rotation)
+                    if not layout.orbit_fits(motif, size_px, points, margin_px):
+                        continue
+                    value = min(same_motif_gap(motif, x, y), 0.45) \
+                        + 0.5 * distance[ys[p], xs[p]] / GRID
+                    if best is None or value > best[0]:
+                        best = (value, points)
+            if best:
+                layout.add_orbit(motif, role, best[1], size, margin_px)
+                placed += 1
+        sizes.append(round(size, 3))
+        counts.append(placed)
+    layout.math = dict(rule='fractal', ratio=round(GOLDEN, 3), sizes=sizes, counts=counts)
+    return layout
 
 
 def grown(layout, style):
@@ -877,19 +956,40 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
 
 
 def fill_holes(layout, fillers, style, rng, rotation='auto', symmetry=None, margin_px=1,
-               hole_factor=0.75):
-    """Fillers into every hole wider than the style allows (widest hole first)."""
+               hole_factor=0.75, spread=False, limit=None):
+    """Fillers into every hole wider than the style allows (widest hole first).
+
+    spread: instead of taking the fillers in turn, every hole gets the motif
+    whose nearest copy is farthest from it (the least used one on a tie), so the
+    same small motif never crowds one area. limit: at most this many fillers."""
     order = fillers[:]
     rng.shuffle(order)
     source = itertools.cycle(order)
     dead = np.zeros((GRID, GRID), bool)
+    used = {m.index: 0 for m in fillers}
+    start = len(layout.items)
+    if spread:                          # copies placed already count too
+        for it in layout.items:
+            if it['motif'] in used:
+                used[it['motif']] += 1
+
+    def farthest(cx, cy):
+        def value(motif):
+            gaps = [torus_dist(cx, cy, it['x'], it['y']) for it in layout.items
+                    if it['motif'] == motif.index]
+            return min(min(gaps), 0.35) if gaps else 0.35
+        return max(order, key=lambda m: value(m) - 0.03 * used[m.index]
+                   + rng.uniform(0, 0.01))
+
     for _ in range(70):
+        if limit is not None and len(layout.items) - start >= limit:
+            break
         distance = free_distance(layout.blocked | dead)
         y, x = np.unravel_index(np.argmax(distance), distance.shape)
         hole = 2 * distance[y, x] / GRID
         if hole < style['hole'] * hole_factor:
             break
-        first = next(source)
+        first = farthest((x + 0.5) / GRID, (y + 0.5) / GRID) if spread else next(source)
         # a motif the user made bigger keeps its size (never shrunk to a hole
         # that is too small); then a plain-sized filler gets the hole instead
         plain_size = [m for m in fillers if m.size <= 1.05 and m is not first]
@@ -906,6 +1006,7 @@ def fill_holes(layout, fillers, style, rng, rotation='auto', symmetry=None, marg
                 points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size, rotation)
                 if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
                     layout.add_orbit(motif, 'filler', points, size, margin_px)
+                    used[motif.index] += len(points)
                     placed = True
                     break
                 size *= 0.88

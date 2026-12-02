@@ -157,6 +157,7 @@ class Layout:
         self.region = region                    # cells motifs may use (None: all)
         self.strokes = None                     # lines drawn under the motifs
         self.repeat = 'xy'                      # 'xy' seamless, 'x' border, 'none'
+        self.math = None                        # how it was built (shown under the preview)
         self.occupied = np.zeros((GRID, GRID), bool)
         self.blocked = np.zeros((GRID, GRID), bool) if region is None \
             else ~region                         # occupied + margins

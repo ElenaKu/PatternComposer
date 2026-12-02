@@ -87,6 +87,9 @@ def tile_mask(occupied, tiling):
                     np.floor(sx * GRID).astype(int) % GRID]
 
 
+MOSAIC_WEIGHTS = dict(slivers=40, holes=25, density=20, coverage=15)
+
+
 def score_mosaic(mask):
     """Mirrors cut motifs: reject slivers, holes and uneven density."""
     coverage = max(float(mask.mean()), 1e-6)
@@ -105,8 +108,7 @@ def score_mosaic(mask):
                holes=np.clip((hole - 0.12) / 0.12, 0, 1.5),
                density=np.clip(blur.std() / coverage / 0.36, 0, 1.5),
                coverage=np.clip(abs(coverage - 0.5) / 0.3, 0, 1.5))
-    weights = dict(slivers=40, holes=25, density=20, coverage=15)
-    total = 100.0 - sum(weights[k] * float(v) for k, v in bad.items())
+    total = 100.0 - sum(MOSAIC_WEIGHTS[k] * float(v) for k, v in bad.items())
     return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
 
 

@@ -22,10 +22,11 @@ from .motifs import scan_folder
 from .layout import assign_roles
 from .builders import (
     LATTICES, MORRIS_WAVE, build_border, build_diagonal, build_grid, build_lattice,
-    build_medallion, build_morris, build_placement, build_scatter, build_stripe,
+    build_fractal, build_medallion, build_morris, build_placement, build_scatter, build_stripe,
     build_trailing,
 )
 from .scoring import score_layout
+from .explain import describe
 from .backgrounds import pick_backgrounds, suggest_backgrounds
 from .strokes import stroke_color
 from .collection import (
@@ -122,7 +123,8 @@ class Composer:
         def run(layout, kind=None):
             score, detail = score_layout(layout, self.by_index)
             return (score, detail, layout.items, None, kind,
-                    dict(strokes=layout.strokes, repeat=layout.repeat, note=layout.note))
+                    dict(strokes=layout.strokes, repeat=layout.repeat, note=layout.note,
+                         math=layout.math))
 
         def best_of_each(groups):
             # winner of every kind first, then the runners-up
@@ -167,6 +169,8 @@ class Composer:
             kinds([(name, scatter('dense', name)) for name in SYMMETRIES], CANDIDATES // 4)
         elif style_name in ('dense', 'airy', 'packed', 'spaced'):
             plain(scatter(style_name))
+        elif style_name == 'fractal':
+            plain(lambda rng: build_fractal(motifs, rng, scale, rotation), CANDIDATES // 4)
         elif style_name == 'tossed':
             plain(scatter('dense', rot='off' if rotation == 'off' else 'free'))
         elif style_name == 'oneway':
@@ -226,7 +230,8 @@ class Composer:
                           detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
                           stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
                           if strokes else None, motifs=[m.index for m in motifs],
-                          mesh=random.getrandbits(31) if bg == 'mesh' else None)
+                          mesh=random.getrandbits(31) if bg == 'mesh' else None,
+                          math=extra.get('math'))
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
             result['preview'] = buffer.getvalue()
@@ -234,7 +239,8 @@ class Composer:
             kind_label = KIND_LABELS.get(kind, kind)
             label = f'{kind_label} {round(score)}' if kind else str(round(score))
             output.append(dict(id=key, score=round(score), label=label, background=name,
-                               repeat=result['repeat']))
+                               repeat=result['repeat'],
+                               info=describe(result, self.by_index)))
         warning = ''
         if 'untucked' in notes:
             names = ', '.join(m.name for m in motifs if m.tuck)

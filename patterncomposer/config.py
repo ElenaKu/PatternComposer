@@ -45,12 +45,15 @@ STYLES = {
     # collection blender: one small motif tossed sparsely, all about the same size
     'blender': dict(coverage=0.13, hero=0.10, medium=0.095, filler=0.085,
                     margin=0.06, hole=0.30),
+    # fractal: every motif at several sizes, each one GOLDEN times the one before
+    'fractal': dict(coverage=0.50, hero=0.34, medium=0.21, filler=0.13,
+                    margin=0.012, hole=0.11),
 }
 ORDERED = ('grid', 'stripe', 'lattice', 'trailing', 'diagonal')
 # every layout in the browser: key -> label (the key is also the saved file's style)
 LAYOUTS = {
     'dense': 'Dense', 'airy': 'Airy', 'packed': 'Packed', 'spaced': 'Spaced',
-    'tossed': 'Tossed', 'oneway': 'One-way', 'twoway': 'Two-way',
+    'tossed': 'Tossed', 'oneway': 'One-way', 'twoway': 'Two-way', 'fractal': 'Fractal',
     'grid': 'Grid', 'fulldrop': 'Full drop', 'halfdrop': 'Half drop',
     'brick': 'Half brick', 'mirror': 'Mirror', 'diagonal': 'Diagonal',
     'columns': 'Columns', 'symmetry': 'Symmetry',
@@ -58,6 +61,17 @@ LAYOUTS = {
     'trailing': 'Trailing', 'morris': 'Morris', 'border': 'Border', 'medallion': 'Medallion',
 }
 SQRT3 = math.sqrt(3.0)
+# golden ratio: the size step of the Fractal layout; fillers never outnumber the
+# other motifs by more than 1 / GOLDEN; one motif should not be more than
+# REPEAT_SHARE of all copies on a tile (see the score)
+GOLDEN = (math.sqrt(5.0) - 1.0) / 2.0          # 0.618
+FILLER_LIMIT = 1.0 / GOLDEN                    # 1.618
+REPEAT_SHARE = 1.0 - GOLDEN                    # 0.382
+FRACTAL_LEVELS = 4
+# R2 quasi-random sequence: point i = i * R2 (mod 1). The 2-D relative of the
+# golden-ratio sequence (built on the plastic number 1.3247): points fill the
+# tile evenly, without clumps, holes or rows.
+R2 = (0.7548776662466927, 0.5698402909980532)
 # Mosaic (kaleidoscope) tilings, Repper-style: a piece of a scattered layout is
 # mirrored over the plane. name: (period x, period y, source size per unit)
 TILINGS = {

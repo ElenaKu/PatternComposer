@@ -5,13 +5,18 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from .config import GRID, ORDERED
+from .config import GRID, ORDERED, REPEAT_SHARE
 from .layout import free_distance, torus_delta
 
 
 # --------------------------------------------------------------------------
 # Quality score (0..100) - the design rules live here
 # --------------------------------------------------------------------------
+# points taken off the 100 for each rule broken completely
+WEIGHTS = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
+               hero_spread=8, hero_rows=6, coverage=6, hierarchy=4, repeats=10)
+
+
 def score_layout(layout, motifs_by_index):
     style = layout.params
     items, occupied = layout.items, layout.occupied
@@ -93,13 +98,21 @@ def score_layout(layout, motifs_by_index):
     bad['coverage'] = np.clip(abs(coverage - style['coverage']) / style['coverage'] / 0.4,
                               0, 1.5)
     bad['hierarchy'] = 0.0
-    if not is_grid:
+    if not is_grid and layout.style != 'fractal':     # fractal: equal area per level
         share = areas[heroes].sum() / areas.sum() if heroes else 0.0
         bad['hierarchy'] = np.clip(max(0.40 - share, share - 0.60, 0) / 0.3, 0, 1)
 
+    # repeats: one motif must not take over the tile. With n motifs an even
+    # mix gives each 1 / n of the copies; more than REPEAT_SHARE (and more than
+    # 1.5 times the even share) is penalised.
+    bad['repeats'] = 0.0
+    kinds = len(set(ids.tolist()))
+    if not is_grid and kinds > 1:
+        top = np.bincount(ids).max() / len(ids)
+        allowed = max(REPEAT_SHARE, 1.5 / kinds)
+        bad['repeats'] = np.clip((top - allowed) / 0.25, 0, 1)
+
     if layout.symmetry:
         bad['twins'] = bad['hero_rows'] = bad['hero_spread'] = 0.0
-    weights = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
-                   hero_spread=8, hero_rows=6, coverage=6, hierarchy=4)
-    total = 100.0 - sum(weights[k] * float(v) for k, v in bad.items())
+    total = 100.0 - sum(WEIGHTS[k] * float(v) for k, v in bad.items())
     return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}

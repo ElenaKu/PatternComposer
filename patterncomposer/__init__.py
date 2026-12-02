@@ -26,10 +26,18 @@ composed_patterns/motif_settings.json):
     click one to put it first in My colours and compose with it
   * quality score: holes, stripes ("tracking"), density, repeats of the same
     motif side by side, colour balance, hero spacing, size hierarchy
+    and one motif taking over the tile (more than 38 % of all copies)
+  * small motifs: with fewer than three of them the medium motifs join in at
+    small size; every hole gets the motif whose nearest copy is farthest
+  * under every result: the math behind it (copies per motif, sizes and
+    their ratios, angles, placement rule, what the score lost points for)
 
 Layouts (the buttons on the left):
   Scatter    Dense, Airy, Packed (allover, motifs overlap), Spaced (sparse),
              Tossed (turned every way), One-way (directional), Two-way (up/down)
+             Fractal (every motif at four sizes, each 0.618 - the golden ratio -
+             of the one before; the largest are spread by the R2 quasi-random
+             sequence, the smaller ones go into the widest gaps)
   Repeat     Grid (picked by score), Full drop, Half drop, Half brick, Mirror,
              Diagonal (selected motifs in turn, upright, dense diagonal rows: the lower motif
              covers the stem of the one above; sliders Density and Drop),
