@@ -41,7 +41,8 @@ Layouts (the buttons on the left):
              like a Morris print: mirrored in pairs, large motifs on the bends of an
              invisible meander, medium ones along it, small ones in the gaps; Wave)
   Placed     Border (band along one edge, repeats left-right) / placement
-             (one bouquet), Medallion (radial mandala, a single image)
+             (one bouquet), Medallion (radial mandala: a single image, or Repeat
+             Grid / Half drop: repeated seamlessly, small motifs in the gaps)
   Collection hero print + coordinates in one palette taken from the motifs:
              Hero (all motifs; ogee / allover / half drop / diamond / scale /
              airy in turn), Blender (the simplest motif tossed sparsely),
@@ -82,6 +83,7 @@ Usage:
 """
 
 import io
+import itertools
 import json
 import math
 import random
@@ -916,38 +918,7 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
 
     # 4. fillers: close every hole wider than the style allows
     fillers = free(roles['filler']) or free(roles['medium']) or free(roles['hero'])
-    source = cycle(fillers)
-    dead = np.zeros((GRID, GRID), bool)
-    for _ in range(70):
-        distance = free_distance(layout.blocked | dead)
-        y, x = np.unravel_index(np.argmax(distance), distance.shape)
-        hole = 2 * distance[y, x] / GRID
-        if hole < style['hole'] * 0.75:
-            break
-        first = next(source)
-        # a motif the user made bigger keeps its size (never shrunk to a hole
-        # that is too small); then a plain-sized filler gets the hole instead
-        plain_size = [m for m in fillers if m.size <= 1.05 and m is not first]
-        tries = [first] + ([rng.choice(plain_size)] if first.size > 1.05 and plain_size
-                           else [])
-        placed = False
-        for motif in tries:
-            low = style['filler'] * (0.7 if motif.size <= 1.05 else 0.85)
-            size = float(np.clip(hole * 0.95 / min(motif.size, 1.0), low,
-                                 style['filler'] * 1.5))
-            for _try in range(5 if motif.size <= 1.05 else 2):
-                angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
-                cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
-                points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size, rotation)
-                if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
-                    layout.add_orbit(motif, 'filler', points, size, margin_px)
-                    placed = True
-                    break
-                size *= 0.88
-            if placed:
-                break
-        if not placed:
-            dead[max(0, y - 2):y + 3, max(0, x - 2):x + 3] = True
+    fill_holes(layout, fillers, style, rng, rotation, symmetry, margin_px)
     return grown(layout, style)
 
 
@@ -1668,6 +1639,45 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
     return layout
 
 
+def fill_holes(layout, fillers, style, rng, rotation='auto', symmetry=None, margin_px=1,
+               hole_factor=0.75):
+    """Fillers into every hole wider than the style allows (widest hole first)."""
+    order = fillers[:]
+    rng.shuffle(order)
+    source = itertools.cycle(order)
+    dead = np.zeros((GRID, GRID), bool)
+    for _ in range(70):
+        distance = free_distance(layout.blocked | dead)
+        y, x = np.unravel_index(np.argmax(distance), distance.shape)
+        hole = 2 * distance[y, x] / GRID
+        if hole < style['hole'] * hole_factor:
+            break
+        first = next(source)
+        # a motif the user made bigger keeps its size (never shrunk to a hole
+        # that is too small); then a plain-sized filler gets the hole instead
+        plain_size = [m for m in fillers if m.size <= 1.05 and m is not first]
+        tries = [first] + ([rng.choice(plain_size)] if first.size > 1.05 and plain_size
+                           else [])
+        placed = False
+        for motif in tries:
+            low = style['filler'] * (0.7 if motif.size <= 1.05 else 0.85)
+            size = float(np.clip(hole * 0.95 / min(motif.size, 1.0), low,
+                                 style['filler'] * 1.5))
+            for _try in range(5 if motif.size <= 1.05 else 2):
+                angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+                cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
+                points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size, rotation)
+                if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
+                    layout.add_orbit(motif, 'filler', points, size, margin_px)
+                    placed = True
+                    break
+                size *= 0.88
+            if placed:
+                break
+        if not placed:
+            dead[max(0, y - 2):y + 3, max(0, x - 2):x + 3] = True
+
+
 def band_region(y0, y1):
     ys = (np.arange(GRID) + 0.5) / GRID
     return np.repeat(((ys >= y0) & (ys <= y1))[:, None], GRID, axis=1)
@@ -1706,11 +1716,52 @@ def build_placement(roles, rng, scale=1.0, rotation='auto'):
     return layout
 
 
-def build_medallion(roles, rng, symmetry, scale=1.0, rotation='auto'):
-    """Medallion / mandala: radial symmetry about the centre (not a repeat)."""
-    layout = build_scatter(roles, 'dense', rng, symmetry, scale, rotation,
-                           region=disc_region(0.46), centre=True)
-    layout.repeat = 'none'
+# Medallion in a seamless repeat: medallion radius (tile units) and where the
+# copies go - 'grid' one per tile (straight rows), 'halfdrop' one in the middle
+# and one on the corners (every other column drops by half)
+MEDALLION_REPEATS = {'grid': (0.40, [(0.0, 0.0)]),
+                     'halfdrop': (0.30, [(0.0, 0.0), (0.5, 0.5)])}
+
+
+def build_medallion(roles, rng, symmetry, scale=1.0, rotation='auto', repeat='single'):
+    """Medallion / mandala: radial symmetry about the centre. 'single': one
+    image (not a repeat); 'grid' / 'halfdrop': the medallion repeated seamlessly,
+    small motifs fill the gaps between the medallions."""
+    if repeat not in MEDALLION_REPEATS:
+        layout = build_scatter(roles, 'dense', rng, symmetry, scale, rotation,
+                               region=disc_region(0.46), centre=True)
+        layout.repeat = 'none'
+        return layout
+    radius, offsets = MEDALLION_REPEATS[repeat]
+    shrink = radius / 0.46                      # motifs scale with the medallion
+    medallion = build_scatter(roles, 'dense', rng, symmetry, scale * shrink, rotation,
+                              region=disc_region(radius), centre=True)
+    layout = Layout('dense')
+    style = dict(layout.params)
+    style['filler'] = min(style['filler'] * scale * max(shrink, 0.8), 0.62)
+    margin_px = max(1, round(style['margin'] * GRID))
+    everyone = roles['hero'] + roles['medium'] + roles['filler']
+    by_index = {m.index: m for m in everyone}
+    count = len(medallion.items)
+    for n, (ox, oy) in enumerate(offsets):
+        for it in medallion.items:
+            motif = by_index[it['motif']]
+            layout.add(motif, it['role'], it['x'] + ox, it['y'] + oy,
+                       it['size'] / motif.size, it['angle'], it['flip'], margin_px,
+                       z=it['z'], tucked=bool(it.get('tucked')),
+                       under=[u + n * count for u in it.get('under', [])])
+    # the gaps between the medallions: small motifs, the widest gap first
+    fillers = [m for m in roles['filler'] if not m.tuck] or \
+        [m for m in roles['medium'] + roles['hero'] if not m.tuck]
+    if fillers:
+        # only between the medallions (never inside one), mirrored about the
+        # middle of the tile so the gaps look alike, and kept light
+        disc = disc_region(radius + 0.02)
+        for ox, oy in offsets:
+            layout.blocked |= np.roll(disc, (round(oy * GRID), round(ox * GRID)), (0, 1))
+        style['hole'] *= 1.3
+        fill_holes(layout, fillers, style, rng, rotation, 'mirror', margin_px, 1.0)
+    layout.note = medallion.note
     return layout
 
 
@@ -2839,7 +2890,8 @@ class Composer:
         return size
 
     def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
-                colors=(), density=0.0, drop=0.4, mirror='motif', stem=None):
+                colors=(), density=0.0, drop=0.4, mirror='motif', stem=None,
+                medallion='single'):
         global spacing
         spacing = float(np.clip(gap, *SPACING_RANGE))
         motifs = []
@@ -2950,7 +3002,7 @@ class Composer:
                   CANDIDATES // 4)
         else:                                               # medallion
             kinds([(name, lambda rng, n=name: build_medallion(roles, rng, n, scale,
-                                                              rotation))
+                                                              rotation, medallion))
                    for name in RADIAL], CANDIDATES // 5)
         if not scored or not scored[0][2]:
             raise ValueError('Nothing could be placed with these motifs and settings. '
@@ -3480,8 +3532,8 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .t:hover .msize,.msize.set{opacity:1}.msize.set{background:#c2552d;color:#fff}
 .msize i{display:none;font-style:normal;font-weight:bold;padding:0 4px;cursor:pointer}.t:hover .msize i{display:inline}.msize i:hover{background:#0002;border-radius:4px}.msize b{font-weight:normal}
 #gapv,.sv{width:62px;min-width:62px;text-align:right;color:#26221d}
-.row.dens,.row.drop,.row.mir,.row.stem{display:none}
-body.morris .row.stem{display:flex}
+.row.dens,.row.drop,.row.mir,.row.stem,.row.med{display:none}
+body.morris .row.stem,body.medallion .row.med{display:flex}
 body.diagonal .row.dens,body.columns .row.dens,body.diagonal .row.drop,body.columns .row.mir{display:flex}
 body.diagonal #gaprow,body.columns #gaprow{display:none}
 .row input[type=range]{flex:1;accent-color:#7a7266}
@@ -3532,11 +3584,12 @@ button:disabled{opacity:.45;cursor:default}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@</div>
-<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: Packed laid out like a William Morris print: mirrored in pairs (turnover), large motifs on the bends of an invisible meander, medium ones along it, small ones fill the gaps">Morris</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: Packed laid out like a William Morris print: mirrored in pairs (turnover), large motifs on the bends of an invisible meander, medium ones along it, small ones fill the gaps">Morris</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image or repeated as a pattern (Repeat below)">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row dens" title="How close the motifs are (Airy leaves background, Dense overlaps more)"><b>Density</b><input type="range" id="dens" min="-2" max="2" step="0.5" value="0"><span id="densv" class="sv">Normal</span></div>
 <div class="row drop" title="Diagonal: how far every next column moves down (a share of the step); about 1/2 is a classic half drop, less gives a gentler diagonal"><b>Drop</b><input type="range" id="drop" min="0.15" max="0.85" step="0.05" value="0.4"><span id="dropv" class="sv">40%</span></div>
 <div class="row mir" data-k="mirror" title="Columns: mirror every other motif in a column, or every other column"><b>Mirror</b><div class="opt on" data-v="motif">Each motif</div><div class="opt" data-v="column">Each column</div></div>
+<div class="row med" data-k="medallion" title="Medallion: one image, or the medallion repeated as a seamless pattern (in straight rows, or every other column dropped by half), small motifs fill the gaps"><b>Repeat</b><div class="opt on" data-v="single">Single</div><div class="opt" data-v="grid">Grid</div><div class="opt" data-v="halfdrop">Half drop</div></div>
 <div class="row stem" title="Morris: how far the invisible line the motifs follow meanders (low: almost straight columns, high: a deep ogee)"><b>Wave</b><input type="range" id="stemv" min="0" max="1" step="0.1" value="0.6"><span id="stemvv" class="sv">60%</span></div>
 <div class="row" id="gaprow" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
@@ -3550,7 +3603,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 JPG (300 dpi) for every background">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
+let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
  b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
@@ -3584,7 +3637,7 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
    all.forEach(d=>{if(d.classList.contains('on')===on)d.click();});};
   $('#gallery').append(h,box);}});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
- t.classList.add('on');style=t.dataset.s;document.body.classList.toggle('diagonal',style=='diagonal');document.body.classList.toggle('columns',style=='columns');document.body.classList.toggle('morris',style=='morris');$('#cards').innerHTML='';refresh();});
+ t.classList.add('on');style=t.dataset.s;document.body.classList.toggle('diagonal',style=='diagonal');document.body.classList.toggle('columns',style=='columns');document.body.classList.toggle('morris',style=='morris');document.body.classList.toggle('medallion',style=='medallion');$('#cards').innerHTML='';refresh();});
 document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentElement;
  row.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));o.classList.add('on');
  opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
@@ -3620,7 +3673,7 @@ $('#dens').oninput=e=>{dens=+e.target.value;$('#densv').textContent=dens==0?'Nor
 $('#drop').oninput=e=>{drop=+e.target.value;$('#dropv').textContent=Math.round(drop*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#stemv').oninput=e=>{stem.wave=+e.target.value;$('#stemvv').textContent=Math.round(stem.wave*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,stem})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,stem})});const data=await r.json();
  if(data.error){status(data.error,true);refresh();return;}
  $('#cards').innerHTML='';$('#cards').classList.toggle('board',!!data.collection);collection=data.collection||null;
  $('#coll').style.display=collection?'flex':'none';
@@ -3783,7 +3836,8 @@ def make_handler(composer):
                         stem = dict(wave=float(np.clip(float(stem.get('wave', MORRIS_WAVE)), 0, 1)))
                         self.send(composer.compose(data['ids'], data['style'],
                                                    scale, rotation, bg, gap, colors,
-                                                   density, drop, mirror, stem))
+                                                   density, drop, mirror, stem,
+                                                   data.get('medallion', 'single')))
                     elif self.path == '/api/motif':
                         motif = composer.by_index[int(data['id'])]
                         if 'mode' in data:
