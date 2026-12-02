@@ -37,9 +37,9 @@ Layouts (the buttons on the left):
              Columns (motifs in turn in vertical chains, head on the stem end above,
              half drop; mirror every other motif or every other column)
   Structure  Symmetry, Mosaic, Stripe, Lattice (ogee / diamond / scale
-             framework), Trailing (vines join the motifs), Morris (wavy stems
-             drawn by the program in a mirrored ogee lattice with curling tendrils,
-             motifs in the cells and on the crossings; stem colour, thickness, wave)
+             framework), Trailing (vines join the motifs), Morris (Packed laid out
+             like a Morris print: mirrored in pairs, large motifs on the bends of an
+             invisible meander, medium ones along it, small ones in the gaps; Wave)
   Placed     Border (band along one edge, repeats left-right) / placement
              (one bouquet), Medallion (radial mandala, a single image)
   Collection hero print + coordinates in one palette taken from the motifs:
@@ -1535,96 +1535,131 @@ def build_trailing(roles, rng, scale=1.0, rotation='auto'):
     return layout
 
 
-# Morris (after William Morris): stems drawn by the program, motifs on them.
-# Stem settings from the browser: colour, thickness 1..10, waviness 0..1
-STEM_COLOR = '#5f6f3a'
-STEM_WIDTH = 4              # thickness 1..10 -> 0.0015 .. 0.015 of the tile side
-STEM_WAVE = 0.6
+# Morris (after William Morris): Packed density, but the motifs follow an
+# invisible structure instead of falling at random. Wave 0..1 (browser slider)
+MORRIS_WAVE = 0.6
 
 
-def morris_offset(stem, y):
-    """Sideways offset of a stem (in column widths) at y: a periodic S-curve,
-    zero on the crossings (y = k / 2q), so the mirrored pairs meet there."""
-    t = 2 * math.pi * stem['q'] * np.asarray(y, dtype=np.float64)
-    return stem['a'] * (np.sin(t) + stem['b'] * np.sin(2 * t))
-
-
-def morris_tendril(stem, j, sign, k, at=0.22, into=-1, bend=1, reach=0.5):
-    """A curling tendril (a logarithmic spiral) leaving the stem of axis j
-    (sign: right / left curve of the mirrored pair) a share `at` of a half
-    period above crossing k; into = -1 grows into the narrow cell of the
-    pair, 1 into the big cell; bend = 1 curls on the way it set off."""
-    m, q = stem['m'], stem['q']
-    y0 = (k - at) / (2 * q)
-    eps = 1e-4
-    off = morris_offset(stem, y0)
-    x0 = (j + sign * off) / m
-    dx = sign * (morris_offset(stem, y0 + eps) - morris_offset(stem, y0 - eps)) / (2 * eps) / m
-    heading = math.atan2(-1.0, -float(dx))          # along the stem, upwards
-    away = sign * (1.0 if off > 0 else -1.0)        # x direction away from the axis
-    # a positive turn moves an upward heading to +x (y grows downwards)
-    turn = away * into
-    heading += turn * 0.5
-    length = min(reach * 3.4 * abs(off) / m, 0.7 / max(m, 2 * q)) * stem['curl']
-    steps = 60
-    ds = length / steps
-    radius = length / 0.3
-    x, y, points = x0, y0, [(x0, y0)]
-    for i in range(steps):
-        heading += turn * bend * ds / radius * math.exp(4.2 * i / steps)
-        x += ds * math.cos(heading)
-        y += ds * math.sin(heading)
-        points.append((float(x), float(y)))
-    return points
-
-
-def build_morris(roles, rng, scale=1.0, wave=STEM_WAVE, width=STEM_WIDTH, color=STEM_COLOR):
-    """Morris: wavy stems drawn by the program as mirrored pairs of periodic
-    S-curves (an ogee lattice, mirror symmetry like Morris' turnover prints),
-    curling tendrils on them; the large motifs sit in the big cells, others in
-    the narrow cells between a pair and small ones on the crossings, where they
-    hide the joins. Seamless: the curves repeat q times down and m times across."""
+def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
+    """Packed, laid out the way Morris built his repeats - with no stems drawn:
+      * turnover symmetry: the left half of every cell is mirrored to the right
+        (wallpaper group pm), so motifs face each other in pairs;
+      * an invisible meander: a periodic S-curve x = c + a1 sin(2 pi y + p1)
+        + a2 sin(4 pi y + p2) runs down every half cell; with its mirror it makes
+        an ogee. The large motifs sit on its bends, the medium ones along it,
+        turned with the curve, so the eye follows the line;
+      * hierarchy and even density: the gaps are then filled largest-first,
+        mirrored, and every motif is drawn 22 % larger than placed (like Packed),
+        so they overlap and little background shows.
+    One cell repeats m x m times and the curves are periodic: seamless."""
     layout = Layout('lattice')
     if any(m.tuck for pool in roles.values() for m in pool):
         layout.note = 'ends'
+    motifs = list(dict.fromkeys(roles['hero'] + roles['medium'] + roles['filler']))
     mains, fillers = main_pools(roles)
-    m = max(2, round(3.0 / scale))
-    q = max(1, round(m / 3))
-    stem = dict(m=m, q=q, a=0.12 + 0.38 * float(np.clip(wave, 0, 1)),
-                b=rng.uniform(-0.3, 0.3), curl=rng.uniform(0.8, 1.1))
-    shift = rng.randrange(2 * q) / (2 * q)          # which row comes first
-    cw, ch = 1.0 / m, 1.0 / (2 * q)                 # big cell: width x height
-    big = 0.74 * min(cw, ch)
-    lens = min(1.6 * stem['a'] * cw, 0.75 * ch, 0.8 * big)
-    order = mains[:]
-    rng.shuffle(order)
-    rows = 2 * q
-    hero = [order[r % len(order)] for r in range(rows)]
-    rest = order[rows:] if len(order) > rows else (fillers or order)
-    mid = [rest[r % len(rest)] for r in range(rows)]
-    small = fillers or sorted(mains, key=lambda mo: mo.fill)[:1]
-    turnover = rng.random() < 0.5
-    for r in range(rows):
-        y = (r * ch + shift) % 1.0
-        for j in range(m):
-            motif = hero[r]
-            size = equal_size(motif, 0.66 * big / gap_factor(), big)
-            layout.add(motif, 'hero', (j + 0.5) * cw, y, size, 0, turnover and r % 2 == 1, 0)
-            if lens > 0.06:
-                motif = mid[r]
-                size = equal_size(motif, 0.62 * lens / gap_factor(), lens)
-                layout.add(motif, 'medium', j * cw, (y + 0.5 * ch) % 1.0, size, 0,
-                           j % 2 == 1, 0)
-            motif = small[(r + j) % len(small)]
-            size = equal_size(motif, 0.26 * big, 0.32 * big)
-            layout.add(motif, 'filler', j * cw, y, size, 0, False, 0)
-    tendrils = []
-    for j in range(m):
-        for k in range(rows):
-            for sign in (-1, 1):
-                tendrils.append(morris_tendril(stem, j, sign, k))
-    layout.strokes = dict(kind='morris', width=0.0015 * float(np.clip(width, 1, 10)),
-                          color=color, tendrils=tendrils, **stem)
+    m = max(1, round(1.4 / scale))
+    u = 1.0 / m
+    wave = float(np.clip(wave, 0, 1))
+    a1 = 0.04 + 0.16 * wave
+    a2 = a1 * rng.uniform(0.15, 0.4)
+    p1, p2 = rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)
+    hero = min(0.32 * scale, 0.44 * u) / math.sqrt(gap_factor())
+    turning = rotation != 'off'
+
+    def curve(y):
+        t = 2 * math.pi * y
+        return 0.25 + a1 * math.sin(t + p1) + a2 * math.sin(2 * t + p2)
+
+    def slope(y):
+        t = 2 * math.pi * y
+        return 2 * math.pi * (a1 * math.cos(t + p1) + 2 * a2 * math.cos(2 * t + p2))
+
+    def angle_for(motif, y, extra=0.0):
+        if not turning or motif.fixed or (rotation == 'auto' and motif.upright):
+            return 0
+        a = -math.degrees(math.atan(slope(y))) + extra      # lean with the curve
+        limit = 60 if rotation == 'free' else 30
+        return int(round(float(np.clip(a, -limit, limit)) / 5) * 5) % 360
+
+    def place(motif, role, cx, cy, size, angle, check):
+        """Motif + its mirror in every cell (one motif if it sits on an axis)."""
+        s = size / max(motif.size, 0.5)
+        size_px = max(3, round(s * GRID))
+        mask = motif.mask(size_px, angle, False)
+        on_axis = min(abs(cx - round(cx * 2) / 2), 1) * u * GRID < 0.25 * mask.shape[1]
+        if on_axis:
+            cx = round(cx * 2) / 2
+        spots = []
+        for ci in range(m):
+            for cj in range(m):
+                x, y = (cx + ci) * u % 1.0, (cy + cj) * u % 1.0
+                spots.append((x, y, angle, False))
+                if not on_axis:
+                    spots.append(((ci - cx) * u % 1.0, y, (-angle) % 360, True))
+        if check and not all(layout.fits(motif.mask(size_px, a, f), x, y)
+                             for x, y, a, f in spots):
+            return False
+        for x, y, a, f in spots:
+            layout.add(motif, role, x, y, s, a, f, 1)
+        return True
+
+    # 1. large motifs on the bends of the meander (where it turns back)
+    ys = np.linspace(0, 1, 400, endpoint=False)
+    xs = np.array([curve(y) for y in ys])
+    bends = [i for i in range(len(ys)) if (xs[i] - xs[i - 1]) * (xs[(i + 1) % len(ys)] - xs[i]) <= 0]
+    picked = []
+    for i in sorted(bends, key=lambda i: -abs(xs[i] - 0.25)):
+        if all(min(abs(ys[i] - ys[j]), 1 - abs(ys[i] - ys[j])) > 0.18 for j in picked):
+            picked.append(i)
+    hero_pool = shuffled_cycle(mains or motifs, rng)
+    for i in picked[:3]:
+        motif = next(hero_pool)
+        size = equal_size(motif, 0.85 * hero, 1.1 * hero)
+        place(motif, 'hero', xs[i], ys[i], size, angle_for(motif, ys[i]), False)
+    # 2. medium motifs along the curve, between the bends, leaning with it
+    mid_pool = shuffled_cycle(motifs, rng)
+    steps = max(2, round(1.0 / (0.55 * hero / u)))
+    offset = rng.random()
+    for k in range(steps):
+        y = (k + offset) / steps
+        motif = next(mid_pool)
+        for shrink in (0.62, 0.5, 0.4):
+            size = equal_size(motif, shrink * hero, 0.8 * hero)
+            if place(motif, 'medium', curve(y), y, size, angle_for(motif, y), True):
+                break
+    # 3. fill the gaps, largest first, mirrored, until little is left
+    small_pool = shuffled_cycle(fillers or motifs, rng)
+    floor = 0.026 * GRID
+    for _ in range(200):
+        dist = free_distance(layout.blocked)
+        idx = int(np.argmax(dist))
+        r = dist.flat[idx]
+        if r < floor:
+            break
+        gy, gx = divmod(idx, GRID)
+        size = min(2.6 * r / GRID, 0.75 * hero)
+        # the spot in cell units (cell 0, left half; place() mirrors it)
+        cx, cy = (gx / GRID % u) / u, (gy / GRID % u) / u
+        if cx > 0.5:
+            cx = 1.0 - cx
+        done = False
+        for tries in range(3):              # another motif if this one does not fit
+            motif = next(mid_pool if size > 0.35 * hero and tries < 2 else small_pool)
+            angle = 0
+            if turning and not motif.fixed and not (rotation == 'auto' and motif.upright):
+                angle = int(rng.choice((-20, -10, 0, 10, 20))) % 360
+            role = 'filler' if size < 0.35 * hero else 'medium'
+            if any(place(motif, role, cx, cy, size * k, angle, True)
+                   for k in (1.0, 0.8, 0.62, 0.48)):
+                done = True
+                break
+        if not done:                        # nothing fits here: leave this spot
+            yy, xx = np.ogrid[:GRID, :GRID]
+            near = (np.minimum(abs(yy - gy), GRID - abs(yy - gy)) ** 2
+                    + np.minimum(abs(xx - gx), GRID - abs(xx - gx)) ** 2) <= (0.5 * r) ** 2
+            layout.blocked |= near
+    for item in layout.items:          # drawn larger than placed, as in Packed
+        item['size'] = min(item['size'] * 1.22, 0.9)
     return layout
 
 
@@ -1988,15 +2023,6 @@ def stroke_paths(spec):
     elif kind == 'lines':
         for y in spec['ys']:
             paths.append((np.array([[-0.1, y], [1.1, y]]), width, True))
-    elif kind == 'morris':
-        m, q = spec['m'], spec['q']
-        y = np.linspace(-0.05, 1.05, 160 * q + 1)
-        for j in range(-1, m + 2):
-            for sign in (-1, 1):
-                x = (j + sign * morris_offset(spec, y)) / m
-                paths.append((np.stack([x, y], axis=1), width, False))
-        for points in spec['tendrils']:
-            paths.append((np.array(points), width * 0.55, True))
     elif kind == 'vine':
         x = np.linspace(-0.05, 1.05, 400)
         for vine in spec['vines']:
@@ -2045,15 +2071,6 @@ def stroke_color(background, motifs, kind):
     step = 36 if kind == 'vine' else 26
     lightness = l0 - step if l0 > 50 else l0 + step
     return lch_to_rgb(float(np.clip(lightness, 4, 97)), min(chroma * 0.8, 40), hue)
-
-
-def line_color(spec, background, motifs):
-    """The colour the user gave the lines (Morris stems), or one worked out."""
-    if not spec:
-        return None
-    if spec.get('color'):
-        return tuple(int(spec['color'][i:i + 2], 16) for i in (1, 3, 5))
-    return stroke_color(background, motifs, spec['kind'])
 
 
 # --------------------------------------------------------------------------
@@ -2920,9 +2937,8 @@ class Composer:
             plain(lambda rng: build_trailing(roles, rng, scale, rotation), CANDIDATES // 2)
         elif style_name == 'morris':
             stem = stem or {}
-            plain(lambda rng: build_morris(roles, rng, scale, stem.get('wave', STEM_WAVE),
-                                           stem.get('width', STEM_WIDTH),
-                                           stem.get('color', STEM_COLOR)), CANDIDATES // 2)
+            plain(lambda rng: build_morris(roles, rng, scale, stem.get('wave', MORRIS_WAVE),
+                                           rotation), CANDIDATES // 4)
         elif style_name == 'border':
             kinds([('border', lambda rng: build_border(roles, rng, scale, rotation)),
                    ('placement', lambda rng: build_placement(roles, rng, scale, rotation))],
@@ -2949,7 +2965,8 @@ class Composer:
             result = dict(items=items, background=background, background_name=name,
                           style=style_name, tiling=tiling, kind=kind, score=round(score, 1),
                           detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
-                          stroke_color=line_color(strokes, (255, 255, 255), motifs), motifs=[m.index for m in motifs],
+                          stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
+                          if strokes else None, motifs=[m.index for m in motifs],
                           mesh=random.getrandbits(31) if bg == 'mesh' else None)
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
@@ -3094,7 +3111,8 @@ class Composer:
             if rgb not in cache:
                 strokes = base.get('strokes')
                 result = dict(base, background=rgb, background_name=name, base=key,
-                              stroke_color=line_color(strokes, rgb, motifs))
+                              stroke_color=stroke_color(rgb, motifs, strokes['kind'])
+                              if strokes else None)
                 for k in ('preview', 'file_name', 'suggested', 'variant_keys'):
                     result.pop(k, None)
                 buffer = io.BytesIO()
@@ -3235,8 +3253,7 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .msize i{display:none;font-style:normal;font-weight:bold;padding:0 4px;cursor:pointer}.t:hover .msize i{display:inline}.msize i:hover{background:#0002;border-radius:4px}.msize b{font-weight:normal}
 #gapv,.sv{width:62px;min-width:62px;text-align:right;color:#26221d}
 .row.dens,.row.drop,.row.mir,.row.stem{display:none}
-body.morris .row.stem{display:flex}body.morris #gaprow{display:none}
-#stemc{width:30px;height:24px;padding:0;border:1px solid #cfc8bb;border-radius:6px;background:none;cursor:pointer}
+body.morris .row.stem{display:flex}
 body.diagonal .row.dens,body.columns .row.dens,body.diagonal .row.drop,body.columns .row.mir{display:flex}
 body.diagonal #gaprow,body.columns #gaprow{display:none}
 .row input[type=range]{flex:1;accent-color:#7a7266}
@@ -3287,13 +3304,12 @@ button:disabled{opacity:.45;cursor:default}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@</div>
-<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: wavy stems drawn by the program in a mirrored ogee lattice with curling tendrils; large motifs in the big cells, others between the stems, small ones hide the crossings">Morris</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: Packed laid out like a William Morris print: mirrored in pairs (turnover), large motifs on the bends of an invisible meander, medium ones along it, small ones fill the gaps">Morris</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row dens" title="How close the motifs are (Airy leaves background, Dense overlaps more)"><b>Density</b><input type="range" id="dens" min="-2" max="2" step="0.5" value="0"><span id="densv" class="sv">Normal</span></div>
 <div class="row drop" title="Diagonal: how far every next column moves down (a share of the step); about 1/2 is a classic half drop, less gives a gentler diagonal"><b>Drop</b><input type="range" id="drop" min="0.15" max="0.85" step="0.05" value="0.4"><span id="dropv" class="sv">40%</span></div>
 <div class="row mir" data-k="mirror" title="Columns: mirror every other motif in a column, or every other column"><b>Mirror</b><div class="opt on" data-v="motif">Each motif</div><div class="opt" data-v="column">Each column</div></div>
-<div class="row stem" title="Morris: colour and thickness of the stems"><b>Stems</b><input type="color" id="stemc" value="#5f6f3a"><input type="range" id="stemw" min="1" max="10" step="1" value="4"><span id="stemwv" class="sv">4</span></div>
-<div class="row stem" title="Morris: how wavy the stems are (low: almost straight, high: a full ogee)"><b>Wave</b><input type="range" id="stemv" min="0" max="1" step="0.1" value="0.6"><span id="stemvv" class="sv">60%</span></div>
+<div class="row stem" title="Morris: how far the invisible line the motifs follow meanders (low: almost straight columns, high: a deep ogee)"><b>Wave</b><input type="range" id="stemv" min="0" max="1" step="0.1" value="0.6"><span id="stemvv" class="sv">60%</span></div>
 <div class="row" id="gaprow" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
 <div class="row" title="Your own background colours: every pattern is shown on them (plus the suggested colours) when you open it. Click a colour to remove it."><b>My colours</b><div id="colors"><span id="addw"><span id="addc">+ Add colour</span><span id="cpop"><input type="color" id="pickc" value="#f3e4b5" title="Pick a colour"><input id="hexc" value="#F3E4B5" title="Colour code, e.g. #C5D8DF"><span id="cadd">Add</span></span></span><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
@@ -3306,7 +3322,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
-let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif'},gap=0,dens=0,drop=0.4,stem={color:'#5f6f3a',width:4,wave:0.6};
+let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
  b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
@@ -3374,8 +3390,6 @@ showColors();
 $('#gap').oninput=e=>{gap=+e.target.value;$('#gapv').textContent=gapText(gap)+(gap?' '+(gap>0?'+':'')+gap:'');$('#cards').innerHTML='';refresh();};
 $('#dens').oninput=e=>{dens=+e.target.value;$('#densv').textContent=dens==0?'Normal':(dens<0?'Airy ':'Dense ')+(dens>0?'+':'')+dens;$('#cards').innerHTML='';refresh();};
 $('#drop').oninput=e=>{drop=+e.target.value;$('#dropv').textContent=Math.round(drop*100)+'%';$('#cards').innerHTML='';refresh();};
-$('#stemc').oninput=e=>{stem.color=e.target.value;$('#cards').innerHTML='';refresh();};
-$('#stemw').oninput=e=>{stem.width=+e.target.value;$('#stemwv').textContent=stem.width;$('#cards').innerHTML='';refresh();};
 $('#stemv').oninput=e=>{stem.wave=+e.target.value;$('#stemvv').textContent=Math.round(stem.wave*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
  const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,stem})});const data=await r.json();
@@ -3531,11 +3545,7 @@ def make_handler(composer):
                         drop = float(np.clip(float(data.get('drop', 0.4)), *DROP_RANGE))
                         mirror = 'column' if data.get('mirror') == 'column' else 'motif'
                         stem = data.get('stem') or {}
-                        stem = dict(
-                            color=stem['color'].lower() if re.fullmatch(
-                                r'#[0-9a-fA-F]{6}', str(stem.get('color', ''))) else STEM_COLOR,
-                            width=float(np.clip(float(stem.get('width', STEM_WIDTH)), 1, 10)),
-                            wave=float(np.clip(float(stem.get('wave', STEM_WAVE)), 0, 1)))
+                        stem = dict(wave=float(np.clip(float(stem.get('wave', MORRIS_WAVE)), 0, 1)))
                         self.send(composer.compose(data['ids'], data['style'],
                                                    scale, rotation, bg, gap, colors,
                                                    density, drop, mirror, stem))
