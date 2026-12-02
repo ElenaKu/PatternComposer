@@ -127,16 +127,28 @@ Principles:
 
 ## Recolouring (later, after composition)
 
-- [ ] Move SVG recolouring from Pattern UI into the Edit step.
-- [ ] Fix the ugly colours. Cause: colours are mapped to the palette by lightness
+- [x] Move SVG recolouring from Pattern UI into the Edit step.
+      Done: recolouring lives in the editor, and the Edit button of the composer opens the chosen
+      variant there (batch 2), so the Edit step is where colours change.
+- [x] Fix the ugly colours. Cause: colours are mapped to the palette by lightness
       rank only, onto 3-4 palette colours, so hue is ignored and shades collapse.
       New rule: group motif colours into hue families (OKLCH), give every family one
       palette colour by its role (area share, 60-30-10, accent stays accent), keep
       the shades inside a family as lighter and darker steps, check the contrast with
       the background.
-- [ ] Palette from a reference picture: 5-7 colours with their shares, roles taken
+      Done: patterncomposer/recolor.py. Colour shares come from rendered pixels;
+      the colours are split into as many OKLab groups (lightness + hue) as the palette has
+      colours, groups go to palette colours by lightness rank, shades stay lighter / darker,
+      more / less vivid steps, groups too close to the background are moved away. Pure hue
+      families were tried first: on the crane set nearly everything is one warm family, so it
+      all collapsed onto one palette colour and the accent was lost. Old vs new:
+      todo-batch4/recolor_old_new.png (about 50 distinct colours instead of 4).
+- [x] Palette from a reference picture: 5-7 colours with their shares, roles taken
       from the shares, the palette shown as a strip where a colour can be removed
       with one click. Pattern UI already has "palettes from an image" to start from.
+      Done: recolor.image_palette (exact colours, edge pixels dropped, a tiny vivid
+      spot kept as the accent); "From image" shows a strip, width = share, labels bg / acc,
+      a click removes a colour.
 
 ## Website
 
