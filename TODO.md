@@ -69,13 +69,20 @@ Principles:
 
 ## Smart Pattern Composer: motif analytics (no AI models)
 
-- [ ] Measure every motif once when a folder is loaded: visual weight, lightness,
+- [x] Measure every motif once when a folder is loaded: visual weight, lightness,
       direction, roundness, lacy or solid, main colours (PR #45).
-- [ ] Pair score and suggested motif sets ("this large motif goes best with these"),
+      Done in main: measure(), once per motif, shown when you hover a motif in the Fit table.
+- [x] Pair score and suggested motif sets ("this large motif goes best with these"),
       a Fit button with the table (PR #45).
+      Done in main: Fit button next to Compose. Several motifs: best sets + pair table
+      (hover a number for its parts). One motif: its best partners in its folder.
 - [ ] Assign the roles by weight and contrast, not by complexity alone (PR #45; check
       on the cranes: they came out as fillers there).
-- [ ] Warn about a motif that does not fit the others (PR #45).
+      Not changed in main: with the branch formula the leaves become the large motifs
+      and a crane is still a filler (Dense 4 cranes: best score 80 -> 75). Needs the
+      good / bad sets from Elena.
+- [x] Warn about a motif that does not fit the others (PR #45).
+      Done in main: Compose warns when a motif has a mean pair score below 45.
 - [ ] Tune the weights on a few motif sets Elena calls good and a few she calls bad.
 - [ ] Later: check the formulas against what sells on Spoonflower.
 
