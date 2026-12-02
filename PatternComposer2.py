@@ -74,7 +74,7 @@ Output (click a result, then "Save PNG"):
       two 3:2 preview JPGs + pattern_NNN.zip with an SVG, an EPS (needs Inkscape) and a 5000 px PNG per background
       and on a transparent background
   "Adobe Stock" (opened pattern): <folder>/composed_patterns/adobe_stock/pattern_NNN/
-      pattern_NNN.eps (all backgrounds side by side on white, soft shadows, vector) +
+      pattern_NNN.eps (the first 3 backgrounds side by side on white, soft shadows, vector) +
       pattern_NNN.jpg (the same picture); adobe_stock/adobe_stock.csv: title + keywords
   Star on a pattern = My collection (kept in composed_patterns/my_collection.json);
   "Export without background": <folder>/composed_patterns/my_collections/collection_NNN/
@@ -3876,6 +3876,7 @@ class Composer:
         keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
         if not keys:
             raise ValueError('No backgrounds: add colours to My colours first.')
+        keys = keys[:STOCK_COUNT]       # a set of 3 in a row, like the listings
         first = self.results[keys[0]]
         base = self.results.get(first.get('base'), first)
         out = self.root / OUTPUT_DIR / 'adobe_stock'
@@ -3886,13 +3887,18 @@ class Composer:
         results = [self.results[k] for k in keys]
         tile, places, size = stock_layout(len(results))
         inkscape = find_inkscape()
-        # vector: every tile as a nested <svg> (ids made unique per tile)
-        parts, rasters = [], 0
+        # vector: every tile as a group (ids made unique per tile). For the EPS
+        # every vector motif is drawn ONCE as a PostScript procedure and each copy
+        # just calls it, so the file stays small (Inkscape alone writes every copy
+        # out in full: hundreds of MB for detailed line art)
+        parts, rasters, copies = [], 0, []
         for i, (result, (x, y)) in enumerate(zip(results, places), 1):
             svg = render_svg_result(result, self.by_index, CF_PX)[0]
             rasters += svg.count('<image')
-            parts.append(stock_shadow_svg(x, y, tile) + nested_svg(svg, f't{i}_', x, y, tile))
-            print(f'  Adobe Stock {i}/{len(results)} ({time.time() - started:.0f}s)')
+            group, uses, unit = stock_tile(svg, f't{i}_', x, y, tile, self.by_index,
+                                           keep_uses=not inkscape)
+            parts.append(stock_shadow_svg(x, y, tile) + group)
+            copies.append(((x, y, tile), uses))
         w, h = size
         svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
                f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
@@ -3901,8 +3907,9 @@ class Composer:
                + '\n</svg>\n')
         notes = []
         if inkscape:
-            eps = svg_to_eps(inkscape, svg)
+            eps = stock_eps(inkscape, svg, h, copies, self.by_index)
             (folder / f'{stem}.eps').write_bytes(eps)
+            print(f'  Adobe Stock EPS {len(eps) / 2 ** 20:.1f} MB ({time.time() - started:.0f}s)')
             if len(eps) > 45 * 2 ** 20:
                 notes.append(f'EPS is {len(eps) / 2 ** 20:.0f} MB, Adobe Stock takes 45 MB'
                              ' at most: use fewer backgrounds or simpler motifs')
@@ -4272,6 +4279,7 @@ def numbered_folder(out, prefix='pattern'):
 # --------------------------------------------------------------------------
 STOCK_MP = 24e6             # artboard area: Adobe Stock wants 15-65 MP for vectors
 STOCK_GAP, STOCK_MARGIN = 0.14, 0.20    # share of the tile side
+STOCK_COUNT = 3             # backgrounds in an Adobe Stock set (the first 3)
 STOCK_CATEGORY = 8          # Adobe Stock category 8 = Graphic Resources
 STOCK_AI_WORDS = ('qwen', 'seed', 'flux', 'sdxl', 'midjourney', 'dalle', 'dall-e',
                   'stable', 'diffusion', 'firefly', 'comfy', 'leonardo', 'ideogram')
@@ -4335,19 +4343,111 @@ def stock_shadow_svg(x, y, tile, steps=18):
     return '<g>' + ''.join(rects) + '</g>'
 
 
-def nested_svg(svg, prefix, x, y, tile):
-    """The inside of a tile SVG document as a group placed at x, y, tile wide (it
-    keeps its own clip to the tile); every id (and every reference to one) gets
-    the prefix, so tiles in one file never clash."""
+USE_RE = re.compile(r'<use xlink:href="#m(\d+)_" transform="([^"]*)"/>')
+
+
+def svg_matrix(transform):
+    """An SVG transform list (translate / rotate / scale) as a 2x3 matrix (a b c d e f)."""
+    m = np.eye(3)
+    for name, args in re.findall(r'(\w+)\(([^)]*)\)', transform):
+        v = [float(t) for t in re.split(r'[\s,]+', args.strip())]
+        if name == 'translate':
+            t = np.array([[1, 0, v[0]], [0, 1, v[1] if len(v) > 1 else 0], [0, 0, 1]])
+        elif name == 'scale':
+            t = np.diag([v[0], v[1] if len(v) > 1 else v[0], 1])
+        elif name == 'rotate':
+            r = math.radians(v[0])
+            t = np.array([[math.cos(r), -math.sin(r), 0], [math.sin(r), math.cos(r), 0],
+                          [0, 0, 1]])
+        else:
+            raise ValueError(f'transform {name}')
+        m = m @ t
+    return m
+
+
+def stock_tile(svg, prefix, x, y, tile, motifs_by_index, keep_uses=True):
+    """A tile SVG document as a group placed at x, y, tile wide (ids prefixed so
+    tiles never clash) + its vector motif copies [(motif index, 3x3 matrix in
+    artboard units)] taken OUT of the group (unless keep_uses) for the EPS."""
     start = svg.index('<svg')
     head_end = svg.index('>', start) + 1
     box = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg[start:head_end])
     body = svg[head_end:svg.rindex('</svg>')]
+    k = tile / float(box.group(1))
+    place = np.array([[k, 0, x], [0, k, y], [0, 0, 1]])
+    uses = []
+
+    def take(m):
+        motif = motifs_by_index[int(m.group(1))]
+        if keep_uses or not motif.vector:
+            return m.group(0)
+        uses.append((motif.index, place @ svg_matrix(m.group(2))))
+        return ''
+    body = USE_RE.sub(take, body)
     body = re.sub(r'\bid="', f'id="{prefix}', body)
     body = re.sub(r'(href=")#', rf'\1#{prefix}', body)
     body = re.sub(r'url\(\s*(["\']?)#', rf'url(\1#{prefix}', body)
-    k = tile / float(box.group(1))
-    return f'<g transform="translate({x} {y}) scale({k:.8g})">{body}</g>'
+    return f'<g transform="translate({x} {y}) scale({k:.8g})">{body}</g>', uses, k
+
+
+def eps_body(eps):
+    """The drawing of a cairo (Inkscape) EPS: the lines between page setup and showpage."""
+    text = eps.decode('latin-1')
+    return text[text.index('%%EndPageSetup') + 15:text.rindex('showpage')]
+
+
+def ps_procedures(name, body, tokens=40000):
+    """Body as a procedure /name, split into parts of at most ~tokens tokens
+    (a PostScript array holds 65535 at most); the operand stack carries across."""
+    parts, current, count, depth = [], [], 0, 0
+    for line in body.splitlines():
+        current.append(line)
+        count += len(line.split())
+        depth += line.count('{') - line.count('}')
+        if count >= tokens and depth == 0:
+            parts.append('\n'.join(current))
+            current, count = [], 0
+    if current:
+        parts.append('\n'.join(current))
+    out = [f'/{name}_{i} {{\n{part}\n}} def' for i, part in enumerate(parts)]
+    out.append(f'/{name} {{ ' + ' '.join(f'{name}_{i}' for i in range(len(parts))) + ' } def')
+    return '\n'.join(out)
+
+
+def stock_eps(inkscape, svg, height, copies, motifs_by_index):
+    """The artboard as EPS: Inkscape draws everything but the vector motifs, each
+    motif is made once by Inkscape and kept as a procedure, every copy calls it
+    under its own matrix, clipped to its tile."""
+    base = svg_to_eps(inkscape, svg).decode('latin-1')
+    used = sorted({i for _, uses in copies for i, _ in uses})
+    procs = []
+    for i in used:
+        motif = motifs_by_index[i]
+        w0, h0 = motif.master.size
+        group = svg_motif(motif, f'm{i}_')[0]
+        one = (f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="{SVG_NS}" '
+               f'xmlns:xlink="{XLINK_NS}" version="1.1" width="{w0}pt" height="{h0}pt" '
+               f'viewBox="0 0 {w0} {h0}"><defs>{group}</defs><use xlink:href="#m{i}_"/></svg>')
+        # the body flips y itself (1 0 0 -1 0 h0 cm): undo that, copies are placed
+        # in SVG units (y down)
+        procs.append(ps_procedures(f'PCm{i}', f'1 0 0 -1 0 {h0} cm\n'
+                                   + eps_body(svg_to_eps(inkscape, one))))
+    calls = [f'q 1 0 0 -1 0 {height} cm']
+    for (x, y, tile), uses in copies:
+        if not uses:
+            continue
+        calls.append(f'q {x} {y} {tile} {tile} re W n')
+        for i, m in uses:
+            calls.append('q ' + ' '.join(f'{v:.6g}' for v in (m[0, 0], m[1, 0], m[0, 1],
+                                                              m[1, 1], m[0, 2], m[1, 2]))
+                         + f' cm PCm{i} Q')
+        calls.append('Q')
+    calls.append('Q')
+    setup = base.index('%%BeginSetup') + len('%%BeginSetup')
+    end = base.rindex('showpage')
+    text = (base[:setup] + '\n' + '\n'.join(procs) + base[setup:end] + '\n'.join(calls)
+            + '\n' + base[end:])
+    return text.encode('latin-1')
 
 
 def color_word(rgb):
@@ -4764,7 +4864,7 @@ button:disabled{opacity:.45;cursor:default}
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: all backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="markv" title="Add this pattern to My collection (without background)">&#9734; Add to collection</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: the first 3 backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="markv" title="Add this pattern to My collection (without background)">&#9734; Add to collection</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="mine"><p id="minestatus" style="margin:0 0 12px;color:#7a7266">My collection</p><div id="minegrid"></div><div id="minebar"><button id="mineexp" title="Every pattern here without background: a 5000x5000 transparent PNG (300 dpi) + SVG (+ EPS with Inkscape), named pattern_001... in composed_patterns/my_collections/collection_NNN">Export without background</button><button class="ghost" id="mineclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
@@ -4929,7 +5029,7 @@ $('#cf').onclick=async()=>{const b=$('#cf'),ids=variants.filter(v=>v.hex).map(v=
  b.disabled=false;b.textContent='Creative Fabrica';};
 $('#as').onclick=async()=>{const b=$('#as'),ids=variants.filter(v=>v.hex).map(v=>v.id);
  if(!ids.length){$('#varstatus').textContent='No backgrounds: add colours to My colours first.';return;}
- b.disabled=true;b.textContent='Preparing...';$('#varstatus').textContent='Making the Adobe Stock set from '+ids.length+' backgrounds...';
+ b.disabled=true;b.textContent='Preparing...';$('#varstatus').textContent='Making the Adobe Stock set from '+Math.min(3,ids.length)+' backgrounds...';
  try{const r=await fetch('/api/adobe_stock',{method:'POST',body:JSON.stringify({ids})});const d=await r.json();
   $('#varstatus').textContent=d.error||('Adobe Stock set (EPS + JPEG, title and keywords in adobe_stock.csv): '+d.path+' | '+d.title+(d.note?' | '+d.note:'')+(d.ai?' | Tick "Created using generative AI tools" when uploading':''));}
  catch(err){$('#varstatus').textContent=err.message;}
