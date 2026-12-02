@@ -2792,6 +2792,179 @@ def colour_harmony(labs, areas):
 
 
 # --------------------------------------------------------------------------
+# Motif analytics: plain measurements of every motif and how well two motifs
+# go together (the Fit table). No AI models: areas, colours, outlines, ratios.
+# --------------------------------------------------------------------------
+PALETTE_SIZE = 5            # main colours per motif
+MISFIT = 45                 # mean pair score below this: "does not fit the others"
+# weights of the pair score parts (sum 1). To be tuned on sets Elena calls good / bad.
+PAIR_WEIGHTS = dict(contrast=0.30, colour=0.30, character=0.25, shape=0.15)
+
+
+
+def motif_palette(lab_pixels, k=PALETTE_SIZE, rng=None):
+    """The k main colours (Lab) with their shares, by k-means. Few pixels or
+    few distinct colours give fewer entries; shares sum to 1, largest first."""
+    pixels = np.asarray(lab_pixels, float)
+    if len(pixels) > 4000:
+        pixels = pixels[np.random.default_rng(0).choice(len(pixels), 4000, replace=False)]
+    k = max(1, min(k, len(np.unique(np.round(pixels / 4), axis=0))))
+    # start from spread-out pixels (k-means++ light: farthest point first)
+    centres = [pixels[np.argmin(pixels[:, 0])]]
+    for _ in range(k - 1):
+        d = np.min([((pixels - c) ** 2).sum(axis=1) for c in centres], axis=0)
+        centres.append(pixels[np.argmax(d)])
+    centres = np.array(centres)
+    for _ in range(12):
+        label = ((pixels[:, None] - centres[None]) ** 2).sum(axis=2).argmin(axis=1)
+        for j in range(k):
+            if (label == j).any():
+                centres[j] = pixels[label == j].mean(axis=0)
+    shares = np.bincount(label, minlength=k) / len(pixels)
+    order = np.argsort(-shares)
+    keep = [j for j in order if shares[j] >= 0.03]
+    total = shares[keep].sum()
+    return [(centres[j].tolist(), float(shares[j] / total)) for j in keep]
+
+
+def measure(motif):
+    """Measure a loaded motif once (kept as motif.stats)."""
+    if getattr(motif, 'stats', None):
+        return motif.stats
+    alpha = np.asarray(motif.alpha_thumb, float) / 255.0
+    solid = alpha > 0.5
+    fill = float(motif.fill)
+    L = float(motif.lab[0])
+    contrast = visual_weight(motif)
+    # direction: main axis of the painted area (0 = upright, 90 = lying)
+    ys, xs = np.nonzero(solid)
+    if len(xs) > 2:
+        cov = np.cov(np.vstack([xs - xs.mean(), ys - ys.mean()]))
+        values, vectors = np.linalg.eigh(cov)
+        main = vectors[:, -1]
+        direction = float(np.degrees(np.arctan2(abs(main[0]), abs(main[1]))))
+        elongation = float(1.0 - math.sqrt(max(values[0], 1e-9) / max(values[-1], 1e-9)))
+    else:
+        direction, elongation = 0.0, 0.0
+    # outline character: round (1) or angular / spiky (0), solid (0) or lacy (1)
+    area = max(1.0, float(solid.sum()))
+    outline = float((solid & ~ndimage.binary_erosion(solid)).sum())
+    roundness = float(np.clip(4 * math.pi * area / max(outline, 1.0) ** 2 / 0.8, 0, 1))
+    filled = ndimage.binary_fill_holes(ndimage.binary_closing(solid, iterations=3))
+    lacy = float(np.clip(1.0 - area / max(1.0, float(filled.sum())), 0, 1))
+    motif.stats = dict(
+        weight=round(fill * contrast, 4),          # paint x how much it catches the eye
+        fill=round(fill, 4), lightness=round(L, 1), contrast=round(contrast, 3),
+        direction=round(direction, 1), elongation=round(elongation, 3),
+        roundness=round(roundness, 3), lacy=round(lacy, 3),
+        complexity=round(float(motif.complexity), 3),
+        palette=[([round(v, 1) for v in lab], round(share, 3))
+                 for lab, share in motif_palette(motif.lab_pixels)],
+    )
+    return motif.stats
+
+
+def palette_distance(pa, pb):
+    """Mean Lab distance from each main colour to the nearest colour of the
+    other palette, weighted by share, both ways."""
+    def one_way(p, q):
+        return sum(share * min(math.dist(c, d) for d, _ in q) for c, share in p)
+    return 0.5 * (one_way(pa, pb) + one_way(pb, pa))
+
+
+def pair_score(a, b):
+    """0..100: how well two motifs go together, with its parts (each 0..1)."""
+    sa, sb = measure(a), measure(b)
+    big, small = (sa, sb) if sa['weight'] >= sb['weight'] else (sb, sa)
+    ratio = small['weight'] / max(big['weight'], 1e-9)
+    # size / weight contrast: best when the lighter one is 0.618 of the heavier
+    contrast = math.exp(-(math.log(max(ratio, 1e-3) / GOLDEN) / 0.55) ** 2)
+    # colour kinship: palettes close on the colour wheel and in lightness
+    colour = math.exp(-palette_distance(sa['palette'], sb['palette']) / 28.0)
+    # character kinship: both round or both angular, both solid or both lacy
+    character = 1.0 - min(1.0, 0.6 * abs(sa['roundness'] - sb['roundness'])
+                          + 0.8 * abs(sa['lacy'] - sb['lacy']))
+    # complementary shapes: a long motif and a compact one fill gaps well
+    shape = min(1.0, abs(sa['elongation'] - sb['elongation']) / 0.5)
+    parts = dict(contrast=contrast, colour=colour, character=character, shape=shape)
+    total = 100.0 * sum(PAIR_WEIGHTS[k] * v for k, v in parts.items())
+    return round(total, 1), {k: round(v, 3) for k, v in parts.items()}
+
+
+def role_order(motifs):
+    """Motifs from most to least suited for the large role: visual weight and
+    contrast count as much as complexity (each ranked 0..1 among the motifs)."""
+    if len(motifs) < 2:
+        return list(motifs)
+    stats = [measure(m) for m in motifs]
+
+    def rank(values):
+        order = np.argsort(np.argsort(values))
+        return order / max(1, len(values) - 1)
+    weight = rank([s['weight'] for s in stats])
+    contrast = rank([s['contrast'] for s in stats])
+    complexity = rank([s['complexity'] for s in stats])
+    value = 0.4 * weight + 0.2 * contrast + 0.4 * complexity
+    return [motifs[i] for i in np.argsort(-value, kind='stable')]
+
+
+def best_sets(motifs, size=4, count=3, table=None):
+    """The motif sets (of up to `size`) with the highest mean pair score; each
+    set starts from a different large motif and adds the best partners."""
+    if len(motifs) < 2:
+        return []
+    table = table or {(a.index, b.index): pair_score(a, b)[0]
+                      for a, b in itertools.combinations(motifs, 2)}
+    get = lambda a, b: table.get((a.index, b.index), table.get((b.index, a.index), 0.0))
+    found = []
+    for lead in role_order(motifs):
+        chosen = [lead]
+        while len(chosen) < min(size, len(motifs)):
+            rest = [m for m in motifs if m not in chosen]
+            chosen.append(max(rest, key=lambda m: np.mean([get(m, c) for c in chosen])))
+        mean = float(np.mean([get(x, y) for x, y in itertools.combinations(chosen, 2)]))
+        key = frozenset(m.index for m in chosen)
+        if key not in {f[2] for f in found}:
+            found.append((round(mean, 1), chosen, key))
+    found.sort(key=lambda f: -f[0])
+    return [dict(score=s, ids=[m.index for m in c], lead=c[0].index) for s, c, _ in found[:count]]
+
+
+def compatibility(motifs):
+    """Everything the browser shows: per-motif numbers, the pair table,
+    suggested sets and the motifs that do not fit the others."""
+    for m in motifs:
+        measure(m)
+    pairs = {}
+    for a, b in itertools.combinations(motifs, 2):
+        score, parts = pair_score(a, b)
+        pairs[(a.index, b.index)] = (score, parts)
+    table = {k: v[0] for k, v in pairs.items()}
+    misfits = []
+    if len(motifs) >= 3:
+        for m in motifs:
+            mean = np.mean([s for (i, j), s in table.items() if m.index in (i, j)])
+            if mean < MISFIT:
+                misfits.append(dict(id=m.index, name=m.name, score=round(float(mean), 1)))
+    order = role_order(motifs)
+    return dict(
+        motifs=[dict(id=m.index, name=m.name, **{k: v for k, v in m.stats.items()},
+                     rank=order.index(m) + 1) for m in motifs],
+        pairs=[dict(a=i, b=j, score=s, parts=p) for (i, j), (s, p) in pairs.items()],
+        sets=best_sets(motifs, table=table),
+        misfits=misfits,
+        weights=PAIR_WEIGHTS,
+    )
+
+
+def partners(lead, motifs, count=5):
+    """'This large motif goes best with these': the other motifs by pair score."""
+    others = [m for m in motifs if m is not lead]
+    scored = sorted(((pair_score(lead, m)[0], m) for m in others), key=lambda t: -t[0])
+    return [dict(id=m.index, name=m.name, score=s) for s, m in scored[:count]]
+
+
+# --------------------------------------------------------------------------
 # Backgrounds from the motif palette
 # --------------------------------------------------------------------------
 def pick_backgrounds(motifs):
@@ -3981,6 +4154,24 @@ class Composer:
         self.write_settings()
         return size
 
+    def fit(self, indices):
+        """The Fit table: the selected motifs' pair scores, or with one motif
+        picked, its best partners among the motifs of its folder."""
+        chosen = [self.by_index[i] for i in indices]
+        if len(chosen) == 1:
+            lead = chosen[0]
+            group = [m for m in self.motifs if m.group == lead.group][:40]
+            if lead not in group:
+                group.append(lead)
+            for m in group:
+                m.load()
+            return dict(lead=lead.index, partners=partners(lead, group, 6))
+        if len(chosen) < 2:
+            raise ValueError('Pick one motif (its best partners) or several (how they fit).')
+        for m in chosen:
+            m.load()
+        return compatibility(chosen)
+
     def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
                 colors=(), density=0.0, drop=0.4, mirror='motif', stem=None,
                 medallion='single', layer=''):
@@ -4165,6 +4356,11 @@ class Composer:
             warning = (f'{LAYOUTS[style_name]} keeps marked motifs upright but does not hide'
                        ' their ends. Use a scattered layout (Dense, Airy, Packed, Spaced,'
                        ' Tossed, One-way, Two-way), Symmetry, Border or Medallion for that.')
+        if not warning and len(motifs) >= 3:
+            misfits = compatibility(motifs)['misfits']
+            if misfits:
+                warning = ('Does not fit the others well (Fit shows why): '
+                           + ', '.join(f"{m['name']} ({m['score']:.0f})" for m in misfits))
         return dict(results=output, warning=warning)
 
     def layer_motif(self, motif, layer, ink=None):
@@ -5413,6 +5609,12 @@ button:disabled{opacity:.45;cursor:default}
 .card:hover .star,.card .star.on,.card .del{opacity:1}.card .star.on{color:#c2552d}.card .del{font-size:17px}.card .del:hover{background:#c2552d;color:#fff}
 #markv.on{color:#c2552d}
 #mine{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
+#fitbox{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px;font-size:13px}
+#fitbox table{border-collapse:collapse;margin:8px 0 14px}#fitbox td,#fitbox th{padding:3px 6px;text-align:center;border:1px solid #e2dccf}
+#fitbox img{width:40px;height:40px;object-fit:contain;vertical-align:middle}#fitbox th img{display:block}
+#fitbox .set{cursor:pointer;margin:4px 0;padding:6px 8px;background:#fff;border-radius:8px;display:inline-flex;gap:4px;align-items:center}#fitbox .set:hover{outline:2px solid #c2552d}
+#fitbox .set img{width:34px;height:34px}#fitbox .small{color:#7a7266;font-size:11px}
+#fit{background:#eee8de;color:#26221d}#fitbar .ghost{background:#eee8de;color:#26221d}
 #minegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #minebar,#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
@@ -5432,17 +5634,18 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <div class="row" data-k="layer" id="layerrow" style="display:none" title="Motifs drawn in layers (outlines, fills, background): the pattern with all layers, only the outlines (line art) or only the fills"><b>Layers</b><div class="opt on" data-v="">All</div><div class="opt" data-v="outlines">Lines</div><div class="opt" data-v="fills">Fills</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
-<button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
+<button id="go" disabled>Compose</button> <button id="fit" title="Fit: how well the selected motifs go together, and the best sets. One motif picked: its best partners">Fit</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: the first 3 backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="markv" title="Add this pattern to My collection (without background)">&#9734; Add to collection</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="mine"><p id="minestatus" style="margin:0 0 12px;color:#7a7266">My collection</p><div id="minegrid"></div><div id="minebar"><button id="mineexp" title="Every pattern here without background: a 5000x5000 transparent PNG (300 dpi) + SVG (+ EPS with Inkscape), named pattern_001... in composed_patterns/my_collections/collection_NNN">Export without background</button><button class="ghost" id="mineclose">Close</button></div></div>
+<div id="fitbox"><div id="fitbody"></div><div id="fitbar" style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005"><button class="ghost" id="fitclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 (()=>{const sw=document.getElementById('mathsw');let off=false;try{off=localStorage.getItem('nomath')==='1';}catch(e){}
  const show=()=>{document.body.classList.toggle('nomath',off);sw.textContent='math: '+(off?'off':'on');};show();
  sw.onclick=()=>{off=!off;try{localStorage.setItem('nomath',off?'1':'0');}catch(e){}show();};})();
-let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
+let names={},style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
  b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
@@ -5458,7 +5661,7 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
  for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
   const box=document.createElement('div');box.className='thumbs';
-  groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;
+  groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;d.dataset.id=m.id;names[m.id]=m.name;
    d.style.backgroundImage='url(/thumb/'+m.id+')';
    const b=document.createElement('span');b.className='mode';showMode(b,m.mode);d.append(b);
    const z=document.createElement('span');z.className='msize';z.innerHTML='<i>\u2212</i><b></b><i>+</i>';showSize(z,m.size||1);d.append(z);
@@ -5539,6 +5742,28 @@ function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='
  z.backgroundSize=repeat==='none'?'contain':'34% auto';z.backgroundRepeat=repeat==='none'?'no-repeat':repeat==='x'?'repeat-x':'repeat';
  z.backgroundPosition=repeat==='xy'?'0 0':'center';z.display='block';}
 let opened=null,variants=[];
+function pickOnly(ids){picked=new Set(ids);document.querySelectorAll('#gallery .t').forEach(d=>d.classList.toggle('on',picked.has(+d.dataset.id)));$('#cards').innerHTML='';refresh();$('#fitbox').style.display='none';}
+const fthumb=(id,tip)=>'<img src="/thumb/'+id+'" title="'+(tip||names[id]||'')+'">',heat=v=>'background:hsl('+Math.round(Math.max(0,Math.min(1,(v-40)/45))*110)+',55%,82%)';
+$('#fit').onclick=async()=>{if(!picked.size){status('Pick one motif (its best partners) or several (how they fit), then press Fit.');return;}
+ $('#fitbox').style.display='block';$('#fitbody').textContent='Measuring the motifs...';
+ const r=await fetch('/api/fit',{method:'POST',body:JSON.stringify({ids:[...picked]})});const d=await r.json();
+ if(d.error){$('#fitbody').textContent=d.error;return;}
+ let h='';
+ if(d.partners){h='<b>Goes best with '+fthumb(d.lead)+'</b> <span class="small">(pair score, 100 = very well; click a set to select it)</span><br>';
+  for(let n=1;n<=Math.min(3,d.partners.length);n++){const ps=d.partners.slice(0,n),ids=[d.lead,...ps.map(p=>p.id)];
+   h+='<div class="set" data-ids="'+ids.join(',')+'">'+ids.map(i=>fthumb(i)).join('')+' <span>'+ps.map(p=>Math.round(p.score)).join(' / ')+'</span></div><br>';}
+ }else{
+  h+='<b>Best sets</b> <span class="small">(mean pair score; click to select)</span><br>';
+  d.sets.forEach(s=>{h+='<div class="set" data-ids="'+s.ids.join(',')+'">'+s.ids.map(i=>fthumb(i)).join('')+' <span>'+Math.round(s.score)+'</span></div><br>';});
+  if(d.misfits.length)h+='<p style="color:#a3271b">Does not fit the others: '+d.misfits.map(m=>m.name+' ('+Math.round(m.score)+')').join(', ')+'</p>';
+  const ms={};d.motifs.forEach(m=>ms[m.id]=m);const ids=d.motifs.map(m=>m.id),get=(a,b)=>d.pairs.find(p=>(p.a==a&&p.b==b)||(p.a==b&&p.b==a));
+  const tip=m=>m.name+'\nweight '+m.weight.toFixed(2)+', lightness '+Math.round(m.lightness)+'\nlong '+m.elongation.toFixed(2)+', round '+m.roundness.toFixed(2)+', lacy '+m.lacy.toFixed(2);
+  h+='<b>How well they go together</b> <span class="small">(100 = very well: '+Object.entries(d.weights).map(([k,v])=>k+' '+Math.round(v*100)+'%').join(', ')+'; hover a number for its parts, a motif for its measurements)</span><table><tr><th></th>'+ids.map(i=>'<th>'+fthumb(i,tip(ms[i]))+'</th>').join('')+'</tr>';
+  ids.forEach(a=>{h+='<tr><th>'+fthumb(a,tip(ms[a]))+'</th>'+ids.map(b=>{if(a==b)return '<td>&middot;</td>';const p=get(a,b);
+   return '<td style="'+heat(p.score)+'" title="'+Object.entries(p.parts).map(([k,v])=>k+' '+Math.round(v*100)).join(', ')+'">'+Math.round(p.score)+'</td>';}).join('')+'</tr>';});
+  h+='</table>';}
+ $('#fitbody').innerHTML=h;$('#fitbody').querySelectorAll('.set').forEach(e=>e.onclick=()=>pickOnly(e.dataset.ids.split(',').map(Number)));};
+$('#fitclose').onclick=()=>{$('#fitbox').style.display='none';};
 const post=(u,b)=>fetch(u,{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());
 function setCount(n){$('#mybtn b').textContent=n;$('#mybtn').style.display=n?'inline-block':'none';}
 function showStar(s,on){s.classList.toggle('on',on);s.textContent=on?'\u2605':'\u2606';s.title=on?'In My collection (click to remove)':'Add to My collection';}
@@ -5742,6 +5967,8 @@ def make_handler(composer):
                         for m in chosen:
                             m.load()
                         self.send(dict(suggestions=suggest_backgrounds(chosen)))
+                    elif self.path == '/api/fit':
+                        self.send(composer.fit([int(i) for i in data.get('ids', [])][:12]))
                     elif self.path == '/api/variants':
                         colors = [c.lower() for c in data.get('colors', [])[:6]
                                   if isinstance(c, str)
