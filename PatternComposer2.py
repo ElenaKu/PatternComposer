@@ -263,7 +263,7 @@ LAYER_NAMES = {'outlines': re.compile(r'(?i)(outline|contour|line ?art|^lines?$|
                'fills': re.compile(r'(?i)(^fills?$|^fill[ _-]?layer|^colou?rs?$|заливк)')}
 
 
-def strip_backdrop(root, layer=None):
+def strip_backdrop(root, layer=None, ink=None):
     """Remove what is drawn BEHIND the motif: a solid rectangle over the whole canvas
     and a background layer (her SVGs: outline, fills and a background layer). Without
     them the motif is transparent and stays editable vectors in SVG and EPS exports.
@@ -276,7 +276,23 @@ def strip_backdrop(root, layer=None):
             for name, node in layers.items():
                 if name != layer:
                     parent.remove(node)
+            if ink and layer == 'outlines':
+                recolour(layers['outlines'], ink)
     return removed
+
+
+def recolour(node, ink):
+    """Paint every fill and stroke inside node in one colour (the line colour)."""
+    node.set('fill', ink)
+    for element in node.iter():
+        for attr in ('fill', 'stroke'):
+            value = (element.get(attr) or '').strip().lower()
+            if value and value not in ('none', 'transparent') and not value.startswith('url('):
+                element.set(attr, ink)
+        style = element.get('style')
+        if style:
+            element.set('style', re.sub(r'(fill|stroke)\s*:\s*(?!none|url)[^;]+',
+                                        lambda m: f'{m.group(1)}:{ink}', style))
 
 
 def svg_layers(root):
@@ -422,7 +438,7 @@ def strip_canvas_rect(root):
     return False
 
 
-def render_svg(path, longest, region=None, layer=None):
+def render_svg(path, longest, region=None, layer=None, ink=None):
     """Render an SVG file to an RGBA image with the given longest side.
 
     region=(x0, y0, x1, y1, scale): render only that part of the longest-side
@@ -433,7 +449,7 @@ def render_svg(path, longest, region=None, layer=None):
         raise RuntimeError('SVG motifs need: pip install resvg-py')
     text = Path(path).read_text(encoding='utf-8', errors='replace')
     root = ET.fromstring(text)
-    strip_backdrop(root, layer)
+    strip_backdrop(root, layer, ink)
     vx, vy, w, h = svg_box(root)
     k = longest / max(w, h)
     width, height = max(1, round(w * k)), max(1, round(h * k))
@@ -551,6 +567,8 @@ class Motif:
         self.size = 1.0                 # per-motif size factor (MOTIF_SIZES)
         self.loaded = False
         self.layer = None               # 'outlines' / 'fills': only that SVG layer
+        self.ink = None                 # '#rrggbb': outlines drawn in this colour
+        self.source = index             # the motif in the list a layer motif is made from
         self._layered = None
 
     @property
@@ -574,7 +592,7 @@ class Motif:
         if self.loaded:
             return
         if self.path.suffix.lower() == '.svg':
-            image = render_svg(self.path, MASTER_PX, layer=self.layer)
+            image = render_svg(self.path, MASTER_PX, layer=self.layer, ink=self.ink)
         else:
             image = Image.open(self.path).convert('RGBA')
         # an opaque drawing gets its backdrop cut away: only the pixels are right then,
@@ -648,13 +666,13 @@ class Motif:
                 px0, py0 = max(0, x0 - pad), max(0, y0 - pad)
                 px1, py1 = min(self.render_size[0], x1 + pad), min(self.render_size[1], y1 + pad)
                 image = render_svg(self.path, MASTER_PX, (px0, py0, px1, py1, scale),
-                                   self.layer)
+                                   self.layer, self.ink)
                 image = remove_flat_background(image)
                 image = image.crop(tuple(round(v * scale) for v in
                                          (x0 - px0, y0 - py0, x1 - px0, y1 - py0)))
             else:
                 image = close_seams(render_svg(self.path, MASTER_PX, (x0, y0, x1, y1, scale),
-                                               self.layer))
+                                               self.layer, self.ink))
         else:
             x0, y0, x1, y1 = self.crop
             if max(x1 - x0, y1 - y0) <= max(w0, h0):
@@ -3152,7 +3170,7 @@ def svg_motif(motif, prefix):
         try:
             text = motif.path.read_text(encoding='utf-8', errors='replace')
             root = ET.fromstring(text)
-            strip_backdrop(root, motif.layer)
+            strip_backdrop(root, motif.layer, motif.ink)
             box = svg_box(root)
             vx, vy, w, h = box
             k = MASTER_PX / max(w, h)
@@ -3565,17 +3583,46 @@ class Composer:
                        ' Tossed, One-way, Two-way), Symmetry, Border or Medallion for that.')
         return dict(results=output, warning=warning)
 
-    def layer_motif(self, motif, layer):
-        """The motif drawn with only one of its SVG layers ('outlines' / 'fills'):
-        a hidden extra motif with its own index (not in the motif list)."""
-        index = 1_000_000 + motif.index * 2 + (layer == 'fills')
-        if index not in self.by_index:
+    def layer_motif(self, motif, layer, ink=None):
+        """The motif drawn with only one of its SVG layers ('outlines' / 'fills'),
+        the outlines optionally in another colour: a hidden extra motif with its own
+        index (not in the motif list)."""
+        motif = self.by_index[motif.source]
+        key = (motif.index, layer, ink)
+        twins = self.__dict__.setdefault('twins', {})
+        if key not in twins:
+            index = 1_000_000 + len(twins)
             twin = copy.copy(motif)
-            twin.index, twin.layer, twin.loaded = index, layer, False
-            twin.name = f'{motif.name} ({layer})'
+            twin.index, twin.layer, twin.ink, twin.loaded = index, layer, ink, False
+            twin.name = f'{motif.name} ({layer}{" " + ink if ink else ""})'
             twin.load()
             self.by_index[index] = twin
-        return self.by_index[index]
+            twins[key] = index
+        return self.by_index[twins[key]]
+
+    def inked(self, result, ink):
+        """The result's items with the outlines-only motifs in the colour ink
+        ('' = their own colour)."""
+        items = []
+        for it in result['items']:
+            motif = self.by_index[it['motif']]
+            if motif.layer == 'outlines':
+                it = dict(it, motif=self.layer_motif(motif, 'outlines', ink or None).index)
+            items.append(it)
+        return items
+
+    def set_ink(self, key, ink):
+        """Line colour of one background variant of a Lines pattern: re-draw it."""
+        result = self.results[key]
+        if ink and not re.fullmatch(r'#[0-9a-f]{6}', ink):
+            raise ValueError('Colour code like #e6e6e6, please.')
+        result['items'] = self.inked(result, ink)
+        result['ink'] = ink
+        result.pop('file_name', None)
+        buffer = io.BytesIO()
+        render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
+        result['preview'] = buffer.getvalue()
+        return dict(id=key, ink=ink)
 
     def collection(self, motifs, scale=1.0, rotation='auto', bg='flat'):
         """One coordinated collection: a hero print with all the motifs, a tossed
@@ -3712,6 +3759,8 @@ class Composer:
                 seen.append(lab)
                 grounds.append((name, rgb))
         cache = base.setdefault('variant_keys', {})
+        # Lines: the outlines get a colour per background, light on dark grounds
+        lines = any(self.by_index[it['motif']].layer == 'outlines' for it in base['items'])
         output = [dict(id=key, label='No background', hex='')]
         for name, rgb in grounds:
             if rgb not in cache:
@@ -3721,12 +3770,16 @@ class Composer:
                               if strokes else None)
                 for k in ('preview', 'file_name', 'suggested', 'variant_keys'):
                     result.pop(k, None)
+                if lines:
+                    result['ink'] = '#e6e6e6' if luminance(rgb) < 0.45 else ''
+                    result['items'] = self.inked(result, result['ink'])
                 buffer = io.BytesIO()
                 render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
                 result['preview'] = buffer.getvalue()
                 cache[rgb] = f'{key}-{len(cache) + 1}'
                 self.results[cache[rgb]] = result
-            output.append(dict(id=cache[rgb], label=name, hex='#%02x%02x%02x' % rgb))
+            output.append(dict(id=cache[rgb], label=name, hex='#%02x%02x%02x' % rgb,
+                               ink=self.results[cache[rgb]].get('ink', '') if lines else None))
         return dict(variants=output, repeat=base.get('repeat', 'xy'))
 
     def creative_fabrica(self, ids):
@@ -3939,7 +3992,7 @@ def motif_files(motif):
         box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
         return None, image.crop(box) if box else image
     root = ET.fromstring(motif.path.read_text(encoding='utf-8', errors='replace'))
-    strip_backdrop(root, motif.layer)
+    strip_backdrop(root, motif.layer, motif.ink)
     vx, vy, w, h = svg_box(root)
     # the drawn part (motif.crop is in px of the MASTER_PX render) plus a small margin
     rw, rh = motif.render_size
@@ -4244,6 +4297,8 @@ button:disabled{opacity:.45;cursor:default}
 #zoombar .ghost,#varbar .ghost{background:#eee8de;color:#26221d}
 #vars{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
 #vargrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+#vargrid .card .ink{position:absolute;left:8px;bottom:8px;width:30px;height:30px;padding:0;border:2px solid #fff;border-radius:50%;cursor:pointer;box-shadow:0 1px 4px #0005;overflow:hidden}
+#vargrid .card .ink::-webkit-color-swatch-wrapper{padding:0}#vargrid .card .ink::-webkit-color-swatch{border:none;border-radius:50%}
 #vargrid .card button{position:absolute;right:8px;bottom:8px;padding:5px 12px;font-size:12px}
 #varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
@@ -4371,7 +4426,10 @@ async function openVariants(c){opened=c;$('#vars').style.display='block';$('#var
  variants=data.variants;$('#vargrid').innerHTML='';
  variants.forEach(v=>{const d=document.createElement('div');d.className='card';d.style.backgroundImage='url(/tile/'+v.id+')';
   if(data.repeat==='x')d.classList.add('rx');if(data.repeat==='none')d.classList.add('r0');
-  d.innerHTML='<span>'+v.label+(v.hex?' '+v.hex:'')+'</span><button title="Save this one (PNG + SVG)">Save</button>';
+  d.innerHTML='<span>'+v.label+(v.hex?' '+v.hex:'')+'</span><button title="Save this one (PNG + SVG)">Save</button>'+(v.ink!=null&&v.hex?'<input type="color" class="ink" title="Line colour on this background" value="'+(v.ink||'#020202')+'">':'');
+  const ink=d.querySelector('.ink');
+  if(ink){ink.onclick=e=>e.stopPropagation();ink.onchange=async()=>{const r=await fetch('/api/ink',{method:'POST',body:JSON.stringify({id:v.id,ink:ink.value})});const data=await r.json();
+   if(data.error){$('#varstatus').textContent=data.error;return;}d.style.backgroundImage='url(/tile/'+v.id+'?t='+Date.now()+')';};}
   const b=d.querySelector('button');
   b.onclick=async e=>{e.stopPropagation();b.disabled=true;b.textContent='Saving...';
    try{const p=await saveBoth(v.id);b.textContent='Saved';$('#varstatus').textContent='Saved: '+p;}
@@ -4470,7 +4528,7 @@ def make_handler(composer):
                     fit(motif.small, 160).save(buffer, 'PNG')
                     self.send(buffer.getvalue(), 'image/png')
                 elif self.path.startswith('/tile/'):
-                    self.send(composer.results[self.path.split('/')[-1]]['preview'],
+                    self.send(composer.results[self.path.split('/')[-1].split('?')[0]]['preview'],
                               'image/png')
                 else:
                     self.send('not found', 'text/plain', 404)
@@ -4526,6 +4584,9 @@ def make_handler(composer):
                                   if isinstance(c, str)
                                   and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
                         self.send(composer.variants(str(data['id']), colors))
+                    elif self.path == '/api/ink':
+                        self.send(composer.set_ink(str(data['id']),
+                                                   str(data.get('ink', '')).lower()))
                     elif self.path == '/api/save':
                         self.send(dict(path=composer.save(data['id'])))
                     elif self.path == '/api/save_svg':
