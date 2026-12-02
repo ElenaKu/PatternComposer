@@ -3094,10 +3094,14 @@ class Composer:
         colours, then the colours Suggest works out from its motifs."""
         base = self.results[key]
         motifs = [self.by_index[i] for i in base['motifs']]
-        if 'suggested' not in base:
-            base['suggested'] = suggest_backgrounds(motifs)
-        wanted = [('My colour', c) for c in colors] + \
-            [(s['name'], s['hex']) for s in base['suggested']]
+        # only the colours chosen in My colours; the suggested ones just when
+        # nothing is chosen yet (a Suggest swatch counts once it is clicked)
+        if colors:
+            wanted = [('My colour', c) for c in colors]
+        else:
+            if 'suggested' not in base:
+                base['suggested'] = suggest_backgrounds(motifs)
+            wanted = [(s['name'], s['hex']) for s in base['suggested']]
         seen, grounds = [], []
         for name, hex_ in wanted:
             rgb = tuple(int(hex_[i:i + 2], 16) for i in (1, 3, 5))
@@ -3312,7 +3316,7 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row stem" title="Morris: how far the invisible line the motifs follow meanders (low: almost straight columns, high: a deep ogee)"><b>Wave</b><input type="range" id="stemv" min="0" max="1" step="0.1" value="0.6"><span id="stemvv" class="sv">60%</span></div>
 <div class="row" id="gaprow" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
 <div class="row" data-k="bg"><b>Background</b><div class="opt on" data-v="flat">Flat</div><div class="opt" data-v="mesh">Mesh</div></div>
-<div class="row" title="Your own background colours: every pattern is shown on them (plus the suggested colours) when you open it. Click a colour to remove it."><b>My colours</b><div id="colors"><span id="addw"><span id="addc">+ Add colour</span><span id="cpop"><input type="color" id="pickc" value="#f3e4b5" title="Pick a colour"><input id="hexc" value="#F3E4B5" title="Colour code, e.g. #C5D8DF"><span id="cadd">Add</span></span></span><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
+<div class="row" title="Your own background colours: an opened pattern is shown on exactly these (on suggested colours only while this is empty). Click a colour to remove it."><b>My colours</b><div id="colors"><span id="addw"><span id="addc">+ Add colour</span><span id="cpop"><input type="color" id="pickc" value="#f3e4b5" title="Pick a colour"><input id="hexc" value="#F3E4B5" title="Colour code, e.g. #C5D8DF"><span id="cadd">Add</span></span></span><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
 <div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
@@ -3372,8 +3376,8 @@ $('#sugg').onclick=async()=>{if(!picked.size){status('Pick motifs first, then pr
  try{const r=await fetch('/api/suggest_bg',{method:'POST',body:JSON.stringify({ids:[...picked]})});const data=await r.json();
   if(data.error){status(data.error,true);return;}
   $('#suggs').innerHTML='';data.suggestions.forEach(s=>{const d=document.createElement('span');d.style.background=s.hex;
-   d.title=s.name+' '+s.hex+', contrast '+s.contrast+':1 (click: use as background)';
-   d.onclick=()=>{colors=[s.hex,...colors.filter(c=>c!==s.hex)].slice(0,6);saveColors();};$('#suggs').append(d);});
+   d.title=s.name+' '+s.hex+', contrast '+s.contrast+':1 (click: add to My colours)';
+   d.onclick=()=>{colors=[s.hex,...colors.filter(c=>c!==s.hex)].slice(0,6);d.remove();saveColors();};$('#suggs').append(d);});
  }finally{$('#sugg').textContent='Suggest';}};
 function addColor(c){c=c.toLowerCase();if(!colors.includes(c)&&colors.length<6){colors.push(c);saveColors();}}
 function hexOf(t){const m=String(t).replace(/\s+/g,'').match(/#?([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/i);if(!m)return null;
@@ -3429,7 +3433,7 @@ async function openVariants(c){opened=c;$('#vars').style.display='block';$('#var
    try{const p=await saveBoth(v.id);b.textContent='Saved';$('#varstatus').textContent='Saved: '+p;}
    catch(err){b.disabled=false;b.textContent='Save';$('#varstatus').textContent=err.message;}};
   d.onclick=()=>zoom(v.id,data.repeat);$('#vargrid').append(d);});
- $('#varstatus').textContent='This pattern on '+(variants.length-1)+' backgrounds. Click one to see the repeat. Add your own in My colours.';}
+ $('#varstatus').textContent='This pattern on '+(variants.length-1)+(colors.length?' backgrounds from My colours.':' suggested backgrounds (add colours to My colours to see only yours).')+' Click one to see the repeat.';}
 $('#varclose').onclick=()=>{$('#vars').style.display='none';opened=null;};
 $('#saveall').onclick=async()=>{const b=$('#saveall');b.disabled=true;
  try{for(let i=0;i<variants.length;i++){b.textContent='Saving '+(i+1)+' / '+variants.length+'...';await saveBoth(variants[i].id);}
