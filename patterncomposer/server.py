@@ -157,7 +157,10 @@ def make_handler(composer):
                         self.send(dict(path=composer.creative_fabrica(
                             [str(i) for i in data.get('ids', [])])))
                     elif self.path == '/api/save_collection':
-                        self.send(dict(path=composer.save_collection(data['id'])))
+                        self.send(dict(path=composer.save_collection(
+                            data['id'], data.get('pieces'))))
+                    elif self.path == '/api/collection_next':
+                        self.send(composer.collection_next(str(data['id']), str(data['piece'])))
                     else:
                         self.send(dict(error='unknown request'), code=404)
             except GONE:

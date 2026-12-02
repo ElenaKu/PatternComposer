@@ -114,7 +114,10 @@ def score_mosaic(mask):
 
 def render_result(result, motifs_by_index, width):
     if result.get('geo'):
-        return render_geo(result['geo'], width)
+        ground = render_geo(result['geo'], width)
+        if not result.get('items'):
+            return ground
+        return render_tile(result['items'], motifs_by_index, ground, width)
     tiling = result.get('tiling')
     if not tiling:
         return render_tile(result['items'], motifs_by_index, result['background'], width,
