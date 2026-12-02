@@ -70,8 +70,8 @@ Output (click a result, then "Save PNG"):
      (same print size). SVG motifs stay vectors (defined once, placed as clones /
      symbols), PNG motifs and Mesh backgrounds are embedded images, Mosaic is
      one embedded image (its mirrors cut through the motifs).
-  "Creative Fabrica" (opened pattern): <folder>/composed_patterns/creative_fabrica/<name>/
-      two 3:2 preview JPGs + <name>.zip with an SVG and a 5000 px JPG per background
+  "Creative Fabrica" (opened pattern): <folder>/composed_patterns/creative_fabrica/pattern_NNN/
+      two 3:2 preview JPGs + pattern_NNN.zip with an SVG and a 5000 px JPG per background
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
@@ -3511,14 +3511,15 @@ class Composer:
         if not keys:
             raise ValueError('No backgrounds: add colours to My colours first.')
         first = self.results[keys[0]]
-        self.file_name(first)
         base = self.results.get(first.get('base'), first)
-        stem = base['stem_name']
+        # neutral numbered names (pattern_001, pattern_002, ...): nothing from the
+        # folder or motif names ends up in what the buyer downloads
         out = self.root / OUTPUT_DIR / 'creative_fabrica'
-        folder, number = out / stem, 1
-        while folder.exists():
+        number = 1
+        while (out / f'pattern_{number:03d}').exists():
             number += 1
-            folder = out / f'{stem}_{number}'
+        stem = f'pattern_{number:03d}'
+        folder = out / stem
         folder.mkdir(parents=True)
         started = time.time()
         swatches, colors = [], []
@@ -3526,7 +3527,7 @@ class Composer:
         with zipfile.ZipFile(archive, 'w') as pack:
             for i, key in enumerate(keys, 1):
                 result = self.results[key]
-                name = f'{stem}_{i:02d}_' + '%02x%02x%02x' % tuple(result['background'])
+                name = f'{stem}_bg{i}'
                 svg = render_svg_result(result, self.by_index, CF_PX)[0]
                 pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
                 tile = render_result(result, self.by_index, CF_PX).convert('RGB')
