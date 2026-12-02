@@ -86,6 +86,7 @@ Usage:
     python PatternComposer2.py D:\\motifs\\nordic_flora --port 8762
 """
 
+import copy
 import io
 import itertools
 import json
@@ -258,12 +259,54 @@ BACKGROUND_NAME = re.compile(r'(?i)(background|backdrop|^bg\b|^bg[_ -]|^back$|ф
 SVG_NOT_DRAWN = ('defs', 'title', 'desc', 'metadata', 'style', 'namedview', 'sodipodi:namedview')
 
 
-def strip_backdrop(root):
+LAYER_NAMES = {'outlines': re.compile(r'(?i)(outline|contour|line ?art|^lines?$|^ink|stroke|контур)'),
+               'fills': re.compile(r'(?i)(^fills?$|^fill[ _-]?layer|^colou?rs?$|заливк)')}
+
+
+def strip_backdrop(root, layer=None):
     """Remove what is drawn BEHIND the motif: a solid rectangle over the whole canvas
     and a background layer (her SVGs: outline, fills and a background layer). Without
-    them the motif is transparent and stays editable vectors in SVG and EPS exports."""
+    them the motif is transparent and stays editable vectors in SVG and EPS exports.
+    layer='outlines' / 'fills': keep only that layer (line art / fills only)."""
     removed = strip_canvas_rect(root)
-    return strip_background_layer(root) or removed
+    removed = strip_background_layer(root) or removed
+    if layer:
+        parent, layers = svg_layers(root)
+        if layer in layers:
+            for name, node in layers.items():
+                if name != layer:
+                    parent.remove(node)
+    return removed
+
+
+def svg_layers(root):
+    """(parent, {'outlines': group, 'fills': group}) of the named layers found."""
+    parent = root
+    for _ in range(3):
+        drawn = [c for c in parent if c.tag.split('}')[-1] not in SVG_NOT_DRAWN]
+        if len(drawn) == 1 and drawn[0].tag.split('}')[-1] == 'g':
+            parent = drawn[0]
+        else:
+            break
+    found = {}
+    for child in parent:
+        if child.tag.split('}')[-1] != 'g':
+            continue
+        label = ' '.join(v for k, v in child.attrib.items()
+                         if k.split('}')[-1] in ('label', 'id', 'data-name'))
+        for name, pattern in LAYER_NAMES.items():
+            if name not in found and any(pattern.search(part) for part in label.split()):
+                found[name] = child
+    return parent, found
+
+
+def svg_has_layers(path):
+    """True when the SVG has both an outline layer and a fills layer."""
+    try:
+        root = ET.fromstring(Path(path).read_text(encoding='utf-8', errors='replace'))
+    except (ET.ParseError, OSError):
+        return False
+    return len(svg_layers(root)[1]) == 2
 
 
 def svg_fills(element, classes):
@@ -379,7 +422,7 @@ def strip_canvas_rect(root):
     return False
 
 
-def render_svg(path, longest, region=None):
+def render_svg(path, longest, region=None, layer=None):
     """Render an SVG file to an RGBA image with the given longest side.
 
     region=(x0, y0, x1, y1, scale): render only that part of the longest-side
@@ -390,7 +433,7 @@ def render_svg(path, longest, region=None):
         raise RuntimeError('SVG motifs need: pip install resvg-py')
     text = Path(path).read_text(encoding='utf-8', errors='replace')
     root = ET.fromstring(text)
-    strip_backdrop(root)
+    strip_backdrop(root, layer)
     vx, vy, w, h = svg_box(root)
     k = longest / max(w, h)
     width, height = max(1, round(w * k)), max(1, round(h * k))
@@ -507,6 +550,7 @@ class Motif:
         self.mode = ''
         self.size = 1.0                 # per-motif size factor (MOTIF_SIZES)
         self.loaded = False
+        self.layer = None               # 'outlines' / 'fills': only that SVG layer
 
     @property
     def fixed(self):
@@ -522,7 +566,7 @@ class Motif:
         if self.loaded:
             return
         if self.path.suffix.lower() == '.svg':
-            image = render_svg(self.path, MASTER_PX)
+            image = render_svg(self.path, MASTER_PX, layer=self.layer)
         else:
             image = Image.open(self.path).convert('RGBA')
         # an opaque drawing gets its backdrop cut away: only the pixels are right then,
@@ -595,12 +639,14 @@ class Motif:
                 pad = 6
                 px0, py0 = max(0, x0 - pad), max(0, y0 - pad)
                 px1, py1 = min(self.render_size[0], x1 + pad), min(self.render_size[1], y1 + pad)
-                image = render_svg(self.path, MASTER_PX, (px0, py0, px1, py1, scale))
+                image = render_svg(self.path, MASTER_PX, (px0, py0, px1, py1, scale),
+                                   self.layer)
                 image = remove_flat_background(image)
                 image = image.crop(tuple(round(v * scale) for v in
                                          (x0 - px0, y0 - py0, x1 - px0, y1 - py0)))
             else:
-                image = close_seams(render_svg(self.path, MASTER_PX, (x0, y0, x1, y1, scale)))
+                image = close_seams(render_svg(self.path, MASTER_PX, (x0, y0, x1, y1, scale),
+                                               self.layer))
         else:
             x0, y0, x1, y1 = self.crop
             if max(x1 - x0, y1 - y0) <= max(w0, h0):
@@ -2592,9 +2638,10 @@ GEO_KINDS = ('argyle', 'harlequin', 'chevron')
 STRIPE_KINDS = ('wide', 'ticking', 'awning')
 CHECK_KINDS = ('gingham', 'spot')
 # board order: hero (2 x 2), four 1 x 1 coordinates, trailing (4 x 1)
-PIECES = ('hero', 'blender', 'geometric', 'stripe', 'check', 'trailing')
+PIECES = ('hero', 'blender', 'geometric', 'stripe', 'check', 'trailing', 'lines', 'fills')
 PIECE_LABELS = {'hero': 'Hero', 'blender': 'Blender', 'geometric': 'Geometric',
-                'stripe': 'Stripe', 'check': 'Check', 'trailing': 'Trailing'}
+                'stripe': 'Stripe', 'check': 'Check', 'trailing': 'Trailing',
+                'lines': 'Line art', 'fills': 'Fills only'}
 BOARD_UNIT = 600            # px of one board cell in the saved collection board
 
 
@@ -2756,10 +2803,13 @@ def collection_board(previews, palette, unit=BOARD_UNIT, gap=10):
     """The whole collection on one sheet: hero 2 x 2, four coordinates,
     trailing across the bottom, palette chips below (like a design board)."""
     places = {'hero': (0, 0, 2, 2), 'blender': (2, 0, 1, 1), 'geometric': (3, 0, 1, 1),
-              'stripe': (2, 1, 1, 1), 'check': (3, 1, 1, 1), 'trailing': (0, 2, 4, 1)}
+              'stripe': (2, 1, 1, 1), 'check': (3, 1, 1, 1), 'trailing': (0, 2, 4, 1),
+              'lines': (0, 3, 2, 1), 'fills': (2, 3, 2, 1)}
     chip = unit // 4
     width = 4 * unit + 5 * gap
-    sheet = Image.new('RGB', (width, 3 * unit + 4 * gap + chip + gap), (250, 248, 244))
+    board_rows = 4 if 'lines' in previews or 'fills' in previews else 3
+    sheet = Image.new('RGB', (width, board_rows * unit + (board_rows + 1) * gap + chip + gap),
+                      (250, 248, 244))
     for piece, tile in previews.items():
         c, r, cols, rows = places[piece]
         small = tile.resize((unit, unit), Image.LANCZOS)
@@ -2769,7 +2819,7 @@ def collection_board(previews, palette, unit=BOARD_UNIT, gap=10):
                 area.paste(small, (x, y))
         sheet.paste(area, (gap + c * (unit + gap), gap + r * (unit + gap)))
     draw = ImageDraw.Draw(sheet)
-    y = 3 * unit + 4 * gap
+    y = board_rows * unit + (board_rows + 1) * gap
     for i, name in enumerate(('light', 'tint', 'main', 'dark', 'accent')):
         x = gap + i * (chip + gap)
         draw.rounded_rectangle((x, y, x + chip, y + chip), radius=chip // 6,
@@ -3094,7 +3144,7 @@ def svg_motif(motif, prefix):
         try:
             text = motif.path.read_text(encoding='utf-8', errors='replace')
             root = ET.fromstring(text)
-            strip_backdrop(root)
+            strip_backdrop(root, motif.layer)
             box = svg_box(root)
             vx, vy, w, h = box
             k = MASTER_PX / max(w, h)
@@ -3499,6 +3549,18 @@ class Composer:
                        ' Tossed, One-way, Two-way), Symmetry, Border or Medallion for that.')
         return dict(results=output, warning=warning)
 
+    def layer_motif(self, motif, layer):
+        """The motif drawn with only one of its SVG layers ('outlines' / 'fills'):
+        a hidden extra motif with its own index (not in the motif list)."""
+        index = 1_000_000 + motif.index * 2 + (layer == 'fills')
+        if index not in self.by_index:
+            twin = copy.copy(motif)
+            twin.index, twin.layer, twin.loaded = index, layer, False
+            twin.name = f'{motif.name} ({layer})'
+            twin.load()
+            self.by_index[index] = twin
+        return self.by_index[index]
+
     def collection(self, motifs, scale=1.0, rotation='auto', bg='flat'):
         """One coordinated collection: a hero print with all the motifs, a tossed
         blender of the simplest motif, a trailing version of the smaller motifs
@@ -3561,6 +3623,21 @@ class Composer:
                 stroke_color=(palette['dark'] if piece == 'hero' else palette['main'])
                 if strokes else None,
                 mesh=random.getrandbits(31) if bg == 'mesh' else None)))
+        # motifs drawn in layers (outline / fills / background): the hero print again
+        # with only the outlines (line art on cream) and only the fills (no outlines)
+        layered = [m for m in motifs if m.path.suffix.lower() == '.svg'
+                   and svg_has_layers(m.path)]
+        if layered:
+            hero_items, hero_score, hero_detail = hero[0].items, hero[1], hero[2]
+            for piece, layer, ground in (('lines', 'outlines', palette['light']),
+                                         ('fills', 'fills', pieces[0][2]['background'])):
+                swap = {m.index: self.layer_motif(m, layer).index for m in layered}
+                items = [dict(it, motif=swap.get(it['motif'], it['motif']))
+                         for it in hero_items]
+                pieces.append((piece, None, dict(
+                    items=items, background=tuple(ground), score=round(hero_score, 1),
+                    detail=hero_detail, strokes=None, repeat='xy', tiling=None,
+                    mesh=random.getrandbits(31) if bg == 'mesh' else None)))
         for piece, kinds in (('geometric', GEO_KINDS), ('stripe', STRIPE_KINDS),
                              ('check', CHECK_KINDS)):
             kind = kinds[number % len(kinds)]
@@ -3846,7 +3923,7 @@ def motif_files(motif):
         box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
         return None, image.crop(box) if box else image
     root = ET.fromstring(motif.path.read_text(encoding='utf-8', errors='replace'))
-    strip_backdrop(root)
+    strip_backdrop(root, motif.layer)
     vx, vy, w, h = svg_box(root)
     # the drawn part (motif.crop is in px of the MASTER_PX render) plus a small margin
     rw, rh = motif.render_size
@@ -4143,6 +4220,7 @@ button:disabled{opacity:.45;cursor:default}
 #cards.board .card{background-size:100% auto;border-radius:6px}
 #cards.board .card.hero{grid-column:span 2;grid-row:span 2;background-size:50% auto}
 #cards.board .card.trailing{grid-column:span 4;aspect-ratio:4/1;background-size:25% auto}
+#cards.board .card.lines,#cards.board .card.fills{grid-column:span 2;aspect-ratio:2/1;background-size:50% auto}
 #coll{display:none;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
 #coll .chip{width:30px;height:30px;border-radius:7px;border:1px solid #cfc8bb}
 #zoom{position:fixed;inset:0;display:none;background-size:34% auto;background-color:#e9e5dd;z-index:5}
