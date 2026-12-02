@@ -98,12 +98,14 @@ Principles:
 
 ## From Pattern UI
 
-- [ ] Block layouts in automatic mode: the program builds one block (bouquet) and
+- [x] Block layouts in automatic mode: the program builds one block (bouquet) and
       repeats it on half-drop, brick and grid lattices, with mirror and alternate
       (columns, rows, checker) variants; the best ones by score.
-- [ ] Edit step: the Pattern UI editor opened on a chosen result (move, rotate,
+      New layout Blocks: a bouquet (dense scatter in a disc, radius 0.245) repeated 2 x 2 per tile on half drop, half brick and grid; alike, all mirrored, or every other column / row / checker mirrored. Best of each lattice by score.
+- [x] Edit step: the Pattern UI editor opened on a chosen result (move, rotate,
       scale, flip, blocks, layers, shapes, guides, palettes). Its settings live only
       in Edit, so the Compose step stays simple.
+      Edit button on an opened result: the Pattern UI editor starts inside PatternComposer (its own port, 8769 or the next free one) with the result placed in it. SVG motifs only. Position, size, angle and mirroring checked against the composer preview.
 - [ ] Move the editor from the old `PatternComposer.py` engine to the
       `patterncomposer` package (motif loading, wrap-around tile, rendering, saving),
       so there is one engine.
