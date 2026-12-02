@@ -229,6 +229,27 @@ def svg_geo(spec, tile):
         out += [rect(j * cw, 0, cw / 2, tile, c1) for j in range(m)]
         out += [rect(0, i * ch, tile, ch / 2, c1) for i in range(n)]
         out += [rect(j * cw, i * ch, cw / 2, ch / 2, c2) for i in range(n) for j in range(m)]
+    elif kind == 'checker':
+        c0, c1 = spec['colors'][:2]
+        out.append(rect(0, 0, tile, tile, c0))
+        out += [rect(j * cw + (cw / 2 if k == 0 else 0), i * ch + k * ch / 2, cw / 2,
+                     ch / 2, c1) for i in range(n) for j in range(m) for k in (0, 1)]
+    elif kind == 'golden dots':
+        c0 = spec['colors'][0]
+        r = spec['radius']
+        out.append(rect(0, 0, tile, tile, c0))
+        for i in range(n + 1):
+            for j in range(m + 1):
+                for (ox, oy), k, c in (((0.5, 0.5), 1.0, 1), ((0, 0), 0.618, 2),
+                                       ((0.5, 0), 0.382, 3), ((0, 0.5), 0.382, 3)):
+                    out.append(f'<ellipse cx="{num((j + ox) * cw)}" cy="{num((i + oy) * ch)}" '
+                               f'rx="{num(r * k * cw)}" ry="{num(r * k * ch)}" '
+                               f'fill="{svg_hex(spec["colors"][c])}"/>')
+    elif kind != 'spot':                # drawn shapes without a vector version yet
+        from .collection import render_geo
+        image = render_geo(spec, min(tile, 2048))
+        out.append(f'<image width="{tile}" height="{tile}" preserveAspectRatio="none" '
+                   f'xlink:href="{data_uri(image)}"/>')
     else:                               # spot: half-drop dots
         c0, c1 = spec['colors'][:2]
         r = spec['radius']
@@ -245,7 +266,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX):
     """The tile as an SVG document (text) + how many motifs stayed vectors."""
     defs, body, vector = [], [], [0, 0]
     width = height = tile
-    if result.get('geo'):
+    if result.get('geo') and not result.get('items'):
         body.append(svg_geo(result['geo'], tile))
     elif result.get('tiling'):
         # mosaic: mirrored pieces of a sampled source, kept as one image
@@ -256,7 +277,9 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX):
         body.append(f'<image width="{width}" height="{height}" '
                     f'xlink:href="{data_uri(image)}"/>')
     else:
-        if result['background'] is None:
+        if result.get('geo'):           # a drawn ground with motifs on it
+            body.append(svg_geo(result['geo'], tile))
+        elif result['background'] is None:
             pass                        # motifs only: transparent
         elif result.get('mesh') is not None:
             mesh = mesh_background(result['background'], result['mesh'], SVG_MESH_PX)
@@ -299,8 +322,17 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX):
                     if x + hw <= 0 or y + hh <= 0 or x - hw >= tile or y - hh >= tile:
                         continue
                     turn = f' rotate({num(-item["angle"])})' if item['angle'] else ''
+                    tint = item.get('tint')
+                    if tint:                # a one-colour silhouette
+                        fid = 'tint' + svg_hex(tint)[1:]
+                        if fid not in ids:
+                            ids[fid] = fid
+                            defs.append(f'<filter id="{fid}"><feFlood flood-color="'
+                                        f'{svg_hex(tint)}"/><feComposite in2="SourceAlpha" '
+                                        'operator="in"/></filter>')
+                        tint = f' filter="url(#{fid})"'
                     uses.append((y if item.get('zy') else 0, x if item.get('zy') else 0,
-                                 len(uses), f'<use xlink:href="#{ids[motif.index]}" transform="'
+                                 len(uses), f'<use xlink:href="#{ids[motif.index]}"{tint or ""} transform="'
                                 f'translate({num(x)} {num(y)}){turn} '
                                 f'scale({"-" if item["flip"] else ""}{s:.6g} {s:.6g}) '
                                 f'translate({num(-w0 / 2)} {num(-h0 / 2)})"/>'))

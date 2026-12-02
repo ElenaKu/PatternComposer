@@ -113,14 +113,17 @@ Principles:
 
 ## Collection and companions
 
-- [ ] Richer coordinates: the geometric ones (argyle, harlequin, chevron, stripe,
+- [x] Richer coordinates: the geometric ones (argyle, harlequin, chevron, stripe,
       check) are too primitive. Build coordinates from the motifs themselves: a small
       detail on the lattice instead of a spot, a row of motifs instead of a stripe,
       motif silhouettes in a checker, tone-on-tone silhouettes.
-- [ ] More geometric families: scales, paisley, honeycomb, wave, basket weave, dots
+      New motif coordinates: motif spot (the simplest motif on a half drop), motif row (columns of motifs in the wide band of a stripe), silhouette check (a checker, every square with a silhouette in the other colour), tone on tone (silhouettes of all motifs a shade darker than the ground). They come first in their slots.
+- [x] More geometric families: scales, paisley, honeycomb, wave, basket weave, dots
       at golden-ratio sizes.
-- [ ] Choice of which coordinates go into a collection (tabs), several variants per
+      scales, honeycomb, wave, basket weave, golden dots (sizes 1 / 0.618 / 0.382), paisley. Checker, golden dots stay vectors in the SVG; the others are embedded as an image in the SVG for now.
+- [x] Choice of which coordinates go into a collection (tabs), several variants per
       type to click, More for the next ones.
+      On the collection board: the circle arrow on a coordinate gives its next variant (every click the next kind, round and round), the tick leaves it out of the saved collection (the hero always stays). Done as buttons on the pieces instead of separate tabs, to keep the screen short.
 
 ## Recolouring (later, after composition)
 

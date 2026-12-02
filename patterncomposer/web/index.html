@@ -54,6 +54,8 @@ button:disabled{opacity:.45;cursor:default}
 #cards.board{grid-template-columns:repeat(4,1fr);gap:10px}
 #cards.board .card{background-size:100% auto;border-radius:6px}
 #cards.board .card.hero{grid-column:span 2;grid-row:span 2;background-size:50% auto}
+#cards.board .card.off{opacity:.3}.ptools{position:absolute;right:6px;top:6px;display:flex;gap:4px}
+.ptools b{background:#fffd;border-radius:6px;padding:1px 7px;font-size:13px;cursor:pointer;box-shadow:0 1px 3px #0003}
 #cards.board .card.trailing{grid-column:span 4;aspect-ratio:4/1;background-size:25% auto}
 #coll{display:none;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
 #coll .chip{width:30px;height:30px;border-radius:7px;border:1px solid #cfc8bb}
@@ -174,15 +176,28 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
   if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
   d.onclick=()=>collection?zoom(c.id,c.repeat):openVariants(c);
-  if(collection||!(c.info||[]).length){$('#cards').append(d);return;}
+  if(collection){pieceTools(d,c);$('#cards').append(d);return;}
+  if(!(c.info||[]).length){$('#cards').append(d);return;}
   const cell=document.createElement('div');cell.className='cell';const info=document.createElement('div');info.className='info';
   c.info.forEach(line=>{const p=document.createElement('div');p.textContent=line;info.append(p);});
   cell.append(d,info);$('#cards').append(cell);});
  if(data.warning)status(data.warning,true);
- else if(collection)status('Collection: hero + coordinates in one palette. Click a piece to see its repeat, or save the whole collection. More gives another one.');
+ else if(collection)status('Collection: hero + coordinates in one palette. \u21bb gives the next variant of a coordinate, \u2713 leaves it out. Click a piece to see its repeat. More gives another collection.');
  else status('Best '+data.results.length+' layouts, motifs only. Click one to see it on all backgrounds and save.');refresh();};
-$('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (6 tiles, PNG + SVG)...';
- const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection})});const data=await r.json();
+function pieceTools(d,c){if(c.piece==='hero')return;d.dataset.piece=c.piece;
+ const t=document.createElement('div');t.className='ptools';
+ t.innerHTML=(c.slot?'<b title="Next variant of this coordinate">&#8635;</b>':'')+'<b class="inc" title="In the collection (click to leave it out)">&#10003;</b>';
+ t.onclick=e=>e.stopPropagation();
+ t.querySelector('.inc').onclick=()=>{d.classList.toggle('off');t.querySelector('.inc').innerHTML=d.classList.contains('off')?'&#10005;':'&#10003;';};
+ if(c.slot)t.firstChild.onclick=async()=>{t.firstChild.textContent='...';
+  const r=await fetch('/api/collection_next',{method:'POST',body:JSON.stringify({id:collection,piece:c.piece})});const n=await r.json();
+  if(n.error){status(n.error,true);t.firstChild.innerHTML='&#8635;';return;}
+  const off=d.classList.contains('off');d.style.backgroundImage='url(/tile/'+n.id+')';d.querySelector('span').textContent=n.label;
+  d.onclick=()=>zoom(n.id,n.repeat);t.firstChild.innerHTML='&#8635;';if(off)d.classList.add('off');};
+ d.append(t);}
+$('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (PNG + SVG)...';
+ const pieces=[...document.querySelectorAll('#cards .card[data-piece]:not(.off)')].map(d=>d.dataset.piece);
+ const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection,pieces})});const data=await r.json();
  b.disabled=false;b.textContent='Save collection';status(data.error||('Collection saved: '+data.path));};
 $('#close').onclick=()=>$('#zoom').style.display='none';
 function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='url(/tile/'+id+')';
