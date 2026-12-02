@@ -71,7 +71,8 @@ Output (click a result, then "Save PNG"):
      symbols), PNG motifs and Mesh backgrounds are embedded images, Mosaic is
      one embedded image (its mirrors cut through the motifs).
   "Creative Fabrica" (opened pattern): <folder>/composed_patterns/creative_fabrica/pattern_NNN/
-      two 3:2 preview JPGs + pattern_NNN.zip with an SVG and a 5000 px JPG per background
+      two 3:2 preview JPGs + pattern_NNN.zip with an SVG and a 5000 px PNG per background
+      and on a transparent background
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
@@ -116,7 +117,7 @@ GRID = 160                  # layout grid resolution (cells per tile side)
 CANDIDATES = 40             # layouts built per "Compose"
 RESULTS = 6                 # layouts shown
 OUTPUT_DIR = 'composed_patterns'
-CF_PX = 5000                # Creative Fabrica pack: JPG / SVG tile size (300 dpi)
+CF_PX = 5000                # Creative Fabrica pack: PNG / SVG tile size (300 dpi)
 CF_PREVIEW = (2400, 1600)   # Creative Fabrica preview images: 3:2 (they ask 3:2, 1200x800 or more)
 PORT = 8788
 
@@ -3506,7 +3507,8 @@ class Composer:
 
     def creative_fabrica(self, ids):
         """A Creative Fabrica pack for one pattern: for every background an SVG and a
-        5000 px JPG (300 dpi) in one ZIP, plus two 3:2 preview JPGs."""
+        5000 px PNG (300 dpi) in one ZIP, the same on a transparent background (no
+        background at all), plus two 3:2 preview JPGs."""
         keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
         if not keys:
             raise ValueError('No backgrounds: add colours to My colours first.')
@@ -3524,25 +3526,28 @@ class Composer:
         started = time.time()
         swatches, colors = [], []
         archive = folder / f'{folder.name}.zip'
+        # the motifs alone (transparent) come last, after the coloured backgrounds
+        jobs = [(f'{stem}_bg{i}', self.results[key]) for i, key in enumerate(keys, 1)]
+        jobs.append((f'{stem}_transparent', base))     # the 'No background' variant
         with zipfile.ZipFile(archive, 'w') as pack:
-            for i, key in enumerate(keys, 1):
-                result = self.results[key]
-                name = f'{stem}_bg{i}'
+            for i, (name, result) in enumerate(jobs, 1):
                 svg = render_svg_result(result, self.by_index, CF_PX)[0]
                 pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
-                tile = render_result(result, self.by_index, CF_PX).convert('RGB')
+                tile = render_result(result, self.by_index, CF_PX)
+                if result['background'] is not None:
+                    tile = tile.convert('RGB')
+                    swatches.append(tile.resize((1600, round(1600 * tile.height / tile.width)),
+                                                Image.LANCZOS))
+                    colors.append(tuple(result['background']))
                 buffer = io.BytesIO()
-                tile.save(buffer, 'JPEG', quality=95, dpi=(300, 300), subsampling=0)
-                pack.writestr(f'{name}.jpg', buffer.getvalue(), zipfile.ZIP_STORED)
-                swatches.append(tile.resize((1600, round(1600 * tile.height / tile.width)),
-                                            Image.LANCZOS))
-                colors.append(tuple(result['background']))
-                print(f'  Creative Fabrica {i}/{len(keys)} ({time.time() - started:.0f}s)')
+                tile.save(buffer, 'PNG', dpi=(300, 300), compress_level=6)
+                pack.writestr(f'{name}.png', buffer.getvalue(), zipfile.ZIP_STORED)
+                print(f'  Creative Fabrica {i}/{len(jobs)} ({time.time() - started:.0f}s)')
         motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
         for m in motifs:
             m.load()
         motifs.sort(key=lambda m: -m.complexity)
-        formats = ['SVG', 'JPG']
+        formats = ['SVG', 'PNG']
         cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
             folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
         cf_contents(swatches, colors, motifs, len(keys), formats).save(
@@ -3786,10 +3791,12 @@ def cf_contents(swatches, colors, motifs, count, formats, size=CF_PREVIEW):
         shadowed(canvas, ImageOps.fit(tile, (side, side), Image.LANCZOS),
                  (x0 + (i % cols) * (side + gap), y0 + (i // cols) * (side + gap)))
     # text
-    lines = [f'{count} seamless', 'pattern' + ('s' if count != 1 else ''), '']
+    # + the same pattern on a transparent background: one more SVG and PNG
+    lines = [f'{count} seamless', 'pattern' + ('s' if count != 1 else ''),
+             '+ 1 transparent', '']
     for fmt in formats:
-        lines.append(f'{count} {fmt} file' + ('s' if count != 1 else ''))
-        if fmt == 'JPG':
+        lines.append(f'{count + 1} {fmt} files')
+        if fmt == 'PNG':
             lines += [f'({CF_PX}x{CF_PX} px,', '300 dpi)']
         lines.append('')
     lines = lines[:-1]
@@ -3921,7 +3928,7 @@ button:disabled{opacity:.45;cursor:default}
 <button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 JPG (300 dpi) for every background">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single'},gap=0,dens=0,drop=0.4,stem={wave:0.6};
@@ -4041,7 +4048,7 @@ $('#saveall').onclick=async()=>{const b=$('#saveall');b.disabled=true;
  b.disabled=false;b.textContent='Save all';};
 $('#cf').onclick=async()=>{const b=$('#cf'),ids=variants.filter(v=>v.hex).map(v=>v.id);
  if(!ids.length){$('#varstatus').textContent='No backgrounds: add colours to My colours first.';return;}
- b.disabled=true;b.textContent='Preparing '+ids.length+'...';$('#varstatus').textContent='Making the Creative Fabrica pack: an SVG and a 5000 px JPG for each of '+ids.length+' backgrounds, this takes a while...';
+ b.disabled=true;b.textContent='Preparing '+ids.length+'...';$('#varstatus').textContent='Making the Creative Fabrica pack: an SVG and a 5000 px PNG for each of '+ids.length+' backgrounds and a transparent one, this takes a while...';
  try{const r=await fetch('/api/creative_fabrica',{method:'POST',body:JSON.stringify({ids})});const data=await r.json();
   $('#varstatus').textContent=data.error||('Creative Fabrica pack (2 previews + ZIP): '+data.path);}
  catch(err){$('#varstatus').textContent=err.message;}
