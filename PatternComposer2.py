@@ -3542,11 +3542,15 @@ class Composer:
                     pack.writestr(f'{name}.eps', svg_to_eps(inkscape, svg),
                                   zipfile.ZIP_DEFLATED)
                 tile = render_result(result, self.by_index, CF_PX)
+                small = tile.resize((1600, round(1600 * tile.height / tile.width)),
+                                    Image.LANCZOS)
                 if result['background'] is not None:
                     tile = tile.convert('RGB')
-                    swatches.append(tile.resize((1600, round(1600 * tile.height / tile.width)),
-                                                Image.LANCZOS))
+                    swatches.append(small.convert('RGB'))
                     colors.append(tuple(result['background']))
+                else:   # the transparent one: on a checkerboard in the previews only
+                    swatches.append(Image.alpha_composite(checkerboard(small.size),
+                                                          small.convert('RGBA')).convert('RGB'))
                 buffer = io.BytesIO()
                 tile.save(buffer, 'PNG', dpi=(300, 300), compress_level=6)
                 pack.writestr(f'{name}.png', buffer.getvalue(), zipfile.ZIP_STORED)
@@ -3741,6 +3745,16 @@ def fit_font(draw, lines, width, height, start, spacing=1.18):
             return font, size
         size = int(size * 0.94)
     return serif_font(size), size
+
+
+def checkerboard(size, cell=64, light=(255, 255, 255), dark=(214, 214, 214)):
+    """The grey and white squares that show transparency (preview only)."""
+    board = Image.new('RGBA', size, light + (255,))
+    draw = ImageDraw.Draw(board)
+    for y in range(0, size[1], cell):
+        for x in range((y // cell) % 2 * cell, size[0], cell * 2):
+            draw.rectangle((x, y, x + cell - 1, y + cell - 1), fill=dark + (255,))
+    return board
 
 
 def luminance(rgb):
