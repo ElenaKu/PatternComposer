@@ -2836,14 +2836,17 @@ def colour_harmony(labs, areas):
 # Nothing is ever placed over another motif (the usual margins are kept).
 # --------------------------------------------------------------------------
 IMPROVE_SECONDS = 0.6       # per shown layout
+IMPROVE_STYLES = ('dense', 'airy', 'packed', 'spaced', 'fractal')   # Tossed, One-way: 'dense'
 IMPROVE_MOVES = dict(move=3, gap=2, level=3, resize=2, swap=2, add=3, remove=1)
 
 
 def improvable(layout):
-    """Free scatters only: symmetry, regions, drawn lines, tucked ends and
-    ordered repeats have their own rules that moving motifs would break."""
+    """Free scatters only: symmetry, regions, drawn lines, tucked ends, stems
+    hidden behind neighbours (Botanical, Morris) and ordered repeats have their
+    own rules that moving motifs would break."""
     return (layout is not None and layout.symmetry is None and layout.region is None
-            and layout.style not in ORDERED and layout.strokes is None
+            and layout.style in IMPROVE_STYLES and layout.strokes is None
+            and (layout.math or {}).get('rule') in ('scatter', 'fractal', 'ladder')
             and len(layout.items) >= 3
             and not any(it.get('tucked') for it in layout.items))
 
@@ -3937,7 +3940,7 @@ def _score(result):
     lost = sorted(((weights.get(k, 0) * v, k) for k, v in detail.items()), reverse=True)
     lost = [f'{name} {points:.1f}' for points, name in lost if points >= 0.5][:4]
     text = f"Score {result['score']:.0f} = 100" + ''.join(f' - {part}' for part in lost)
-    if result.get('improved') is not None:
+    if result.get('improved') is not None and round(result['improved']) < round(result['score']):
         text += f" (improved from {result['improved']:.0f})"
     return text
 
