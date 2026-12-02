@@ -76,6 +76,9 @@ Output (click a result, then "Save PNG"):
   "Adobe Stock" (opened pattern): <folder>/composed_patterns/adobe_stock/pattern_NNN/
       pattern_NNN.eps (all backgrounds side by side on white, soft shadows, vector) +
       pattern_NNN.jpg (the same picture); adobe_stock/adobe_stock.csv: title + keywords
+  Star on a pattern = My collection (kept in composed_patterns/my_collection.json);
+  "Export without background": <folder>/composed_patterns/my_collections/collection_NNN/
+      pattern_001.png (5000 px, transparent) + .svg (+ .eps with Inkscape) ..., collection.json
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
@@ -211,6 +214,9 @@ spacing = 0.0
 DENSITY_RANGE = (-2.0, 2.0)
 DROP_RANGE = (0.15, 0.85)
 SETTINGS_FILE = 'motif_settings.json'
+# My collection: patterns marked with the star while composing (their recipes, so
+# they survive a restart), exported together into my_collections/collection_NNN
+MARKS_FILE = 'my_collection.json'
 TIP_SHARE = 0.12            # height share of the end that must be hidden
 MAX_HIDDEN = 0.40           # a tucked motif may hide at most this share of itself
 
@@ -3391,6 +3397,12 @@ class Composer:
             except (TypeError, ValueError):
                 size = 1.0
             motif.size = min(MOTIF_SIZES, key=lambda v: abs(v - size))
+        self.marks_path = root / OUTPUT_DIR / MARKS_FILE
+        try:
+            self.marks = json.loads(self.marks_path.read_text(encoding='utf-8'))['patterns']
+        except (OSError, ValueError, KeyError, TypeError):
+            self.marks = []
+        self.export_folder = None
 
     def write_settings(self):
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -3783,7 +3795,8 @@ class Composer:
                 self.results[cache[rgb]] = result
             output.append(dict(id=cache[rgb], label=name, hex='#%02x%02x%02x' % rgb,
                                ink=self.results[cache[rgb]].get('ink', '') if lines else None))
-        return dict(variants=output, repeat=base.get('repeat', 'xy'))
+        return dict(variants=output, repeat=base.get('repeat', 'xy'),
+                    marked=base.get('mark_id') in self.marked_ids())
 
     def creative_fabrica(self, ids):
         """A Creative Fabrica pack for one pattern: for every background an SVG and a
@@ -4031,6 +4044,145 @@ class Composer:
         return str(path) + note
 
 
+    # ----------------------------------------------------------------------
+    # My collection: star a pattern while composing, export all starred ones
+    # ----------------------------------------------------------------------
+    def write_marks(self):
+        self.marks_path.parent.mkdir(parents=True, exist_ok=True)
+        self.marks_path.write_text(json.dumps(dict(patterns=self.marks), indent=1,
+                                              ensure_ascii=False, default=float),
+                                   encoding='utf-8')
+
+    def mark_recipe(self, result):
+        """What it takes to draw the pattern again after a restart: the layout with
+        motifs named by their file (indices change when the folder changes)."""
+        items = []
+        for it in result['items']:
+            motif = self.by_index[it['motif']]
+            source = self.by_index[motif.source]
+            items.append(dict(it, motif=source.key, motif_layer=motif.layer,
+                              motif_ink=motif.ink))
+        color = result.get('stroke_color')
+        return dict(items=items, style=result['style'], kind=result.get('kind'),
+                    tiling=result.get('tiling'), strokes=result.get('strokes'),
+                    stroke_color=list(color) if color else None,
+                    repeat=result.get('repeat', 'xy'), score=result.get('score', 0),
+                    detail=result.get('detail'), ink=result.get('ink', ''))
+
+    def mark_result(self, mark):
+        """The starred pattern as a result (key 'mark<id>'), drawn from its recipe."""
+        key = 'mark' + mark['id']
+        if key in self.results:
+            return key
+        recipe = mark['recipe']
+        by_key = {m.key: m for m in self.motifs}
+        items = []
+        for it in recipe['items']:
+            motif = by_key.get(it['motif'])
+            if motif is None:
+                raise ValueError(f'Motif {it["motif"]} of a pattern in My collection is'
+                                 ' not in this folder any more.')
+            motif.load()
+            if it.get('motif_layer'):
+                motif = self.layer_motif(motif, it['motif_layer'], it.get('motif_ink'))
+            item = {k: v for k, v in it.items() if k not in ('motif_layer', 'motif_ink')}
+            item['motif'] = motif.index
+            items.append(item)
+        color = recipe.get('stroke_color')
+        result = dict(items=items, background=None, background_name='none',
+                      style=recipe['style'], tiling=recipe.get('tiling'),
+                      kind=recipe.get('kind'), score=recipe.get('score', 0),
+                      detail=recipe.get('detail'), strokes=recipe.get('strokes'),
+                      repeat=recipe.get('repeat', 'xy'), ink=recipe.get('ink', ''),
+                      stroke_color=tuple(color) if color else None, mesh=None,
+                      motifs=list(dict.fromkeys(it['motif'] for it in items)),
+                      mark_id=mark['id'])
+        buffer = io.BytesIO()
+        render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
+        result['preview'] = buffer.getvalue()
+        self.results[key] = result
+        return key
+
+    def marked_ids(self):
+        return {m['id'] for m in self.marks}
+
+    def toggle_mark(self, key):
+        """Star / unstar a pattern. A background variant stars its pattern without a
+        background (only that one is exported for now)."""
+        result = self.results[key]
+        base_key = result.get('base') or key
+        base = self.results[base_key]
+        if base.get('mark_id') in self.marked_ids():
+            self.unmark(base['mark_id'])
+            return dict(marked=False, count=len(self.marks))
+        number = max((int(m['id']) for m in self.marks), default=0) + 1
+        mark = dict(id=str(number), recipe=self.mark_recipe(base),
+                    added=time.strftime('%Y-%m-%d %H:%M'))
+        self.marks.append(mark)
+        base['mark_id'] = mark['id']
+        self.results['mark' + mark['id']] = base
+        self.write_marks()
+        return dict(marked=True, count=len(self.marks))
+
+    def unmark(self, mark_id):
+        self.marks = [m for m in self.marks if m['id'] != mark_id]
+        for result in self.results.values():
+            if result.get('mark_id') == mark_id:
+                result.pop('mark_id')
+        self.results.pop('mark' + mark_id, None)
+        self.write_marks()
+        return dict(count=len(self.marks))
+
+    def list_marks(self):
+        """Every starred pattern: its tile, and the composed result it came from
+        (so the star on that card shows filled)."""
+        output, missing = [], []
+        sources = {r['mark_id']: k for k, r in self.results.items()
+                   if r.get('mark_id') and not k.startswith('mark')}
+        for mark in self.marks:
+            try:
+                key = self.mark_result(mark)
+            except ValueError as error:
+                missing.append(str(error))
+                continue
+            output.append(dict(id=mark['id'], tile=key, source=sources.get(mark['id']),
+                               repeat=self.results[key].get('repeat', 'xy')))
+        return dict(marks=output, warning=missing[0] if missing else '')
+
+    def export_marks(self, index):
+        """Export starred pattern number index (0 = the first, makes the folder):
+        no background, a 5000 px transparent PNG (300 dpi) + SVG (+ EPS when
+        Inkscape is installed), numbered pattern_001... in
+        composed_patterns/my_collections/collection_NNN."""
+        if not self.marks:
+            raise ValueError('My collection is empty: star some patterns first.')
+        if index == 0 or self.export_folder is None:
+            out = self.root / OUTPUT_DIR / 'my_collections'
+            out.mkdir(parents=True, exist_ok=True)
+            self.export_folder = numbered_folder(out, 'collection')
+            self.export_inkscape = find_inkscape()
+        folder, inkscape = self.export_folder, self.export_inkscape
+        mark = self.marks[index]
+        result = self.results[self.mark_result(mark)]
+        name = f'pattern_{index + 1:03d}'
+        started = time.time()
+        tile = render_result(result, self.by_index, CF_PX)
+        tile.save(folder / f'{name}.png', dpi=(300, 300), compress_level=6)
+        svg = render_svg_result(result, self.by_index, CF_PX)[0]
+        (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
+        if inkscape:
+            (folder / f'{name}.eps').write_bytes(svg_to_eps(inkscape, svg))
+        print(f'  My collection {index + 1}/{len(self.marks)}: {folder / name}'
+              f' ({time.time() - started:.0f}s)')
+        done = index + 1 >= len(self.marks)
+        if done:            # the recipes, for background variants later
+            (folder / 'collection.json').write_text(json.dumps(dict(
+                name=folder.name, size_px=CF_PX, background=None,
+                patterns=[dict(file=f'pattern_{i:03d}', **m['recipe'])
+                          for i, m in enumerate(self.marks, 1)]),
+                indent=1, ensure_ascii=False, default=float), encoding='utf-8')
+        return dict(path=str(folder), done=done, total=len(self.marks), eps=bool(inkscape))
+
 # --------------------------------------------------------------------------
 # Creative Fabrica pack: EPS (through Inkscape) and preview images
 # --------------------------------------------------------------------------
@@ -4095,16 +4247,16 @@ def svg_to_eps(inkscape, svg):
         return target.read_bytes()
 
 
-def numbered_folder(out):
-    """A new empty folder out/pattern_NNN, the next number after every pattern_NNN
-    already there (any case, folder or file). Synced drives (Google Drive for
-    desktop) can say a just-made or invisible folder 'already exists', so an
+def numbered_folder(out, prefix='pattern'):
+    """A new empty folder out/pattern_NNN (or another prefix), the next number after
+    every pattern_NNN already there (any case, folder or file). Synced drives (Google
+    Drive for desktop) can say a just-made or invisible folder 'already exists', so an
     existing EMPTY folder is reused and only a folder with files moves on."""
-    taken = [int(m.group(1)) for m in (re.fullmatch(r'pattern_(\d+)(?:\.\w+)?', p.name, re.I)
+    taken = [int(m.group(1)) for m in (re.fullmatch(prefix + r'_(\d+)(?:\.\w+)?', p.name, re.I)
                                        for p in out.iterdir()) if m]
     number = max(taken, default=0) + 1
     while True:
-        folder = out / f'pattern_{number:03d}'
+        folder = out / f'{prefix}_{number:03d}'
         try:
             folder.mkdir(exist_ok=True)
         except FileExistsError:         # a file of that name
@@ -4579,13 +4731,19 @@ button:disabled{opacity:.45;cursor:default}
 #coll .chip{width:30px;height:30px;border-radius:7px;border:1px solid #cfc8bb}
 #zoom{position:fixed;inset:0;display:none;background-size:34% auto;background-color:#e9e5dd;z-index:5}
 #zoombar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
-#zoombar .ghost,#varbar .ghost{background:#eee8de;color:#26221d}
+#zoombar .ghost,#varbar .ghost,#minebar .ghost{background:#eee8de;color:#26221d}
 #vars{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
 #vargrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #vargrid .card .ink{position:absolute;left:8px;bottom:8px;width:30px;height:30px;padding:0;border:2px solid #fff;border-radius:50%;cursor:pointer;box-shadow:0 1px 4px #0005;overflow:hidden}
 #vargrid .card .ink::-webkit-color-swatch-wrapper{padding:0}#vargrid .card .ink::-webkit-color-swatch{border:none;border-radius:50%}
 #vargrid .card button{position:absolute;right:8px;bottom:8px;padding:5px 12px;font-size:12px}
-#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
+#mybtn{display:none;float:right;margin-top:6px;padding:4px 10px;border:1px solid #cfc8bb;border-radius:14px;cursor:pointer;background:#faf8f4;font-size:12px;color:#5a5348}#mybtn:hover{border-color:#c2552d}#mybtn i{font-style:normal;color:#c2552d}
+.card .star,.card .del{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:50%;background:#fffe;color:#7a7266;font-size:19px;line-height:29px;text-align:center;font-weight:normal;cursor:pointer;box-shadow:0 1px 4px #0003;opacity:0;user-select:none}
+.card:hover .star,.card .star.on,.card .del{opacity:1}.card .star.on{color:#c2552d}.card .del{font-size:17px}.card .del:hover{background:#c2552d;color:#fff}
+#markv.on{color:#c2552d}
+#mine{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
+#minegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+#minebar,#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@</div>
@@ -4603,10 +4761,11 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <div class="row" data-k="layer" id="layerrow" style="display:none" title="Motifs drawn in layers (outlines, fills, background): the pattern with all layers, only the outlines (line art) or only the fills"><b>Layers</b><div class="opt on" data-v="">All</div><div class="opt" data-v="outlines">Lines</div><div class="opt" data-v="fills">Fills</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
-<button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span></div>
+<button id="go" disabled>Compose</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
 <div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
-<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: all backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: all backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="markv" title="Add this pattern to My collection (without background)">&#9734; Add to collection</button><button class="ghost" id="varclose">Close</button></div></div>
+<div id="mine"><p id="minestatus" style="margin:0 0 12px;color:#7a7266">My collection</p><div id="minegrid"></div><div id="minebar"><button id="mineexp" title="Every pattern here without background: a 5000x5000 transparent PNG (300 dpi) + SVG (+ EPS with Inkscape), named pattern_001... in composed_patterns/my_collections/collection_NNN">Export without background</button><button class="ghost" id="mineclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
@@ -4689,6 +4848,7 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
   if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
   d.onclick=()=>collection?zoom(c.id,c.repeat):openVariants(c);
+  d.dataset.id=c.id;if(!collection)d.append(starEl(c.id,false));
   $('#cards').append(d);});
  if(data.warning)status(data.warning,true);
  else if(collection)status('Collection: hero + coordinates in one palette. Click a piece to see its repeat, or save the whole collection. More gives another one.');
@@ -4702,13 +4862,45 @@ function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='
  z.backgroundSize=repeat==='none'?'contain':'34% auto';z.backgroundRepeat=repeat==='none'?'no-repeat':repeat==='x'?'repeat-x':'repeat';
  z.backgroundPosition=repeat==='xy'?'0 0':'center';z.display='block';}
 let opened=null,variants=[];
+const post=(u,b)=>fetch(u,{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());
+function setCount(n){$('#mybtn b').textContent=n;$('#mybtn').style.display=n?'inline-block':'none';}
+function showStar(s,on){s.classList.toggle('on',on);s.textContent=on?'\u2605':'\u2606';s.title=on?'In My collection (click to remove)':'Add to My collection';}
+function starEl(id,on){const s=document.createElement('b');s.className='star';showStar(s,on);
+ s.onclick=async e=>{e.stopPropagation();const d=await post('/api/mark',{id});if(d.error){status(d.error,true);return;}
+  showStar(s,d.marked);setCount(d.count);};return s;}
+function cardStar(id,on){const c=$('#cards').querySelector('.card[data-id="'+id+'"] .star');if(c)showStar(c,on);}
+function showMarkv(on){const b=$('#markv');b.classList.toggle('on',on);b.innerHTML=on?'\u2605 In collection':'\u2606 Add to collection';
+ b.title=on?'In My collection (click to remove)':'Add this pattern to My collection (without background)';}
+$('#markv').onclick=async()=>{if(!opened)return;const d=await post('/api/mark',{id:opened.id});
+ if(d.error){$('#varstatus').textContent=d.error;return;}showMarkv(d.marked);cardStar(opened.id,d.marked);setCount(d.count);};
+async function openMine(){$('#mine').style.display='block';$('#minestatus').textContent='Loading My collection...';
+ const d=await post('/api/marks',{});if(d.error){$('#minestatus').textContent=d.error;return;}
+ $('#minegrid').innerHTML='';setCount(d.marks.length);
+ const src=new Set(d.marks.map(m=>m.source));
+ $('#cards').querySelectorAll('.card[data-id]').forEach(c=>{const s=c.querySelector('.star');if(s)showStar(s,src.has(c.dataset.id));});
+ d.marks.forEach(m=>{const c=document.createElement('div');c.className='card';c.style.backgroundImage='url(/tile/'+m.tile+')';
+  if(m.repeat==='x')c.classList.add('rx');if(m.repeat==='none')c.classList.add('r0');
+  c.innerHTML='<span>'+m.id+'</span><b class="del" title="Remove from My collection">\u00d7</b>';
+  c.querySelector('.del').onclick=async e=>{e.stopPropagation();const r=await post('/api/unmark',{id:m.id});
+   if(r.error){$('#minestatus').textContent=r.error;return;}c.remove();setCount(r.count);if(m.source)cardStar(m.source,false);mineText(r.count);};
+  c.onclick=()=>zoom(m.tile,m.repeat);$('#minegrid').append(c);});
+ mineText(d.marks.length,d.warning);}
+function mineText(n,warn){$('#mineexp').disabled=!n;$('#minestatus').textContent=(warn?warn+' ':'')+(n?n+' patterns in My collection, without background. Click one to see the repeat, \u00d7 removes it.':'My collection is empty: press the star on a pattern to add it.');}
+$('#mybtn').onclick=openMine;$('#mineclose').onclick=()=>$('#mine').style.display='none';
+$('#mineexp').onclick=async()=>{const b=$('#mineexp');b.disabled=true;let i=0,d;
+ try{do{b.textContent='Exporting '+(i+1)+(d?' / '+d.total:'')+'...';d=await post('/api/export_marks',{index:i});
+   if(d.error)throw new Error(d.error);i++;}while(!d.done);
+  $('#minestatus').textContent='Exported '+d.total+' patterns without background (PNG 5000 px + SVG'+(d.eps?' + EPS':'')+'): '+d.path+(d.eps?'':' | no EPS: install Inkscape from inkscape.org and restart');}
+ catch(err){$('#minestatus').textContent=err.message;}
+ b.disabled=false;b.textContent='Export without background';};
+post('/api/marks',{count_only:true}).then(d=>setCount(d.count||0));
 async function saveBoth(id){for(const api of ['/api/save','/api/save_svg']){
  const r=await fetch(api,{method:'POST',body:JSON.stringify({id})});const data=await r.json();if(data.error)throw new Error(data.error);
  if(api=='/api/save')var path=data.path;}return path;}
 async function openVariants(c){opened=c;$('#vars').style.display='block';$('#varstatus').textContent='Putting the pattern on the backgrounds...';
  const r=await fetch('/api/variants',{method:'POST',body:JSON.stringify({id:c.id,colors})});const data=await r.json();
  if(data.error){$('#varstatus').textContent=data.error;return;}
- variants=data.variants;$('#vargrid').innerHTML='';
+ variants=data.variants;$('#vargrid').innerHTML='';showMarkv(!!data.marked);
  variants.forEach(v=>{const d=document.createElement('div');d.className='card';d.style.backgroundImage='url(/tile/'+v.id+')';
   if(data.repeat==='x')d.classList.add('rx');if(data.repeat==='none')d.classList.add('r0');
   d.innerHTML='<span>'+v.label+(v.hex?' '+v.hex:'')+'</span><button title="Save this one (PNG + SVG)">Save</button>'+(v.ink!=null&&v.hex?'<input type="color" class="ink" title="Line colour on this background" value="'+(v.ink||'#020202')+'">':'');
@@ -4890,6 +5082,15 @@ def make_handler(composer):
                             [str(i) for i in data.get('ids', [])])))
                     elif self.path == '/api/adobe_stock':
                         self.send(composer.adobe_stock([str(i) for i in data.get('ids', [])]))
+                    elif self.path == '/api/mark':
+                        self.send(composer.toggle_mark(str(data['id'])))
+                    elif self.path == '/api/unmark':
+                        self.send(composer.unmark(str(data['id'])))
+                    elif self.path == '/api/marks':
+                        self.send(dict(count=len(composer.marks)) if data.get('count_only')
+                                  else composer.list_marks())
+                    elif self.path == '/api/export_marks':
+                        self.send(composer.export_marks(int(data.get('index', 0))))
                     elif self.path == '/api/save_collection':
                         self.send(dict(path=composer.save_collection(data['id'])))
                     else:
