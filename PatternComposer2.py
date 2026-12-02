@@ -4412,7 +4412,7 @@ $('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textCo
  const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection})});const data=await r.json();
  b.disabled=false;b.textContent='Save collection';status(data.error||('Collection saved: '+data.path));};
 $('#close').onclick=()=>$('#zoom').style.display='none';
-function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='url(/tile/'+id+')';
+function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='url(/tile/'+id+'?t='+Date.now()+')';
  z.backgroundColor=repeat==='none'?'#e9e5dd':'#fff';
  z.backgroundSize=repeat==='none'?'contain':'34% auto';z.backgroundRepeat=repeat==='none'?'no-repeat':repeat==='x'?'repeat-x':'repeat';
  z.backgroundPosition=repeat==='xy'?'0 0':'center';z.display='block';}
@@ -4508,6 +4508,8 @@ def make_handler(composer):
                 body = (body if isinstance(body, str) else json.dumps(body)).encode('utf-8')
             self.send_response(code)
             self.send_header('Content-Type', kind)
+            if kind == 'image/png':     # tiles change (line colour): never reuse an old one
+                self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
