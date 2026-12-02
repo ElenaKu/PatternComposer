@@ -93,6 +93,7 @@ Usage:
 """
 
 import copy
+from collections import Counter
 import io
 import itertools
 import json
@@ -160,12 +161,15 @@ STYLES = {
     # collection blender: one small motif tossed sparsely, all about the same size
     'blender': dict(coverage=0.13, hero=0.10, medium=0.095, filler=0.085,
                     margin=0.06, hole=0.30),
+    # fractal: every motif at several sizes, each one GOLDEN times the one before
+    'fractal': dict(coverage=0.50, hero=0.34, medium=0.21, filler=0.13,
+                    margin=0.012, hole=0.11),
 }
 ORDERED = ('grid', 'stripe', 'lattice', 'trailing', 'diagonal')
 # every layout in the browser: key -> label (the key is also the saved file's style)
 LAYOUTS = {
     'dense': 'Dense', 'airy': 'Airy', 'packed': 'Packed', 'spaced': 'Spaced',
-    'tossed': 'Tossed', 'oneway': 'One-way', 'twoway': 'Two-way',
+    'tossed': 'Tossed', 'oneway': 'One-way', 'twoway': 'Two-way', 'fractal': 'Fractal',
     'grid': 'Grid', 'fulldrop': 'Full drop', 'halfdrop': 'Half drop',
     'brick': 'Half brick', 'mirror': 'Mirror', 'diagonal': 'Diagonal',
     'columns': 'Columns', 'symmetry': 'Symmetry',
@@ -173,6 +177,13 @@ LAYOUTS = {
     'trailing': 'Trailing', 'morris': 'Morris', 'botanical': 'Botanical', 'border': 'Border', 'medallion': 'Medallion',
 }
 SQRT3 = math.sqrt(3.0)
+# golden ratio: the size step of the Fractal layout
+GOLDEN = (math.sqrt(5.0) - 1.0) / 2.0          # 0.618
+FRACTAL_LEVELS = 4
+# R2 quasi-random sequence: point i = i * R2 (mod 1). The 2-D relative of the
+# golden-ratio sequence (built on the plastic number 1.3247): points fill the
+# tile evenly, without clumps, holes or rows.
+R2 = (0.7548776662466927, 0.5698402909980532)
 # Mosaic (kaleidoscope) tilings, Repper-style: a piece of a scattered layout is
 # mirrored over the plane. name: (period x, period y, source size per unit)
 TILINGS = {
@@ -905,6 +916,7 @@ class Layout:
         self.region = region                    # cells motifs may use (None: all)
         self.strokes = None                     # lines drawn under the motifs
         self.repeat = 'xy'                      # 'xy' seamless, 'x' border, 'none'
+        self.math = None                        # how it was built (shown under the preview)
         self.occupied = np.zeros((GRID, GRID), bool)
         self.blocked = np.zeros((GRID, GRID), bool) if region is None \
             else ~region                         # occupied + margins
@@ -1137,6 +1149,73 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     fillers = free(roles['filler']) or free(roles['medium']) or free(roles['hero'])
     fill_holes(layout, fillers, style, rng, rotation, symmetry, margin_px)
     return grown(layout, style)
+
+
+def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
+    """Fractal: every motif at FRACTAL_LEVELS sizes, each GOLDEN (0.618) times
+    the one before - self-similar, like a fractal. Equal paint on every size,
+    so every level has 1 / GOLDEN ** 2 = 2.6 times the copies of the level
+    above. The largest copies are spread by the R2 quasi-random sequence;
+    every smaller level goes into the widest gaps left, away from its own copies."""
+    growth = 1.0 / GOLDEN ** 2
+    layout = Layout('fractal')
+    style = layout.params
+    margin_px = max(1, round(style['margin'] * GRID))
+    base = min(style['hero'] * scale, 0.62)
+    order = motifs[:]
+    rng.shuffle(order)
+    fill = float(np.mean([m.fill for m in motifs]))
+    share = sum((growth * GOLDEN ** 2) ** k for k in range(FRACTAL_LEVELS))
+    first = max(2, round(style['coverage'] / share / (fill * base ** 2)))
+    ox, oy = rng.random(), rng.random()
+    turn, sizes, counts = 0, [], []
+
+    def same_motif_gap(motif, x, y):
+        gaps = [torus_dist(x, y, it['x'], it['y']) for it in layout.items
+                if it['motif'] == motif.index]
+        return min(gaps) if gaps else 1.0
+
+    for level in range(FRACTAL_LEVELS):
+        size = base * GOLDEN ** level
+        size_px = round(size * GRID)
+        role = ('hero', 'medium', 'filler')[min(level, 2)]
+        placed = 0
+        for i in range(round(first * growth ** level)):
+            motif = order[turn % len(order)]
+            turn += 1
+            best = None
+            if level == 0:
+                x, y = (ox + (i + 1) * R2[0]) % 1.0, (oy + (i + 1) * R2[1]) % 1.0
+                for _try in range(6):
+                    angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+                    points = motif_orbit(motif, None, x, y, angle, flip, size, rotation)
+                    if layout.orbit_fits(motif, size_px, points, margin_px):
+                        best = (0.0, points)
+                        break
+            else:
+                distance = free_distance(layout.blocked)
+                ys, xs = np.nonzero(distance >= 0.33 * size_px)
+                if not len(ys):
+                    break
+                weights = distance[ys, xs] ** 2
+                for p in rng.choices(range(len(ys)), weights=weights.tolist(), k=24):
+                    x, y = (xs[p] + 0.5) / GRID, (ys[p] + 0.5) / GRID
+                    angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+                    points = motif_orbit(motif, None, x, y, angle, flip, size, rotation)
+                    if not layout.orbit_fits(motif, size_px, points, margin_px):
+                        continue
+                    value = min(same_motif_gap(motif, x, y), 0.45) \
+                        + 0.5 * distance[ys[p], xs[p]] / GRID
+                    if best is None or value > best[0]:
+                        best = (value, points)
+            if best:
+                layout.add_orbit(motif, role, best[1], size, margin_px)
+                placed += 1
+        sizes.append(round(size, 3))
+        counts.append(placed)
+    layout.math = dict(rule='fractal', ratio=round(GOLDEN, 3), growth=round(growth, 3),
+                       sizes=sizes, counts=counts)
+    return layout
 
 
 def grown(layout, style):
@@ -1402,6 +1481,8 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
                 for m, x, y in plan:
                     layout.add(m, 'filler', x, y, size, 0, False, 0)
                 break
+    layout.math = dict(rule='grid', kind='mirror' if mirrored else kind, cells=cells,
+                       step=round(cell, 3), mains=len(mains), accents=len(fillers))
     return layout
 
 
@@ -1496,6 +1577,8 @@ def build_diagonal(motifs, scale=1.0, density=0.0, drop=0.4, choice=0, mirror=No
             layout.add(motif, 'medium', x, y, own / motif.size, 0, flip, 0)
             layout.items[-1]['size'] = min(own, 0.9)
             layout.items[-1]['zy'] = True
+    layout.math = dict(rule='columns' if mirror else 'diagonal', columns=n, rows=m,
+                       drop=round(s, 3), turn=a, mirror=mirror, size=round(size, 3))
     return layout
 
 
@@ -1552,7 +1635,7 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
     single = rng.random() < 0.5                 # one motif per band, or all mixed
     source = shuffled_cycle(mains, rng)
     accent = shuffled_cycle(fillers, rng) if fillers else None
-    lines = []
+    lines, counts = [], []
     for b, (yc, h, is_accent) in enumerate(bands):
         cap = (0.72 if is_accent else 0.86) * h * (0.8 if turning else 1.0)
         n = max(1, round(1.0 / (cap * (1.7 if is_accent else 1.15) * gap_factor())))
@@ -1578,8 +1661,11 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
                        ((i + 0.5) / n + offset) % 1.0, y, size, angle, flip, 1)
         if is_accent:
             lines += [(yc - h / 2 + shift) % 1.0, (yc + h / 2 + shift) % 1.0]
+        counts.append(n)
     if lines and rng.random() < 0.5:             # ribbons: thin lines along the accents
         layout.strokes = dict(kind='lines', ys=lines, width=0.0035)
+    layout.math = dict(rule='stripe', bands=len(bands), accents=sum(b[2] for b in bands),
+                       counts=counts, single=single)
     return layout
 
 
@@ -1636,6 +1722,8 @@ def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
     if fillers:
         add_accents(layout, fillers, nodes, limit, rng.randrange(len(fillers)))
     layout.strokes = spec
+    layout.math = dict(rule='framework', kind=kind, m=spec['m'], cells=len(cells),
+                       accents=len(nodes) if fillers else 0)
     return layout
 
 
@@ -2298,6 +2386,12 @@ def build_medallion(roles, rng, symmetry, scale=1.0, rotation='auto', repeat='si
 # --------------------------------------------------------------------------
 # Quality score (0..100) - the design rules live here
 # --------------------------------------------------------------------------
+# points taken off the 100 for each rule broken completely
+WEIGHTS = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
+               hero_spread=8, hero_rows=6, coverage=6, hierarchy=4)
+MOSAIC_WEIGHTS = dict(slivers=40, holes=25, density=20, coverage=15)
+
+
 def score_layout(layout, motifs_by_index):
     style = layout.params
     items, occupied = layout.items, layout.occupied
@@ -2379,15 +2473,13 @@ def score_layout(layout, motifs_by_index):
     bad['coverage'] = np.clip(abs(coverage - style['coverage']) / style['coverage'] / 0.4,
                               0, 1.5)
     bad['hierarchy'] = 0.0
-    if not is_grid:
+    if not is_grid and layout.style != 'fractal':     # fractal: equal area per level
         share = areas[heroes].sum() / areas.sum() if heroes else 0.0
         bad['hierarchy'] = np.clip(max(0.40 - share, share - 0.60, 0) / 0.3, 0, 1)
 
     if layout.symmetry:
         bad['twins'] = bad['hero_rows'] = bad['hero_spread'] = 0.0
-    weights = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
-                   hero_spread=8, hero_rows=6, coverage=6, hierarchy=4)
-    total = 100.0 - sum(weights[k] * float(v) for k, v in bad.items())
+    total = 100.0 - sum(WEIGHTS[k] * float(v) for k, v in bad.items())
     return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
 
 
@@ -3047,9 +3139,139 @@ def score_mosaic(mask):
                holes=np.clip((hole - 0.12) / 0.12, 0, 1.5),
                density=np.clip(blur.std() / coverage / 0.36, 0, 1.5),
                coverage=np.clip(abs(coverage - 0.5) / 0.3, 0, 1.5))
-    weights = dict(slivers=40, holes=25, density=20, coverage=15)
-    total = 100.0 - sum(weights[k] * float(v) for k, v in bad.items())
+    total = 100.0 - sum(MOSAIC_WEIGHTS[k] * float(v) for k, v in bad.items())
     return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
+
+
+# --------------------------------------------------------------------------
+# The math behind a result, as short text lines shown under its preview
+# --------------------------------------------------------------------------
+SCATTER_STYLES = ('dense', 'airy', 'packed', 'spaced', 'tossed', 'oneway', 'twoway', 'symmetry',
+                  'mirror', 'mosaic')
+ROLE_NAMES = (('hero', 'large'), ('medium', 'medium'), ('filler', 'small'))
+SYMMETRY_TEXT = {'pinwheel': 'four quarter-turns about the tile centre (p4)',
+                 'halfturn': 'half-turn (p2)', 'mirror': 'two mirrors (pmm)',
+                 'rosette': 'quarter-turns and mirrors (p4m)',
+                 'twoway': 'every other copy turned upside down'}
+
+
+def _angles(items):
+    angles = sorted({((int(round(it['angle'])) + 180) % 360) - 180 for it in items})
+    mirrored = sum(1 for it in items if it['flip']) / len(items)
+    if angles == [0]:
+        text = 'all upright (0°)'
+    elif max(abs(a) for a in angles) <= 15:
+        text = f'tilt {angles[0]}° to {angles[-1]}°'
+    else:
+        text = f'{len(angles)} different angles'
+    return f'Angles: {text}; mirrored {round(100 * mirrored)}%'
+
+
+def _sizes(items):
+    parts, previous = [], None
+    for role, name in ROLE_NAMES:
+        sizes = sorted(it['size'] for it in items if it['role'] == role)
+        if not sizes:
+            continue
+        median = sizes[len(sizes) // 2]
+        ratio = f' (x{median / previous:.2f})' if previous else ''
+        parts.append(f'{name} {median:.2f}{ratio}')
+        previous = median
+    return 'Sizes (share of the tile side): ' + ', '.join(parts)
+
+
+def _placement(result):
+    style, math_ = result['style'], result.get('math') or {}
+    rule, kind = math_.get('rule'), result.get('kind')
+    if rule == 'fractal':
+        sizes = ' > '.join(f'{s:.2f}' for s in math_['sizes'])
+        counts = ' / '.join(str(c) for c in math_['counts'])
+        return (f"Fractal: sizes {sizes}, each x{math_['ratio']} (golden ratio); copies {counts} "
+                f"(x{math_['growth']} per size, equal paint on every size); "
+                f'largest by the R2 quasi-random sequence (step {R2[0]:.3f}, {R2[1]:.3f}), '
+                'smaller ones into the widest gaps')
+    if style == 'symmetry' and kind in SYMMETRY_TEXT:
+        return (f'Symmetry: {SYMMETRY_TEXT[kind]}; large by best of 60 spots, medium into '
+                'the widest gaps, small into the holes, each with all its copies')
+    if style == 'mosaic' and kind:
+        return (f'Kaleidoscope ({kind}): a piece of a Dense scatter mirrored over the plane, '
+                f"turned {(result.get('tiling') or {}).get('angle', 0)}°")
+    if style in SCATTER_STYLES:
+        hole = STYLES.get(style, STYLES['dense'])['hole'] * 0.75
+        return ('Placement: large by best of 60 random spots (farthest from the others); '
+                'medium into the widest gaps; small into every hole wider than '
+                f'{round(100 * hole, 1)}% of the tile')
+    if rule == 'grid':
+        kind = {'halfdrop': 'half drop (every other column down by half a step)',
+                'brick': 'half brick (every other row across by half a step)',
+                'straight': 'full drop (straight rows and columns)',
+                'mirror': 'full drop, mirrored in 2 x 2 blocks'}[math_['kind']]
+        return (f"Lattice: {kind}; {math_['cells']} x {math_['cells']} cells, step "
+                f"{math_['step']:.3f} of the tile; {math_['mains']} main motifs in turn, same "
+                'painted area each' + (f"; a small motif in every gap ({math_['accents']} kinds)"
+                                       if math_['accents'] else ''))
+    if rule in ('diagonal', 'columns'):
+        line = (f"Lattice: {math_['columns']} columns x {math_['rows']} rows, steps "
+                f"{1 / math_['columns']:.3f} x {1 / math_['rows']:.3f} of the tile; every "
+                f"next column {math_['drop']:.3f} of the tile down")
+        if rule == 'diagonal':
+            line += f"; motifs turn by {math_['turn']} per column"
+        if math_.get('mirror'):
+            line += f"; every other {math_['mirror']} mirrored"
+        return line + f"; motif size {math_['size']:.2f}"
+    if rule == 'framework':
+        return (f"Framework: {math_['kind']}, {math_['m']} across; one motif in each of "
+                f"{math_['cells']} cells" + (f", {math_['accents']} accents on the crossings"
+                                             if math_['accents'] else ''))
+    if rule == 'stripe':
+        counts = ' / '.join(str(c) for c in math_['counts'])
+        return (f"Stripes: {math_['bands']} bands ({math_['accents']} narrow accent bands); "
+                f'motifs per band {counts}; '
+                + ('one motif per band' if math_['single'] else 'motifs mixed in every band'))
+    if style == 'trailing':
+        return 'Trailing: wavy vines (two sine waves each) across the tile, motifs along them'
+    if style == 'morris':
+        return ('Morris: mirrored in pairs; large motifs on the bends of an invisible meander, '
+                'medium along it, small into the gaps')
+    if style == 'botanical':
+        return 'Botanical: every motif grows out of the stem end of one placed before'
+    if style == 'border':
+        return 'Border: a band along one edge, repeated left-right' if kind == 'border' \
+            else 'Placement: one engineered bouquet, large in the middle'
+    if style == 'medallion':
+        return f'Medallion: radial symmetry about the centre ({KIND_LABELS.get(kind, kind)})'
+    return 'Placement: ordered lattice, positions set by the repeat'
+
+
+def _score(result):
+    detail = result.get('detail') or {}
+    weights = MOSAIC_WEIGHTS if result.get('tiling') else WEIGHTS
+    lost = sorted(((weights.get(k, 0) * v, k) for k, v in detail.items()), reverse=True)
+    lost = [f'{name} {points:.1f}' for points, name in lost if points >= 0.5][:4]
+    return f"Score {result['score']:.0f} = 100" + ''.join(f' - {part}' for part in lost)
+
+
+def describe(result, motifs_by_index):
+    """Lines of plain text: what was placed, by which rule, and why the score."""
+    items = result['items']
+    if not items:
+        return []
+    kind = result.get('kind')
+    label = LAYOUTS.get(result['style'], result['style'])
+    if kind:
+        label += f' / {KIND_LABELS.get(kind, kind)}'
+    paint = sum(it['area'] for it in items)
+    count = Counter(it['motif'] for it in items)
+    top = max(count.values()) / len(items)
+    names = ', '.join(f'{motifs_by_index[i].name} x{n}' for i, n in count.most_common())
+    return [
+        f'{label}: {len(items)} copies, paint {round(100 * paint)}% of the tile',
+        f'Motifs: {names}; most frequent {round(100 * top)}%',
+        _sizes(items),
+        _angles(items),
+        _placement(result),
+        _score(result),
+    ]
 
 
 def render_result(result, motifs_by_index, width):
@@ -3461,7 +3683,8 @@ class Composer:
         def run(layout, kind=None):
             score, detail = score_layout(layout, self.by_index)
             return (score, detail, layout.items, None, kind,
-                    dict(strokes=layout.strokes, repeat=layout.repeat, note=layout.note))
+                    dict(strokes=layout.strokes, repeat=layout.repeat, note=layout.note,
+                         math=layout.math))
 
         def best_of_each(groups):
             # winner of every kind first, then the runners-up
@@ -3506,6 +3729,8 @@ class Composer:
             kinds([(name, scatter('dense', name)) for name in SYMMETRIES], CANDIDATES // 4)
         elif style_name in ('dense', 'airy', 'packed', 'spaced'):
             plain(scatter(style_name))
+        elif style_name == 'fractal':
+            plain(lambda rng: build_fractal(motifs, rng, scale, rotation), CANDIDATES // 4)
         elif style_name == 'tossed':
             plain(scatter('dense', rot='off' if rotation == 'off' else 'free'))
         elif style_name == 'oneway':
@@ -3575,7 +3800,8 @@ class Composer:
                           detail=detail, strokes=strokes, repeat=extra.get('repeat', 'xy'),
                           stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
                           if strokes else None, motifs=used,
-                          mesh=random.getrandbits(31) if bg == 'mesh' else None)
+                          mesh=random.getrandbits(31) if bg == 'mesh' else None,
+                          math=extra.get('math'))
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
             result['preview'] = buffer.getvalue()
@@ -3583,7 +3809,8 @@ class Composer:
             kind_label = KIND_LABELS.get(kind, kind)
             label = f'{kind_label} {round(score)}' if kind else str(round(score))
             output.append(dict(id=key, score=round(score), label=label, background=name,
-                               repeat=result['repeat']))
+                               repeat=result['repeat'],
+                               info=describe(result, self.by_index)))
         warning = ''
         if 'untucked' in notes:
             names = ', '.join(m.name for m in motifs if m.tuck)
@@ -4822,6 +5049,8 @@ button:disabled{opacity:.45;cursor:default}
 .card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
 #status{margin:0 0 12px;color:#7a7266;min-height:20px}
 #status.warn{color:#a3271b;background:#fbe4df;border:1px solid #efb3a8;border-radius:8px;padding:8px 12px}
+.cell{min-width:0}.info{margin-top:6px;font-size:11px;line-height:1.35;color:#5d564c}.info div{margin-bottom:2px}.info div:first-child{font-weight:600;color:#3d382f}
+#mathsw{cursor:pointer;text-decoration:underline dotted}body.nomath .info{display:none}
 #cards.board{grid-template-columns:repeat(4,1fr);gap:10px}
 #cards.board .card{background-size:100% auto;border-radius:6px}
 #cards.board .card.hero{grid-column:span 2;grid-row:span 2;background-size:50% auto}
@@ -4846,8 +5075,8 @@ button:disabled{opacity:.45;cursor:default}
 #minebar,#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
 <div id="side"><div id="bar">
-<div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@</div>
-<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: Packed laid out like a William Morris print: mirrored in pairs (turnover), large motifs on the bends of an invisible meander, medium ones along it, small ones fill the gaps">Morris</div><div class="tab" data-s="botanical" title="Botanical: the motifs grow out of one another, like a Jacobean print: every stem end hides behind a neighbour, the motifs turn along a slow flow, large flowers first, leaves and sprigs grow from them and fill the gaps">Botanical</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image or repeated as a pattern (Repeat below)">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
+<div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@ · <span id="mathsw" title="Show or hide the math lines under every result">math: on</span></div>
+<div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div><div class="tab" data-s="fractal" title="Fractal: every motif at four sizes, each 0.618 (golden ratio) of the one before; the largest are spread by a quasi-random sequence, the smaller ones fill the gaps">Fractal</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: Packed laid out like a William Morris print: mirrored in pairs (turnover), large motifs on the bends of an invisible meander, medium ones along it, small ones fill the gaps">Morris</div><div class="tab" data-s="botanical" title="Botanical: the motifs grow out of one another, like a Jacobean print: every stem end hides behind a neighbour, the motifs turn along a slow flow, large flowers first, leaves and sprigs grow from them and fill the gaps">Botanical</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image or repeated as a pattern (Repeat below)">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row dens" title="How close the motifs are (Airy leaves background, Dense overlaps more)"><b>Density</b><input type="range" id="dens" min="-2" max="2" step="0.5" value="0"><span id="densv" class="sv">Normal</span></div>
 <div class="row drop" title="Diagonal: how far every next column moves down (a share of the step); about 1/2 is a classic half drop, less gives a gentler diagonal"><b>Drop</b><input type="range" id="drop" min="0.15" max="0.85" step="0.05" value="0.4"><span id="dropv" class="sv">40%</span></div>
@@ -4868,6 +5097,9 @@ button:disabled{opacity:.45;cursor:default}
 <div id="mine"><p id="minestatus" style="margin:0 0 12px;color:#7a7266">My collection</p><div id="minegrid"></div><div id="minebar"><button id="mineexp" title="Every pattern here without background: a 5000x5000 transparent PNG (300 dpi) + SVG (+ EPS with Inkscape), named pattern_001... in composed_patterns/my_collections/collection_NNN">Export without background</button><button class="ghost" id="mineclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
+(()=>{const sw=document.getElementById('mathsw');let off=false;try{off=localStorage.getItem('nomath')==='1';}catch(e){}
+ const show=()=>{document.body.classList.toggle('nomath',off);sw.textContent='math: '+(off?'off':'on');};show();
+ sw.onclick=()=>{off=!off;try{localStorage.setItem('nomath',off?'1':'0');}catch(e){}show();};})();
 let style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
@@ -4949,7 +5181,10 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
   if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
   d.onclick=()=>collection?zoom(c.id,c.repeat):openVariants(c);
   d.dataset.id=c.id;if(!collection)d.append(starEl(c.id,false));
-  $('#cards').append(d);});
+  if(collection||!(c.info||[]).length){$('#cards').append(d);return;}
+  const cell=document.createElement('div');cell.className='cell';const info=document.createElement('div');info.className='info';
+  c.info.forEach(line=>{const p=document.createElement('div');p.textContent=line;info.append(p);});
+  cell.append(d,info);$('#cards').append(cell);});
  if(data.warning)status(data.warning,true);
  else if(collection)status('Collection: hero + coordinates in one palette. Click a piece to see its repeat, or save the whole collection. More gives another one.');
  else status('Best '+data.results.length+' layouts, motifs only. Click one to see it on all backgrounds and save.');refresh();};
