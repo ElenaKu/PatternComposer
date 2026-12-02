@@ -3553,12 +3553,25 @@ class Composer:
         # neutral numbered names (pattern_001, pattern_002, ...): nothing from the
         # folder or motif names ends up in what the buyer downloads
         out = self.root / OUTPUT_DIR / 'creative_fabrica'
-        number = 1
-        while (out / f'pattern_{number:03d}').exists():
+        out.mkdir(parents=True, exist_ok=True)
+        # the next number after every pattern_NNN already there (any case, folder or
+        # file). Synced drives (Google Drive for desktop) can say a just-made or
+        # invisible folder 'already exists', so an existing EMPTY folder is reused
+        # and only a folder with files in it moves on to the next number
+        taken = [int(m.group(1)) for m in (re.fullmatch(r'pattern_(\d+)(?:\.\w+)?', p.name,
+                                                        re.I) for p in out.iterdir()) if m]
+        number = max(taken, default=0) + 1
+        while True:
+            stem = f'pattern_{number:03d}'
+            folder = out / stem
+            try:
+                folder.mkdir(exist_ok=True)
+            except FileExistsError:         # a file of that name
+                number += 1
+                continue
+            if not any(folder.iterdir()):
+                break
             number += 1
-        stem = f'pattern_{number:03d}'
-        folder = out / stem
-        folder.mkdir(parents=True)
         started = time.time()
         swatches, colors = [], []
         archive = folder / f'{folder.name}.zip'
