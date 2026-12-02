@@ -49,14 +49,14 @@ STYLES = {
     'fractal': dict(coverage=0.50, hero=0.34, medium=0.21, filler=0.13,
                     margin=0.012, hole=0.11),
 }
-ORDERED = ('grid', 'stripe', 'lattice', 'trailing', 'diagonal')
+ORDERED = ('grid', 'stripe', 'lattice', 'trailing', 'diagonal', 'blocks')
 # every layout in the browser: key -> label (the key is also the saved file's style)
 LAYOUTS = {
     'dense': 'Dense', 'airy': 'Airy', 'packed': 'Packed', 'spaced': 'Spaced',
     'tossed': 'Tossed', 'oneway': 'One-way', 'twoway': 'Two-way', 'fractal': 'Fractal',
     'grid': 'Grid', 'fulldrop': 'Full drop', 'halfdrop': 'Half drop',
     'brick': 'Half brick', 'mirror': 'Mirror', 'diagonal': 'Diagonal',
-    'columns': 'Columns', 'symmetry': 'Symmetry',
+    'columns': 'Columns', 'blocks': 'Blocks', 'symmetry': 'Symmetry',
     'mosaic': 'Mosaic', 'stripe': 'Stripe', 'lattice': 'Lattice',
     'trailing': 'Trailing', 'morris': 'Morris', 'border': 'Border', 'medallion': 'Medallion',
 }
@@ -139,7 +139,8 @@ RADIAL = {'radial6': (6, False), 'mandala6': (6, True), 'mandala8': (8, True)}
 # size factor of every symmetry (Symmetry style ones above + the others)
 SYMMETRY_SIZE = dict(SYMMETRIES, twoway=1.0, radial6=0.62, mandala6=0.50, mandala8=0.42)
 SYMMETRY_SIZE.update({k: WALLPAPER_SIZE[len(v)] for k, v in WALLPAPER.items()})
-KIND_LABELS = {'radial6': 'radial 6', 'mandala6': 'mandala 6', 'mandala8': 'mandala 8'}
+KIND_LABELS = {'radial6': 'radial 6', 'mandala6': 'mandala 6', 'mandala8': 'mandala 8',
+               'halfdrop': 'half drop', 'brick': 'half brick'}
 ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}
 # per-motif setting (chosen in the browser, kept in motif_settings.json):
 #   ''        turns as the Rotation option says

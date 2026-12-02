@@ -1233,3 +1233,58 @@ def build_medallion(roles, rng, symmetry, scale=1.0, rotation='auto', repeat='si
         fill_holes(layout, fillers, style, rng, rotation, 'mirror', margin_px, 1.0)
     layout.note = medallion.note
     return layout
+
+
+# Block layouts: one bouquet (block) built by the program, repeated on a lattice
+BLOCK_LATTICES = ('halfdrop', 'brick', 'grid')
+BLOCK_ALTERNATES = ('none', 'mirror', 'columns', 'rows', 'checker')
+BLOCK_RADIUS = 0.245        # bouquet radius, tile units (2 x 2 blocks per tile)
+
+
+def build_blocks(roles, rng, lattice, scale=1.0, rotation='auto', alternate=None):
+    """One bouquet built by the program (a dense scatter in a disc), repeated
+    2 x 2 times on the tile: 'grid' straight, 'halfdrop' every other column
+    down by half a block, 'brick' every other row across by half a block.
+    alternate: 'mirror' every copy mirrored, 'columns' / 'rows' / 'checker'
+    every other column / row / block mirrored, 'none' all alike."""
+    alternate = alternate or rng.choice(BLOCK_ALTERNATES)
+    k = 2
+    shrink = BLOCK_RADIUS / 0.46
+    block = build_scatter(roles, 'dense', rng, None, scale * shrink, rotation,
+                          region=disc_region(BLOCK_RADIUS), centre=True)
+    layout = Layout('dense')
+    layout.style = 'blocks'                    # scored as an ordered repeat
+    style = dict(layout.params)
+    margin_px = max(1, round(style['margin'] * GRID))
+    everyone = roles['hero'] + roles['medium'] + roles['filler']
+    by_index = {m.index: m for m in everyone}
+    if any(m.tuck for m in everyone):
+        layout.note = 'ends'                    # mirrored copies do not tuck ends
+    for c in range(k):
+        for r in range(k):
+            cx, cy = (c + 0.5) / k, (r + 0.5) / k
+            if lattice == 'halfdrop' and c % 2:
+                cy += 0.5 / k
+            if lattice == 'brick' and r % 2:
+                cx += 0.5 / k
+            mirrored = {'mirror': True, 'columns': c % 2 == 1, 'rows': r % 2 == 1,
+                        'checker': (c + r) % 2 == 1}.get(alternate, False)
+            for it in block.items:
+                motif = by_index[it['motif']]
+                dx = it['x'] - 0.5
+                x = cx - dx if mirrored else cx + dx
+                angle = (-it['angle']) % 360 if mirrored else it['angle']
+                flip = (not it['flip']) if mirrored else it['flip']
+                size = it['size'] / motif.size
+                mask = motif.mask(max(3, round(size * GRID)), angle, flip)
+                if layout.fits(mask, x, cy + it['y'] - 0.5):
+                    layout.add(motif, it['role'], x, cy + it['y'] - 0.5, size, angle, flip,
+                               margin_px, z=it['z'])
+    fillers = [m for m in roles['filler'] if not m.tuck] or \
+        [m for m in roles['medium'] + roles['hero'] if not m.tuck]
+    if fillers:                                 # light filling between the blocks
+        style['filler'] = min(style['filler'] * scale * 0.8, 0.62)
+        fill_holes(layout, fillers, style, rng, rotation, None, margin_px, 1.0)
+    layout.math = dict(rule='blocks', lattice=lattice, alternate=alternate, blocks=k * k,
+                       copies=len(block.items), radius=BLOCK_RADIUS)
+    return layout

@@ -21,7 +21,7 @@ from .color import rgb_to_lab
 from .motifs import scan_folder
 from .layout import assign_roles
 from .builders import (
-    LATTICES, MORRIS_WAVE, build_border, build_diagonal, build_grid, build_lattice,
+    BLOCK_LATTICES, LATTICES, MORRIS_WAVE, build_blocks, build_border, build_diagonal, build_grid, build_lattice,
     build_fractal, build_ladder, build_medallion, build_morris, build_placement, build_scatter, build_stripe,
     build_trailing,
 )
@@ -67,6 +67,11 @@ class Composer:
             except (TypeError, ValueError):
                 size = 1.0
             motif.size = min(MOTIF_SIZES, key=lambda v: abs(v - size))
+
+    def edit(self, key):
+        """Open the editor (Edit step) on a result; returns its address."""
+        from .edit import hand_over
+        return hand_over(self.results[key], self.by_index, self.root)
 
     def fit(self, indices):
         """Motif analytics for the browser: the selected motifs' table, or with
@@ -217,6 +222,10 @@ class Composer:
                 scored.append(run(build_diagonal(motifs, scale, density,
                                                  0.5 if columns else drop, c,
                                                  mirror if columns else None)))
+        elif style_name == 'blocks':
+            # one bouquet repeated: the best of every lattice, mirror variants drawn
+            kinds([(name, lambda rng, n=name: build_blocks(roles, rng, n, scale, rotation))
+                   for name in BLOCK_LATTICES], CANDIDATES // 4)
         elif style_name == 'mirror':
             kinds([('mirror repeat', grid('mirror')),
                    ('mirror scatter', scatter('dense', 'mirror'))], CANDIDATES // 4)
