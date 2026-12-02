@@ -28,26 +28,44 @@ Principles:
 
 ## Composition
 
-- [ ] Dense, three or more motifs: small motifs take turns (mediums and large ones
+- [x] Dense, three or more motifs: small motifs take turns (mediums and large ones
       join at small size when there are fewer than three small motifs), every hole
       gets the motif whose nearest copy is farthest, small motifs never outnumber the
       others by more than 1.618.
-- [ ] Score rule "repeats": a motif with more than 38 % of all copies loses points.
-- [ ] A wide hole gets one motif of up to medium size instead of several small ones.
-- [ ] Golden-ratio size ladder (sizes x0.618, copies x1.618) for Dense, Airy, Packed
+      Done in main: fill_holes(spread=True). Most frequent motif: Dense 4 motifs
+      59-60 % -> 26-31 % of all copies, Tossed 3 motifs 46-50 % -> 35-38 %.
+- [x] Score rule "repeats": a motif with more than 38 % of all copies loses points.
+      Done in main: WEIGHTS repeats=10.
+- [x] A wide hole gets one motif of up to medium size instead of several small ones.
+      Done in main: fill_holes: up to medium size when spreading.
+- [x] Golden-ratio size ladder (sizes x0.618, copies x1.618) for Dense, Airy, Packed
       and Spaced with one or two motifs (PR #44: +1 to +9 score points).
-- [ ] Golden-ratio sizes in the scattered layouts with three or more motifs, large
+      Done in main: build_ladder (shared with Fractal). Best score, before -> after:
+      Dense 1 motif 82-83 -> 84-85, Dense 2 77 -> 83-84, Airy 2 72-74 -> 85, Spaced 2
+      69-72 -> 73-74, Packed 1 91-92 -> 87-88. With 2 motifs both now appear about equally
+      (was 79-87 % one motif).
+- [x] Golden-ratio sizes in the scattered layouts with three or more motifs, large
       motifs on a Fibonacci lattice (PR #44).
-- [ ] Golden ring: small motifs around a large one by the golden angle (137.5 degrees)
+      Done in main: SCATTER_RULES: every plain scatter candidate draws
+      classic or golden sizes and spread or Fibonacci-lattice heroes; the score picks.
+- [x] Golden ring: small motifs around a large one by the golden angle (137.5 degrees)
       (PR #44).
-- [ ] Blue noise for small motifs (guaranteed minimum distance between neighbours)
+      Done in main: SCATTER_RULES small=ring.
+- [x] Blue noise for small motifs (guaranteed minimum distance between neighbours)
       (PR #44).
-- [ ] Visual weight balance: the centre of mass of the tile close to its middle
+      Done in main: SCATTER_RULES small=blue. On the cranes (Dense, 4 motifs) the best
+      six mixed all rules; golden heroes won 5 of 6. Picture: todo-main1/composition2.png.
+- [x] Visual weight balance: the centre of mass of the tile close to its middle
       (PR #44).
-- [ ] The wallpaper symmetry groups as layouts: 12 of the 17 fit a square tile
+      Done in main: score rule balance (6 points).
+- [x] The wallpaper symmetry groups as layouts: 12 of the 17 fit a square tile
       (PR #44).
-- [ ] Colour harmony in the score: hue angles on the colour wheel, the 60-30-10 rule
+      Done in main: Symmetry tries 6 of the 12 groups per Compose, More the
+      next 6. Best score on 3 crane motifs 83-85 -> 84-87.
+- [x] Colour harmony in the score: hue angles on the colour wheel, the 60-30-10 rule
       (PR #44).
+      Done in main: score rules harmony and proportion (4 points each). The
+      three new rules cost every layout 1-3 points, so scores are a little lower overall.
 
 ## Smart Pattern Composer: motif analytics (no AI models)
 

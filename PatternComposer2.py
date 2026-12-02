@@ -179,6 +179,10 @@ LAYOUTS = {
 SQRT3 = math.sqrt(3.0)
 # golden ratio: the size step of the Fractal layout
 GOLDEN = (math.sqrt(5.0) - 1.0) / 2.0          # 0.618
+# fillers never outnumber the other motifs by more than 1 / GOLDEN; one motif
+# should not be more than REPEAT_SHARE of all copies on a tile (see the score)
+FILLER_LIMIT = 1.0 / GOLDEN                    # 1.618
+REPEAT_SHARE = 1.0 - GOLDEN                    # 0.382
 FRACTAL_LEVELS = 4
 # R2 quasi-random sequence: point i = i * R2 (mod 1). The 2-D relative of the
 # golden-ratio sequence (built on the plastic number 1.3247): points fill the
@@ -200,10 +204,57 @@ SYMMETRIES = {
     'mirror': 0.80,         # two mirrors, motifs flipped not cut (pmm)
     'rosette': 0.62,        # quarter-turns + mirrors (p4m)
 }
+# The 12 wallpaper groups that fit a square tile, for the Symmetry layout:
+# name -> the copies of one placement, as (x, y, angle, mirrored) maps of the
+# offset from the tile centre (u, v) = (x - 0.5, y - 0.5), the motif angle a
+# and its mirroring f. The tile is one lattice cell; positions wrap around.
+# (The 5 hexagonal groups p3, p3m1, p31m, p6, p6m need a hexagonal cell,
+# which a square tile cannot repeat; Mosaic has p6m and p3m1 as tilings.)
+_I = lambda u, v, a, f: (u, v, a, f)
+_R2 = lambda u, v, a, f: (-u, -v, a + 180, f)                 # half-turn
+_R4 = lambda u, v, a, f: (v, -u, a + 90, f)                   # quarter-turn
+_MX = lambda u, v, a, f: (-u, v, -a, not f)                   # mirror, vertical axis
+_MY = lambda u, v, a, f: (u, -v, 180 - a, not f)              # mirror, horizontal axis
+_GY = lambda u, v, a, f: (-u, v + 0.5, -a, not f)             # glide along y
+_GX = lambda u, v, a, f: (u + 0.5, -v, 180 - a, not f)        # glide along x
+_C = lambda u, v, a, f: (u + 0.5, v + 0.5, a, f)              # centring
+_MA = lambda u, v, a, f: (0.5 - v, 0.5 - u, 270 - a, not f)   # mirror x + y = 1/2
+
+
+def _then(g, h):
+    return lambda u, v, a, f: g(*h(u, v, a, f))
+
+
+_P4 = [_I, _R4, _then(_R4, _R4), _then(_R4, _then(_R4, _R4))]
+WALLPAPER = {
+    'p1': [_I],
+    'p2': [_I, _R2],
+    'pm': [_I, _MX],
+    'pg': [_I, _GY],
+    'cm': [_I, _MX, _C, _then(_C, _MX)],
+    'pmm': [_I, _MX, _MY, _R2],
+    'pmg': [_I, _MX, _GX, _then(_MX, _GX)],
+    'pgg': [_I, _R2, _then(_C, _MY), _then(_C, _MX)],
+    'cmm': [_I, _MX, _MY, _R2, _C, _then(_C, _MX), _then(_C, _MY), _then(_C, _R2)],
+    'p4': _P4,
+    'p4m': _P4 + [_then(r, _MX) for r in _P4],
+    'p4g': _P4 + [_then(r, _MA) for r in _P4],
+}
+WALLPAPER_SIZE = {1: 1.0, 2: 1.0, 4: 0.8, 8: 0.62}
+WALLPAPER_TEXT = {
+    'p1': 'shifts only', 'p2': 'half-turns', 'pm': 'mirrors in one direction',
+    'pg': 'glide mirrors (mirror + half a step)', 'cm': 'mirrors, every other row shifted',
+    'pmm': 'mirrors both ways', 'pmg': 'mirrors one way, glides the other way',
+    'pgg': 'glides both ways', 'cmm': 'mirrors both ways, centred',
+    'p4': 'quarter-turns (pinwheel)', 'p4m': 'quarter-turns + mirrors (rosette)',
+    'p4g': 'quarter-turns + mirrors between the turn centres',
+}
+WALLPAPER_SHOWN = 6         # Symmetry: groups tried per Compose (More: the next ones)
 # radial (medallion) symmetries about the tile centre: name -> (turns, mirrored)
 RADIAL = {'radial6': (6, False), 'mandala6': (6, True), 'mandala8': (8, True)}
 # size factor of every symmetry (Symmetry style ones above + the others)
 SYMMETRY_SIZE = dict(SYMMETRIES, twoway=1.0, radial6=0.62, mandala6=0.50, mandala8=0.42)
+SYMMETRY_SIZE.update({k: WALLPAPER_SIZE[len(v)] for k, v in WALLPAPER.items()})
 KIND_LABELS = {'radial6': 'radial 6', 'mandala6': 'mandala 6', 'mandala8': 'mandala 8'}
 ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}
 # per-motif setting (chosen in the browser, kept in motif_settings.json):
@@ -832,7 +883,12 @@ def orbit(symmetry, x, y, angle, flip, size):
     """All copies of one placement under the layout symmetry (whole motifs)."""
     points = [(x, y, angle, flip)]
     dx, dy = x - 0.5, y - 0.5
-    if symmetry in ('halfturn', 'twoway'):
+    if symmetry in WALLPAPER:
+        points = []
+        for op in WALLPAPER[symmetry]:
+            u, v, a, f = op(dx, dy, angle, flip)
+            points.append(((0.5 + u) % 1.0, (0.5 + v) % 1.0, a, f))
+    elif symmetry in ('halfturn', 'twoway'):
         points = [(x, y, angle, flip), (1 - x, 1 - y, angle + 180, flip)]
     elif symmetry in RADIAL:            # medallion: turns about the tile centre
         turns, mirrored = RADIAL[symmetry]
@@ -1008,6 +1064,17 @@ class Layout:
 # --------------------------------------------------------------------------
 # Layout builders
 # --------------------------------------------------------------------------
+GOLDEN_ANGLE = 137.50776      # degrees: 360 x (1 - 0.618), the sunflower angle
+# Plain scatters (Dense, Airy, Packed, Spaced ...) try several placement rules;
+# every candidate draws one of each, the score picks the winners and the rule
+# is shown under the result. key -> choices
+SCATTER_RULES = dict(
+    sizes=('classic', 'golden'),            # golden: large, x 0.618, x 0.382
+    heroes=('spread', 'golden'),            # golden: Fibonacci lattice
+    small=('holes', 'ring', 'blue'),        # ring: golden angle; blue: blue noise
+)
+
+
 def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='auto',
                   region=None, centre=False):
     """region: cells the motifs must stay in (Border, Medallion); centre: the
@@ -1020,6 +1087,12 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     if symmetry:
         style['hero'] *= SYMMETRY_SIZE[symmetry]
         style['medium'] *= SYMMETRY_SIZE[symmetry]
+    plain = symmetry is None and region is None and not centre and not any(
+        m.tuck for pool in roles.values() for m in pool)
+    rules = {k: rng.choice(v) for k, v in SCATTER_RULES.items()} if plain else None
+    if rules and rules['sizes'] == 'golden':   # large, large x 0.618, large x 0.382
+        style['medium'] = style['hero'] * GOLDEN
+        style['filler'] = style['hero'] * GOLDEN ** 2
     for role in ('hero', 'medium', 'filler'):          # user size: S / M / L / XL
         style[role] = min(style[role] * scale, 0.62)
     margin_px = max(1, round(style['margin'] * GRID))
@@ -1070,6 +1143,9 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
                 todo -= 1
                 break
             size *= 0.9
+    if rules and rules['heroes'] == 'golden':
+        golden_heroes(layout, source, todo, style, rng, rotation, margin_px, jitter)
+        todo = 0
     for _ in range(todo):
         motif = next(source)
         size = style['hero'] * jitter()
@@ -1146,19 +1222,122 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
         tuck_pass(layout, plan, style, rng, margin_px, jitter, same_motif_gap, False)
 
     # 4. fillers: close every hole wider than the style allows
+    #    One small motif must not take over the tile: with fewer than three
+    #    filler motifs the mediums (then the heroes) join them at filler size,
+    #    every hole gets the motif whose nearest copy is farthest away, and the
+    #    fillers never outnumber the other motifs by more than the golden ratio.
     fillers = free(roles['filler']) or free(roles['medium']) or free(roles['hero'])
-    fill_holes(layout, fillers, style, rng, rotation, symmetry, margin_px)
+    pool = list(fillers)
+    for more in (free(roles['medium']), free(roles['hero'])):
+        if len(pool) < 3:
+            pool += [m for m in more if m not in pool]
+    if len(pool) < 2:                   # a single motif: nothing to balance
+        fill_holes(layout, fillers, style, rng, rotation, symmetry, margin_px)
+        if rules:
+            layout.math = dict(rule='scatter', **dict(rules, small='holes'))
+        return grown(layout, style)
+    limit = max(6, round(FILLER_LIMIT * len(layout.items)))
+    start = len(layout.items)
+    if rules and rules['small'] == 'ring':
+        golden_ring(layout, pool, style, rng, rotation, margin_px, limit)
+    elif rules and rules['small'] == 'blue':
+        blue_noise(layout, pool, style, rng, rotation, margin_px, limit)
+    fill_holes(layout, pool, style, rng, rotation, symmetry, margin_px, spread=True,
+               limit=limit - (len(layout.items) - start))
+    if rules:
+        layout.math = dict(rule='scatter', **rules)
     return grown(layout, style)
 
 
+def golden_heroes(layout, source, count, style, rng, rotation, margin_px, jitter):
+    """Large motifs on a Fibonacci lattice: copy i at x = i x 0.618, y = (i + 0.5) / n
+    (shifted at random). The golden step never lines two copies up in a row or a
+    column and spreads them evenly. A copy that does not fit looks close by."""
+    ox, oy = rng.random(), rng.random()
+    for i in range(count):
+        motif = next(source)
+        size = style['hero'] * jitter()
+        bx, by = ox + i * GOLDEN, oy + (i + 0.5) / count
+        for _try in range(12):
+            reach = 0.0 if _try < 3 else 0.06
+            x = (bx + rng.uniform(-reach, reach)) % 1.0
+            y = (by + rng.uniform(-reach, reach)) % 1.0
+            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+            if layout.fits(motif.mask(round(size * GRID), angle, flip), x, y):
+                layout.add(motif, 'hero', x, y, size, angle, flip, margin_px)
+                break
+
+
+def least_used(pool, used, rng):
+    return min(pool, key=lambda m: used[m.index] + rng.uniform(0, 0.5))
+
+
+def golden_ring(layout, pool, style, rng, rotation, margin_px, limit):
+    """Small motifs around every large one, turning by the golden angle (137.5
+    degrees, like seeds in a sunflower), every next one a little farther out."""
+    used = {m.index: sum(it['motif'] == m.index for it in layout.items) for m in pool}
+    placed = 0
+    heroes = [it for it in layout.items if it['role'] == 'hero']
+    size = style['filler']
+    for hero in heroes:
+        base = math.sqrt(hero['area'] / math.pi) + 0.6 * size
+        turn = rng.uniform(0, 360)
+        for k in range(5):
+            if placed >= limit:
+                return
+            a = math.radians(turn + k * GOLDEN_ANGLE)
+            r = base + 0.35 * size * math.sqrt(k)
+            x = (hero['x'] + r * math.cos(a)) % 1.0
+            y = (hero['y'] + r * math.sin(a)) % 1.0
+            motif = least_used(pool, used, rng)
+            s = size * rng.uniform(0.9, 1.1)
+            angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+            if layout.fits(motif.mask(round(s * GRID), angle, flip), x, y):
+                layout.add(motif, 'filler', x, y, s, angle, flip, margin_px)
+                used[motif.index] += 1
+                placed += 1
+
+
+def blue_noise(layout, pool, style, rng, rotation, margin_px, limit):
+    """Small motifs by blue noise (Poisson disc): random spots, but no two small
+    motifs closer than 1.6 x their size, so they never clump."""
+    used = {m.index: sum(it['motif'] == m.index for it in layout.items) for m in pool}
+    size = style['filler']
+    gap = 1.6 * size
+    spots = []
+    for _dart in range(300):
+        if len(spots) >= limit:
+            return
+        x, y = rng.random(), rng.random()
+        if any(torus_dist(x, y, a, b) < gap for a, b in spots):
+            continue
+        motif = least_used(pool, used, rng)
+        s = size * rng.uniform(0.9, 1.1)
+        angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
+        if layout.fits(motif.mask(round(s * GRID), angle, flip), x, y):
+            layout.add(motif, 'filler', x, y, s, angle, flip, margin_px)
+            used[motif.index] += 1
+            spots.append((x, y))
+
+
 def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
-    """Fractal: every motif at FRACTAL_LEVELS sizes, each GOLDEN (0.618) times
-    the one before - self-similar, like a fractal. Equal paint on every size,
-    so every level has 1 / GOLDEN ** 2 = 2.6 times the copies of the level
-    above. The largest copies are spread by the R2 quasi-random sequence;
-    every smaller level goes into the widest gaps left, away from its own copies."""
-    growth = 1.0 / GOLDEN ** 2
-    layout = Layout('fractal')
+    """Fractal: equal paint on every size, so every level has
+    1 / GOLDEN ** 2 = 2.6 times the copies of the level above."""
+    return build_ladder(motifs, 'fractal', rng, scale, rotation, 1.0 / GOLDEN ** 2, 'fractal')
+
+
+def build_ladder(motifs, style_name, rng, scale=1.0, rotation='auto', growth=1.0 / GOLDEN,
+                 rule='ladder'):
+    """Every motif at FRACTAL_LEVELS sizes, each GOLDEN (0.618) times the one
+    before - self-similar, like a fractal. Every level has `growth` times the
+    copies of the level above: 1 / GOLDEN = 1.618 gives Fibonacci-like counts
+    (5, 8, 13, 21) with less paint on every smaller size, 1 / GOLDEN ** 2
+    gives equal paint on every size (Fractal). The largest copies are spread
+    by the R2 quasi-random sequence; every smaller level goes into the widest
+    gaps left, away from its own copies. Used by Fractal, and by Dense, Airy,
+    Packed and Spaced when only one or two motifs are selected (their size
+    hierarchy can come from nothing but size)."""
+    layout = Layout(style_name)
     style = layout.params
     margin_px = max(1, round(style['margin'] * GRID))
     base = min(style['hero'] * scale, 0.62)
@@ -1213,9 +1392,17 @@ def build_fractal(motifs, rng, scale=1.0, rotation='auto'):
                 placed += 1
         sizes.append(round(size, 3))
         counts.append(placed)
-    layout.math = dict(rule='fractal', ratio=round(GOLDEN, 3), growth=round(growth, 3),
-                       sizes=sizes, counts=counts)
-    return layout
+    closed = 0
+    if rule == 'ladder':                # a scatter: no hole wider than the style allows
+        before = len(layout.items)
+        smallest = base * GOLDEN ** (FRACTAL_LEVELS - 1)
+        fill_holes(layout, order, dict(style, filler=smallest, medium=smallest * 1.5), rng,
+                   rotation, None, margin_px, hole_factor=1.0, spread=len(order) > 1,
+                   limit=max(3, round(counts[-1] * GOLDEN)))
+        closed = len(layout.items) - before
+    layout.math = dict(rule=rule, ratio=round(GOLDEN, 3), growth=round(growth, 3),
+                       sizes=sizes, counts=counts, closed=closed)
+    return grown(layout, style)         # Packed: drawn a little larger, overlapping
 
 
 def grown(layout, style):
@@ -1945,19 +2132,40 @@ def build_morris(roles, rng, scale=1.0, wave=MORRIS_WAVE, rotation='auto'):
 
 
 def fill_holes(layout, fillers, style, rng, rotation='auto', symmetry=None, margin_px=1,
-               hole_factor=0.75):
-    """Fillers into every hole wider than the style allows (widest hole first)."""
+               hole_factor=0.75, spread=False, limit=None):
+    """Fillers into every hole wider than the style allows (widest hole first).
+
+    spread: instead of taking the fillers in turn, every hole gets the motif
+    whose nearest copy is farthest from it (the least used one on a tie), so the
+    same small motif never crowds one area. limit: at most this many fillers."""
     order = fillers[:]
     rng.shuffle(order)
     source = itertools.cycle(order)
     dead = np.zeros((GRID, GRID), bool)
+    used = {m.index: 0 for m in fillers}
+    start = len(layout.items)
+    if spread:                          # copies placed already count too
+        for it in layout.items:
+            if it['motif'] in used:
+                used[it['motif']] += 1
+
+    def farthest(cx, cy):
+        def value(motif):
+            gaps = [torus_dist(cx, cy, it['x'], it['y']) for it in layout.items
+                    if it['motif'] == motif.index]
+            return min(min(gaps), 0.35) if gaps else 0.35
+        return max(order, key=lambda m: value(m) - 0.03 * used[m.index]
+                   + rng.uniform(0, 0.01))
+
     for _ in range(70):
+        if limit is not None and len(layout.items) - start >= limit:
+            break
         distance = free_distance(layout.blocked | dead)
         y, x = np.unravel_index(np.argmax(distance), distance.shape)
         hole = 2 * distance[y, x] / GRID
         if hole < style['hole'] * hole_factor:
             break
-        first = next(source)
+        first = farthest((x + 0.5) / GRID, (y + 0.5) / GRID) if spread else next(source)
         # a motif the user made bigger keeps its size (never shrunk to a hole
         # that is too small); then a plain-sized filler gets the hole instead
         plain_size = [m for m in fillers if m.size <= 1.05 and m is not first]
@@ -1966,14 +2174,19 @@ def fill_holes(layout, fillers, style, rng, rotation='auto', symmetry=None, marg
         placed = False
         for motif in tries:
             low = style['filler'] * (0.7 if motif.size <= 1.05 else 0.85)
-            size = float(np.clip(hole * 0.95 / min(motif.size, 1.0), low,
-                                 style['filler'] * 1.5))
+            # spread: a wide hole gets one motif of up to medium size, not a small
+            # one with a ring of still smaller ones around it
+            high = max(style['filler'] * 1.5, style['medium']) if spread \
+                else style['filler'] * 1.5
+            size = float(np.clip(hole * 0.95 / min(motif.size, 1.0), low, high))
             for _try in range(5 if motif.size <= 1.05 else 2):
                 angle, flip = pick_angle(motif, rng, rotation), rng.random() < 0.5
                 cx, cy = (x + 0.5) / GRID, (y + 0.5) / GRID
                 points = motif_orbit(motif, symmetry, cx, cy, angle, flip, size, rotation)
                 if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
-                    layout.add_orbit(motif, 'filler', points, size, margin_px)
+                    role = 'medium' if spread and size >= 0.85 * style['medium'] else 'filler'
+                    layout.add_orbit(motif, role, points, size, margin_px)
+                    used[motif.index] += len(points)
                     placed = True
                     break
                 size *= 0.88
@@ -2388,7 +2601,8 @@ def build_medallion(roles, rng, symmetry, scale=1.0, rotation='auto', repeat='si
 # --------------------------------------------------------------------------
 # points taken off the 100 for each rule broken completely
 WEIGHTS = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
-               hero_spread=8, hero_rows=6, coverage=6, hierarchy=4)
+               hero_spread=8, hero_rows=6, coverage=6, hierarchy=4, repeats=10, balance=6,
+               harmony=4, proportion=4)
 MOSAIC_WEIGHTS = dict(slivers=40, holes=25, density=20, coverage=15)
 
 
@@ -2429,6 +2643,28 @@ def score_layout(layout, motifs_by_index):
         blur = blur[inner if inner.any() else region]
     bad['density'] = np.clip(blur.std() / max(coverage, 1e-6) / 0.36, 0, 1.5)
 
+    # visual weight balance: paint counts by how much it catches the eye (dark
+    # and saturated colours weigh more than pale ones). A seamless tile has no
+    # middle, so there the weight must be spread evenly (no heavy corner); a
+    # placed design (Border, Medallion) has its centre of weight near the middle.
+    bad['balance'] = 0.0
+    owner = getattr(layout, 'owner', None)
+    if owner is not None and (owner >= 0).any():
+        weight = np.array([visual_weight(motifs_by_index[it['motif']]) for it in items]
+                          + [0.0])
+        field_w = weight[owner]               # owner -1 -> the extra 0 at the end
+        mean_w = field_w[inside].mean()
+        if region is None:
+            blur_w = ndimage.gaussian_filter(field_w, GRID * 0.11, mode='wrap')
+            bad['balance'] = np.clip(blur_w.std() / max(mean_w, 1e-6) / 0.36 - 0.5, 0, 1.5)
+        else:
+            yy, xx = np.nonzero(inside)
+            w = field_w[yy, xx]
+            if w.sum() > 1e-9:
+                cx, cy = (xx * w).sum() / w.sum(), (yy * w).sum() / w.sum()
+                mx, my = xx.mean(), yy.mean()
+                bad['balance'] = np.clip(math.hypot(cx - mx, cy - my) / (0.08 * GRID), 0, 1.5)
+
     # the same motif must not sit next to itself
     xs = np.array([it['x'] for it in items])
     ys = np.array([it['y'] for it in items])
@@ -2454,6 +2690,10 @@ def score_layout(layout, motifs_by_index):
                                              - overall))
     bad['colour'] = np.clip(np.mean(deltas) / 35.0, 0, 1.5)
 
+    # colour harmony: the hues of the motifs on the colour wheel should fit one
+    # of the classic schemes, and the paint should split about 60-30-10
+    bad['harmony'], bad['proportion'] = colour_harmony(labs, areas)
+
     # heroes: spread evenly, never lined up in a row or a column
     heroes = [i for i, it in enumerate(items) if it['role'] == 'hero']
     bad['hero_spread'] = bad['hero_rows'] = 0.0
@@ -2477,10 +2717,78 @@ def score_layout(layout, motifs_by_index):
         share = areas[heroes].sum() / areas.sum() if heroes else 0.0
         bad['hierarchy'] = np.clip(max(0.40 - share, share - 0.60, 0) / 0.3, 0, 1)
 
+    # repeats: one motif must not take over the tile. With n motifs an even
+    # mix gives each 1 / n of the copies; more than REPEAT_SHARE (and more than
+    # 1.5 times the even share) is penalised.
+    bad['repeats'] = 0.0
+    kinds = len(set(ids.tolist()))
+    if not is_grid and kinds > 1:
+        top = np.bincount(ids).max() / len(ids)
+        allowed = max(REPEAT_SHARE, 1.5 / kinds)
+        bad['repeats'] = np.clip((top - allowed) / 0.25, 0, 1)
+
     if layout.symmetry:
         bad['twins'] = bad['hero_rows'] = bad['hero_spread'] = 0.0
     total = 100.0 - sum(WEIGHTS[k] * float(v) for k, v in bad.items())
     return max(0.0, total), {k: round(float(v), 3) for k, v in bad.items()}
+
+
+def visual_weight(motif):
+    """How much a motif's paint catches the eye: darker and more saturated
+    colours weigh more (lightness L and chroma from its mean Lab colour)."""
+    L, a, b = (float(v) for v in motif.lab)
+    return 0.4 + 0.45 * (100.0 - L) / 100.0 + 0.15 * min(math.hypot(a, b) / 60.0, 1.0)
+
+
+# hue schemes on the colour wheel: sectors (centre offset, width) in degrees,
+# turned to fit best - one hue family, analogous, complementary, split
+# complementary, triad (Matsuda's templates, simplified)
+HUE_SCHEMES = {
+    'monochrome': [(0, 30)],
+    'analogous': [(0, 90)],
+    'complementary': [(0, 30), (180, 30)],
+    'split complementary': [(0, 30), (150, 30), (210, 30)],
+    'triad': [(0, 30), (120, 30), (240, 30)],
+}
+NEUTRAL_CHROMA = 12.0      # Lab chroma below this: a neutral, fits every scheme
+
+
+def colour_harmony(labs, areas):
+    """(harmony, proportion) penalties 0..1 from the motif colours and paint.
+
+    harmony: share of the coloured paint whose hue lies outside the best
+    fitting scheme, weighted by how far outside (30 degrees = full).
+    proportion: the paint grouped into colour families (30 degree hue steps,
+    neutrals one step, each split into dark / mid / light); the three largest
+    should be about 60 %, 30 % and 10 %."""
+    chroma = np.hypot(labs[:, 1], labs[:, 2])
+    hue = np.degrees(np.arctan2(labs[:, 2], labs[:, 1])) % 360
+    coloured = chroma >= NEUTRAL_CHROMA
+    harmony = 0.0
+    if coloured.sum() > 1:
+        w = areas[coloured] / areas[coloured].sum()
+        h = hue[coloured]
+        best = 1.0
+        for sectors in HUE_SCHEMES.values():
+            for turn in range(0, 360, 5):
+                off = np.full(len(h), 180.0)
+                for centre, width in sectors:
+                    d = np.abs((h - turn - centre + 180) % 360 - 180)
+                    off = np.minimum(off, np.maximum(d - width / 2, 0))
+                best = min(best, float((w * np.clip(off / 30.0, 0, 1)).sum()))
+        harmony = best
+    # a family: hue step (or neutral) and lightness band (dark / mid / light),
+    # so a one-hue palette still splits into dominant, secondary and accent
+    band = np.digitize(labs[:, 0], (40.0, 65.0))
+    families = np.where(coloured, (hue // 30).astype(int), -1) * 3 + band
+    shares = sorted((areas[families == f].sum() for f in set(families.tolist())),
+                    reverse=True)
+    total = sum(shares)
+    proportion = 0.0
+    if len(shares) > 1 and total > 0:
+        top = np.array((shares + [0, 0])[:3]) / total
+        proportion = float(np.clip(np.abs(top - (0.6, 0.3, 0.1)).sum() / 0.8, 0, 1))
+    return harmony, proportion
 
 
 # --------------------------------------------------------------------------
@@ -3183,13 +3491,34 @@ def _sizes(items):
 def _placement(result):
     style, math_ = result['style'], result.get('math') or {}
     rule, kind = math_.get('rule'), result.get('kind')
-    if rule == 'fractal':
+    if rule in ('fractal', 'ladder'):
         sizes = ' > '.join(f'{s:.2f}' for s in math_['sizes'])
         counts = ' / '.join(str(c) for c in math_['counts'])
-        return (f"Fractal: sizes {sizes}, each x{math_['ratio']} (golden ratio); copies {counts} "
-                f"(x{math_['growth']} per size, equal paint on every size); "
+        name, paint = (('Fractal', ', equal paint on every size') if rule == 'fractal'
+                       else ('Golden ladder', ''))
+        return (f"{name}: sizes {sizes}, each x{math_['ratio']} (golden ratio); copies {counts} "
+                f"(x{math_['growth']} per size{paint}); "
                 f'largest by the R2 quasi-random sequence (step {R2[0]:.3f}, {R2[1]:.3f}), '
-                'smaller ones into the widest gaps')
+                'smaller ones into the widest gaps'
+                + (f"; {math_['closed']} more of the smallest size close the last holes"
+                   if math_.get('closed') else ''))
+    if style == 'symmetry' and kind in WALLPAPER:
+        return (f'Wallpaper group {kind}: {WALLPAPER_TEXT[kind]}; every placement repeated '
+                f'{len(WALLPAPER[kind])} times on the tile; large by best of 60 spots, '
+                'medium into the widest gaps, small into the holes, each with all its copies')
+    if rule == 'scatter':
+        hole = STYLES.get(style, STYLES['dense'])['hole'] * 0.75
+        sizes = ('sizes large, x0.618, x0.382 (golden ratio)' if math_['sizes'] == 'golden'
+                 else 'sizes large, x0.63, x0.28')
+        heroes = ('large on a Fibonacci lattice (x step 0.618, y step 1/n)'
+                  if math_['heroes'] == 'golden'
+                  else 'large by best of 60 random spots (farthest from the others)')
+        small = {'ring': 'small first around every large one, turning by the golden angle '
+                         '137.5°',
+                 'blue': 'small first by blue noise (no two closer than 1.6 x their size)',
+                 'holes': 'small'}[math_['small']]
+        return (f'Placement: {sizes}; {heroes}; medium into the widest gaps; {small} '
+                f'into every hole wider than {round(100 * hole, 1)}% of the tile')
     if style == 'symmetry' and kind in SYMMETRY_TEXT:
         return (f'Symmetry: {SYMMETRY_TEXT[kind]}; large by best of 60 spots, medium into '
                 'the widest gaps, small into the holes, each with all its copies')
@@ -3726,7 +4055,20 @@ class Composer:
                 groups.append(sorted(group, key=lambda c: -c[0]))
             best_of_each(groups)
         elif style_name == 'symmetry':
-            kinds([(name, scatter('dense', name)) for name in SYMMETRIES], CANDIDATES // 4)
+            # wallpaper groups: WALLPAPER_SHOWN of them per Compose, More the next ones
+            names = list(WALLPAPER)
+            self.wallpaper_turn = getattr(self, 'wallpaper_turn', -WALLPAPER_SHOWN) \
+                + WALLPAPER_SHOWN
+            shown = [names[(self.wallpaper_turn + k) % len(names)]
+                     for k in range(WALLPAPER_SHOWN)]
+            kinds([(name, scatter('dense', name)) for name in shown],
+                  max(4, CANDIDATES // WALLPAPER_SHOWN))
+        elif style_name in ('dense', 'airy', 'packed', 'spaced') and len(motifs) <= 2 \
+                and not any(m.tuck for m in motifs):
+            # one or two motifs: the hierarchy can only come from size, so the
+            # sizes go down a golden-ratio ladder instead of three loose roles
+            plain(lambda rng: build_ladder(motifs, style_name, rng, scale, rotation),
+                  CANDIDATES // 2)
         elif style_name in ('dense', 'airy', 'packed', 'spaced'):
             plain(scatter(style_name))
         elif style_name == 'fractal':
