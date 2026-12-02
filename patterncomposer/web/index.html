@@ -1,11 +1,20 @@
 <!doctype html><html><head><meta charset="utf-8"><title>PatternComposer 2 · @VERSION@</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#f4f2ee;color:#26221d;display:flex;height:100vh}
-#side{width:380px;min-width:380px;background:#fff;border-right:1px solid #ddd8cf;display:flex;flex-direction:column}
+#rail{width:176px;min-width:176px;background:#fff;border-right:1px solid #ddd8cf;display:flex;flex-direction:column}
+#add{display:flex;align-items:center;justify-content:center;gap:6px;margin:10px;padding:10px;border:1.5px dashed #b5ad9f;border-radius:10px;cursor:pointer;color:#5a5348;font-size:13px}
+#add:hover,body.drag #add{background:#fbe9e1;border-color:#c2552d}
+#side{width:340px;min-width:340px;background:#fff;border-left:1px solid #ddd8cf;display:flex;flex-direction:column;overflow:auto}
 #bar{padding:12px;border-bottom:1px solid #ddd8cf}
-#gallery{overflow:auto;padding:8px 12px;flex:1}
+#gallery{overflow:auto;padding:0 10px 10px;flex:1}
+#big{flex:1;min-height:260px;border-radius:12px;background:#fff 0 0/34% auto repeat;position:relative;box-shadow:0 1px 4px #0002}
+#big.empty{display:flex;align-items:center;justify-content:center;color:#9a9285;font-size:15px;text-align:center;padding:20px}
+#bigbar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px}#big.empty #bigbar{display:none}
+#bigbar button{background:#fffe;color:#26221d;box-shadow:0 1px 4px #0003;padding:8px 12px}#bigbar button.main{background:#c2552d;color:#fff}
+#biginfo{font-size:12px;color:#5d564c;min-height:18px;max-height:3.1em;overflow:hidden;cursor:pointer}#biginfo.open{max-height:none}body.nomath #biginfo{display:none}
+#cards .card.cur{outline:3px solid #c2552d;outline-offset:1px}
 h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#7a7266;cursor:pointer}
-.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.thumbs{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
 .t{aspect-ratio:1;border:2px solid transparent;border-radius:8px;background:#f1eee8 center/82% no-repeat;cursor:pointer;position:relative}
 .t.on{border-color:#c2552d;background-color:#fbe9e1}
 .mode{position:absolute;right:2px;top:2px;min-width:22px;padding:0 4px;border-radius:6px;background:#fffc;color:#b5ad9f;font-size:12px;line-height:18px;text-align:center;opacity:0}
@@ -22,7 +31,7 @@ body.diagonal #gaprow,body.columns #gaprow{display:none}
 .hint{font-size:11px;color:#7a7266;margin:0 0 8px}
 .grp{display:flex;gap:6px;align-items:flex-start;margin-bottom:6px}
 .grp>b{width:70px;min-width:70px;font-size:12px;font-weight:500;color:#7a7266;padding-top:5px}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;flex:1}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;flex:1}
 .tab{padding:4px 2px;white-space:nowrap;text-align:center;border:1px solid #cfc8bb;border-radius:7px;cursor:pointer;background:#faf8f4;font-size:12px}
 #layouts{margin-bottom:10px}
 .tab.on{background:#26221d;color:#fff;border-color:#26221d}
@@ -42,19 +51,20 @@ body.diagonal #gaprow,body.columns #gaprow{display:none}
 #cadd{padding:4px 10px;border:1px solid #b5ad9f;border-radius:6px;cursor:pointer;background:#faf8f4;font-size:12px;color:#5a5348}
 button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#c2552d;color:#fff;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
-#main{flex:1;overflow:auto;padding:16px}
-#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+#main{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;padding:12px}
+#cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}#cards:empty{display:none}
+#gorow{position:sticky;bottom:-12px;margin:0 -12px -12px;padding:10px 12px;background:#fff;border-top:1px solid #eee8de;display:flex;gap:6px;align-items:center}
 .card{aspect-ratio:1;border-radius:10px;background-color:#fff;background-size:50% auto;cursor:pointer;position:relative;box-shadow:0 1px 4px #0002}
-.cell{min-width:0}.info{margin-top:6px;font-size:11px;line-height:1.35;color:#5d564c}.info div{margin-bottom:2px}.info div:first-child{font-weight:600;color:#3d382f}
+.cell{min-width:0}.info{display:none;margin-top:6px;font-size:11px;line-height:1.35;color:#5d564c}.info div{margin-bottom:2px}.info div:first-child{font-weight:600;color:#3d382f}
 .card.rx{background-repeat:repeat-x;background-position:center}
 .card.r0{background-size:contain;background-repeat:no-repeat;background-position:center}
 .card span{position:absolute;left:8px;top:8px;background:#fffd;border-radius:6px;padding:1px 7px;font-size:12px}
 #status{margin:0 0 12px;color:#7a7266;min-height:20px}
 #status.warn{color:#a3271b;background:#fbe4df;border:1px solid #efb3a8;border-radius:8px;padding:8px 12px}
-#cards.board{grid-template-columns:repeat(4,1fr);gap:10px}
+#cards.board{grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
 #cards.board .card{background-size:100% auto;border-radius:6px}
 #cards.board .card.hero{grid-column:span 2;grid-row:span 2;background-size:50% auto}
-#cards.board .card.off{opacity:.3}.ptools{position:absolute;right:6px;top:6px;display:flex;gap:4px}
+#cards.board .card.off{opacity:.3}#cards.board .ptools{top:auto;bottom:4px;right:4px}#cards.board .card span{font-size:11px;left:4px;top:4px;padding:0 5px}.ptools{position:absolute;right:6px;top:6px;display:flex;gap:4px}
 .ptools b{background:#fffd;border-radius:6px;padding:1px 7px;font-size:13px;cursor:pointer;box-shadow:0 1px 3px #0003}
 #cards.board .card.trailing{grid-column:span 4;aspect-ratio:4/1;background-size:25% auto}
 #coll{display:none;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
@@ -72,8 +82,9 @@ button:disabled{opacity:.45;cursor:default}
 #fitbox img{width:40px;height:40px;object-fit:contain;vertical-align:middle}#fitbox th img{display:block}#fitbox .set{cursor:pointer;margin:4px 0;padding:6px 8px;background:#fff;border-radius:8px;display:inline-flex;gap:4px;align-items:center}
 #fitbox .set img{width:34px;height:34px;object-fit:contain}#fitbox .small{color:#7a7266;font-size:11px}button.ghost{background:#eee8de;color:#26221d}
 </style></head><body>
+<div id="rail"><label id="add" title="Add SVG or PNG motifs (or drop them anywhere on the page)">+ Add motifs<input type="file" id="upload" accept=".svg,.png" multiple hidden></label><div id="gallery" title="Corner badge on a motif: ↻ turns freely · ↑ upright only · ↑▾ upright, bottom end hidden under another motif · ↑▴ upright, top end hidden · bottom badge (100%): this motif's own size, − smaller, + bigger, or scroll"></div></div>
+<div id="main"><div style="display:flex;gap:10px;align-items:baseline"><b>PatternComposer</b><span style="font-size:11px;color:#a39b8e">@VERSION@ · <span id="mathsw" title="Show or hide the math line under the pattern">math: on</span></span></div><p id="status" style="margin:0">Pick motifs on the left, choose a layout on the right, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="big" class="empty"><span id="bighint">Your pattern appears here.</span><div id="bigbar"><button id="bigbgs" title="This pattern on your background colours, and the shop pack">Backgrounds</button><button id="bigedit" title="Move, turn, scale motifs; layers; palettes">Edit</button><button id="bigpng" class="main" title="Seamless tile, 4096 px PNG">Download PNG</button><button id="bigsvg" class="main" title="The same tile as SVG">SVG</button></div></div><div id="cards"></div><div id="biginfo"></div></div>
 <div id="side"><div id="bar">
-<div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@ · <span id="mathsw" title="Show or hide the math lines under every result">math: on</span></div>
 <div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div><div class="tab" data-s="fractal" title="Fractal: every motif at four sizes, each 0.618 (golden ratio) of the one before; the largest are spread by a quasi-random sequence, the smaller ones fill the gaps">Fractal</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div><div class="tab" data-s="blocks" title="Blocks: the program builds one bouquet and repeats it on a half drop, brick or straight grid, all alike or mirrored (all, every other column, row, or in a checker); the best of each by score">Blocks</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="The wallpaper symmetry groups that fit a square tile (p1, p2, pm, pg, cm, pmm, pmg, pgg, cmm, p4, p4m, p4g): six per Compose, More shows the next ones">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: Packed laid out like a William Morris print: mirrored in pairs (turnover), large motifs on the bends of an invisible meander, medium ones along it, small ones fill the gaps">Morris</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image or repeated as a pattern (Repeat below)">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row dens" title="How close the motifs are (Airy leaves background, Dense overlaps more)"><b>Density</b><input type="range" id="dens" min="-2" max="2" step="0.5" value="0"><span id="densv" class="sv">Normal</span></div>
@@ -86,10 +97,7 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" title="Your own background colours: an opened pattern is shown on exactly these (on suggested colours only while this is empty). Click a colour to remove it."><b>My colours</b><div id="colors"><span id="addw"><span id="addc">+ Add colour</span><span id="cpop"><input type="color" id="pickc" value="#f3e4b5" title="Pick a colour"><input id="hexc" value="#F3E4B5" title="Colour code, e.g. #C5D8DF"><span id="cadd">Add</span></span></span><span id="sugg" title="Suggest backgrounds that suit the selected motifs' colours">Suggest</span></div></div>
 <div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
-<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
-<button id="go" disabled>Compose</button> <button id="fit" class="ghost" title="How well the selected motifs go together (one motif picked: its best partners)">Fit</button> <span id="count">0 motifs selected</span></div>
-<div id="gallery"></div></div>
-<div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
+<div id="gorow"><button id="go" disabled>Compose</button> <button id="fit" class="ghost" title="How well the selected motifs go together (one motif picked: its best partners)">Fit</button> <span id="count">0 motifs selected</span></div></div></div>
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="edit" title="Open this pattern in the editor: move, turn, scale, flip, layers, blocks, shapes, palettes">Edit</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG and a 5000x5000 JPG (300 dpi) for every background">Creative Fabrica</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="fitbox"><div id="fitbody"></div><div style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005"><button class="ghost" id="fitclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
@@ -106,9 +114,11 @@ const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
 function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
-function refresh(){if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
+function refresh(){if(!$('#cards').children.length){$('#coll').style.display='none';clearBig();}$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
-fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
+const SITE='@SITE@'==='site';
+function loadMotifs(){return fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};$('#gallery').innerHTML='';
+ if(!list.length){$('#gallery').innerHTML='<p class="hint" style="margin:4px 2px">No motifs yet. Add SVG or PNG files above, or drop them on the page.</p>';return;}
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
  for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
   const box=document.createElement('div');box.className='thumbs';
@@ -126,10 +136,40 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
    b.onclick=async e=>{e.stopPropagation();const next=MODES[(MODES.indexOf(b.dataset.m)+1)%MODES.length];
     const r=await fetch('/api/motif',{method:'POST',body:JSON.stringify({id:m.id,mode:next})});const data=await r.json();
     if(data.error){status(data.error);return;}showMode(b,data.mode);$('#cards').innerHTML='';refresh();};
+   if(picked.has(m.id))d.classList.add('on');
    d.onclick=()=>{picked.has(m.id)?picked.delete(m.id):picked.add(m.id);d.classList.toggle('on');$('#cards').innerHTML='';refresh();};box.append(d);});
   h.onclick=()=>{const all=[...box.children],on=all.every(d=>d.classList.contains('on'));
    all.forEach(d=>{if(d.classList.contains('on')===on)d.click();});};
-  $('#gallery').append(h,box);}});
+  $('#gallery').append(h,box);}refresh();});}
+loadMotifs();
+async function sendFiles(list){const files=[...list].filter(f=>/\.(svg|png)$/i.test(f.name));if(!files.length){status('Only SVG and PNG motifs.',true);return;}
+ status('Adding '+files.length+' motifs...');
+ const read=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok({name:f.name,data:r.result});r.onerror=no;r.readAsDataURL(f);});
+ try{const r=await fetch('/api/upload',{method:'POST',body:JSON.stringify({files:await Promise.all(files.map(read))})});const d=await r.json();
+  if(d.error){status(d.error,true);return;}await loadMotifs();status(d.added+' motifs added ('+d.total+' in all). Click motifs to pick them, then Compose.');}
+ catch(err){status(err.message,true);}}
+$('#upload').onchange=e=>{sendFiles(e.target.files);e.target.value='';};
+document.addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drag');});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag');});
+document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');if(e.dataTransfer.files.length)sendFiles(e.dataTransfer.files);});
+function fetchFile(data){if(!data.url)return;const a=document.createElement('a');a.href=data.url;a.download=data.name||'';document.body.append(a);a.click();a.remove();}
+const savedText=data=>data.error||((SITE?'Downloaded ':'Saved and downloaded: ')+(SITE?data.name:data.path));
+let currentCard=null;
+function show(c){current=c.id;currentCard=c;const b=$('#big');b.classList.remove('empty');$('#bighint').style.display='none';
+ b.style.backgroundImage='url(/tile/'+c.id+')';b.style.backgroundColor=c.repeat==='none'?'#e9e5dd':'#fff';
+ b.style.backgroundSize=c.repeat==='none'?'contain':'34% auto';b.style.backgroundRepeat=c.repeat==='none'?'no-repeat':c.repeat==='x'?'repeat-x':'repeat';
+ b.style.backgroundPosition=c.repeat==='xy'?'0 0':'center';$('#bigbgs').style.display=collection?'none':'';
+ $('#biginfo').textContent=(c.info||[]).join(' \u00b7 ');
+ document.querySelectorAll('#cards .card').forEach(x=>x.classList.toggle('cur',x.dataset.id===String(c.id)));}
+function clearBig(){const b=$('#big');b.classList.add('empty');b.style.backgroundImage='';$('#bighint').style.display='';$('#biginfo').textContent='';current=null;currentCard=null;}
+$('#biginfo').onclick=()=>$('#biginfo').classList.toggle('open');
+$('#bigbgs').onclick=()=>{if(currentCard)openVariants(currentCard);};
+$('#bigedit').onclick=async()=>{if(!current)return;const w=window.open('','_blank');
+ const r=await fetch('/api/edit',{method:'POST',body:JSON.stringify({id:current})});const d=await r.json();
+ if(d.error){if(w)w.close();status(d.error,true);return;}if(w)w.location=d.url;else location.href=d.url;};
+for(const [btn,api,label] of [['#bigpng','/api/save','Download PNG'],['#bigsvg','/api/save_svg','SVG']]){const b=$(btn);b.onclick=async()=>{if(!current)return;
+ b.disabled=true;b.textContent='Preparing...';try{const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current})});const d=await r.json();
+  fetchFile(d);status(savedText(d),!!d.error);}catch(err){status(err.message,true);}b.disabled=false;b.textContent=label;};}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
  t.classList.add('on');style=t.dataset.s;document.body.classList.toggle('diagonal',style=='diagonal');document.body.classList.toggle('columns',style=='columns');document.body.classList.toggle('morris',style=='morris');document.body.classList.toggle('medallion',style=='medallion');$('#cards').innerHTML='';refresh();});
 document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentElement;
@@ -175,15 +215,16 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
  data.results.forEach(c=>{const d=document.createElement('div');d.className='card';if(c.piece)d.classList.add(c.piece);
   d.style.backgroundImage='url(/tile/'+c.id+')';d.innerHTML='<span>'+c.label+'</span>';
   if(c.repeat==='x')d.classList.add('rx');if(c.repeat==='none')d.classList.add('r0');
-  d.onclick=()=>collection?zoom(c.id,c.repeat):openVariants(c);
+  d.dataset.id=c.id;d.onclick=()=>show(c);
   if(collection){pieceTools(d,c);$('#cards').append(d);return;}
   if(!(c.info||[]).length){$('#cards').append(d);return;}
   const cell=document.createElement('div');cell.className='cell';const info=document.createElement('div');info.className='info';
   c.info.forEach(line=>{const p=document.createElement('div');p.textContent=line;info.append(p);});
   cell.append(d,info);$('#cards').append(cell);});
+ if(data.results.length)show(data.results[0]);
  if(data.warning)status(data.warning,true);
  else if(collection)status('Collection: hero + coordinates in one palette. \u21bb gives the next variant of a coordinate, \u2713 leaves it out. Click a piece to see its repeat. More gives another collection.');
- else status('Best '+data.results.length+' layouts, motifs only. Click one to see it on all backgrounds and save.');refresh();};
+ else status('Best '+data.results.length+' layouts. Click one to see it large; Backgrounds puts it on your colours.');refresh();};
 function pieceTools(d,c){if(c.piece==='hero')return;d.dataset.piece=c.piece;
  const t=document.createElement('div');t.className='ptools';
  t.innerHTML=(c.slot?'<b title="Next variant of this coordinate">&#8635;</b>':'')+'<b class="inc" title="In the collection (click to leave it out)">&#10003;</b>';
@@ -193,12 +234,12 @@ function pieceTools(d,c){if(c.piece==='hero')return;d.dataset.piece=c.piece;
   const r=await fetch('/api/collection_next',{method:'POST',body:JSON.stringify({id:collection,piece:c.piece})});const n=await r.json();
   if(n.error){status(n.error,true);t.firstChild.innerHTML='&#8635;';return;}
   const off=d.classList.contains('off');d.style.backgroundImage='url(/tile/'+n.id+')';d.querySelector('span').textContent=n.label;
-  d.onclick=()=>zoom(n.id,n.repeat);t.firstChild.innerHTML='&#8635;';if(off)d.classList.add('off');};
+  d.dataset.id=n.id;d.onclick=()=>show(n);show(n);t.firstChild.innerHTML='&#8635;';if(off)d.classList.add('off');};
  d.append(t);}
 $('#savecoll').onclick=async()=>{const b=$('#savecoll');b.disabled=true;b.textContent='Saving (PNG + SVG)...';
  const pieces=[...document.querySelectorAll('#cards .card[data-piece]:not(.off)')].map(d=>d.dataset.piece);
  const r=await fetch('/api/save_collection',{method:'POST',body:JSON.stringify({id:collection,pieces})});const data=await r.json();
- b.disabled=false;b.textContent='Save collection';status(data.error||('Collection saved: '+data.path));};
+ b.disabled=false;b.textContent='Save collection';fetchFile(data);status(savedText(data),!!data.error);};
 $('#close').onclick=()=>$('#zoom').style.display='none';
 function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='url(/tile/'+id+')';
  z.backgroundColor=repeat==='none'?'#e9e5dd':'#fff';
@@ -207,7 +248,7 @@ function zoom(id,repeat){current=id;const z=$('#zoom').style;z.backgroundImage='
 let opened=null,variants=[];
 async function saveBoth(id){for(const api of ['/api/save','/api/save_svg']){
  const r=await fetch(api,{method:'POST',body:JSON.stringify({id})});const data=await r.json();if(data.error)throw new Error(data.error);
- if(api=='/api/save')var path=data.path;}return path;}
+ fetchFile(data);if(api=='/api/save')var path=SITE?data.name:data.path;}return path;}
 async function openVariants(c){opened=c;$('#vars').style.display='block';$('#varstatus').textContent='Putting the pattern on the backgrounds...';
  const r=await fetch('/api/variants',{method:'POST',body:JSON.stringify({id:c.id,colors})});const data=await r.json();
  if(data.error){$('#varstatus').textContent=data.error;return;}
@@ -255,7 +296,7 @@ $('#edit').onclick=async()=>{if(!opened)return;const w=window.open('','_blank');
  if(w)w.location=d.url;else location.href=d.url;};
 $('#saveall').onclick=async()=>{const b=$('#saveall');b.disabled=true;
  try{for(let i=0;i<variants.length;i++){b.textContent='Saving '+(i+1)+' / '+variants.length+'...';await saveBoth(variants[i].id);}
-  $('#varstatus').textContent='Saved all '+variants.length+' (PNG + SVG) in composed_patterns';
+  $('#varstatus').textContent='Saved all '+variants.length+' (PNG + SVG)'+(SITE?'':' in composed_patterns');
   $('#vargrid').querySelectorAll('.card button').forEach(x=>{x.disabled=true;x.textContent='Saved';});}
  catch(err){$('#varstatus').textContent=err.message;}
  b.disabled=false;b.textContent='Save all';};
@@ -263,12 +304,12 @@ $('#cf').onclick=async()=>{const b=$('#cf'),ids=variants.filter(v=>v.hex).map(v=
  if(!ids.length){$('#varstatus').textContent='No backgrounds: add colours to My colours first.';return;}
  b.disabled=true;b.textContent='Preparing '+ids.length+'...';$('#varstatus').textContent='Making the Creative Fabrica pack: an SVG and a 5000 px JPG for each of '+ids.length+' backgrounds, this takes a while...';
  try{const r=await fetch('/api/creative_fabrica',{method:'POST',body:JSON.stringify({ids})});const data=await r.json();
-  $('#varstatus').textContent=data.error||('Creative Fabrica pack (2 previews + ZIP): '+data.path);}
+  fetchFile(data);$('#varstatus').textContent=data.error||('Shop pack (2 previews + ZIP): '+(SITE?data.name:data.path));}
  catch(err){$('#varstatus').textContent=err.message;}
  b.disabled=false;b.textContent='Creative Fabrica';};
 function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabled=true;b.textContent='Saving...';
  const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
- b.disabled=false;b.textContent=label;$('#zoom').style.display='none';
- status(data.error||('Saved: '+data.path),!!data.error);if(opened)$('#varstatus').textContent=data.error||('Saved: '+data.path);};}
+ b.disabled=false;b.textContent=label;$('#zoom').style.display='none';fetchFile(data);
+ status(savedText(data),!!data.error);if(opened)$('#varstatus').textContent=savedText(data);};}
 saveAs('#save','/api/save','Save PNG');saveAs('#savesvg','/api/save_svg','Save SVG');
 </script></body></html>

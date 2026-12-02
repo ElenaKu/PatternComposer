@@ -87,4 +87,8 @@ Install:
 Usage:
     python PatternComposer2.py D:\motifs\nordic_flora
     python PatternComposer2.py D:\motifs\nordic_flora --port 8762
+    python -m patterncomposer D:\motifs\nordic_flora
+    python -m patterncomposer --site     website: every visitor uploads their own
+                                         motifs (add --public to listen on all
+                                         network addresses)
 """
