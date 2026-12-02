@@ -840,10 +840,36 @@ def torus_dist(ax, ay, bx, by):
 
 
 def free_distance(occupied):
-    """Distance (grid cells) from every free cell to the nearest motif, wrapped."""
-    pad = min(occupied.shape) // 2
-    padded = np.pad(~occupied, pad, mode='wrap')
-    return ndimage.distance_transform_edt(padded)[pad:-pad, pad:-pad]
+    """Distance (grid cells) from every free cell to the nearest motif, wrapped.
+    First with a narrow wrapped border (fast); the result is exact when no
+    distance is longer than the border, otherwise again with half the tile."""
+    full = min(occupied.shape) // 2
+    for pad in (full // 3, full):
+        padded = np.pad(~occupied, pad, mode='wrap')
+        distance = ndimage.distance_transform_edt(padded)[pad:-pad, pad:-pad]
+        if distance.max() <= pad:
+            break
+    return distance
+
+
+_BLUR = {}
+
+
+def wrap_blur(field, sigma=GRID * 0.11):
+    """ndimage.gaussian_filter(field, sigma, mode='wrap') on the square tile grid,
+    done with one FFT (the same truncated kernel, so the same numbers, faster)."""
+    n = field.shape[0]
+    key = (n, sigma)
+    if key not in _BLUR:
+        radius = int(4.0 * sigma + 0.5)
+        x = np.arange(-radius, radius + 1)
+        k = np.exp(-0.5 * (x / sigma) ** 2)
+        k /= k.sum()
+        ring = np.zeros(n)
+        np.add.at(ring, x % n, k)
+        f = np.fft.rfft(ring)
+        _BLUR[key] = np.fft.fft(ring)[:, None] * f[None, :]
+    return np.fft.irfft2(np.fft.rfft2(field) * _BLUR[key], s=field.shape)
 
 
 # --------------------------------------------------------------------------
@@ -962,6 +988,9 @@ def gap_factor():
     return 1.18 ** spacing
 
 
+_WIDE = {}                      # motif masks grown by the margin (cache)
+
+
 class Layout:
     def __init__(self, style, region=None):
         self.style = style
@@ -1048,8 +1077,15 @@ class Layout:
         owner = self.owner[index]
         owner[mask] = len(self.items)
         self.owner[index] = owner
-        wide = ndimage.binary_dilation(np.pad(mask, margin_px), iterations=margin_px) \
-            if margin_px else mask
+        key = (id(motif), motif.px(size_px), angle, flip, margin_px, tucked)
+        cached = _WIDE.get(key)
+        if cached is None:
+            if len(_WIDE) > 20000:
+                _WIDE.clear()
+            # the motif is kept with its mask, so its id is never reused meanwhile
+            cached = _WIDE[key] = (motif, ndimage.binary_dilation(
+                np.pad(mask, margin_px), iterations=margin_px) if margin_px else mask)
+        wide = cached[1]
         self.blocked[wrap_index(wide, x * GRID, y * GRID)] |= wide
         # z: drawing order (higher on top); tucked motifs go under their cover
         self.items.append(dict(motif=motif.index, role=role, x=x % 1.0, y=y % 1.0,
@@ -2624,17 +2660,16 @@ def score_layout(layout, motifs_by_index):
     # tracking: stripes of emptiness / density along rows, columns, diagonals
     field = occupied.astype(np.float64)
     profiles = [field.mean(axis=0), field.mean(axis=1)]
-    idx = np.arange(GRID)
-    shifted = np.stack([np.roll(field[i], -i) for i in idx])
-    profiles += [shifted.mean(axis=0),
-                 np.stack([np.roll(field[i], i) for i in idx]).mean(axis=0)]
+    rows = np.arange(GRID)[:, None]            # the two diagonals: row i shifted by i
+    profiles += [field[rows, (rows + rows.T) % GRID].mean(axis=0),
+                 field[rows, (rows.T - rows) % GRID].mean(axis=0)]
     cv = max(ndimage.uniform_filter1d(p, 5, mode='wrap').std() for p in profiles) \
         / max(coverage, 1e-6)
     bad['tracking'] = 0.0 if is_grid or region is not None else np.clip(cv / 0.50, 0, 1.5)
 
     # density: blurred coverage must be flat (no clumps, no bald areas)
     if region is None:
-        blur = ndimage.gaussian_filter(field, GRID * 0.11, mode='wrap')
+        blur = wrap_blur(field)
     else:
         inner = ndimage.binary_erosion(region, iterations=6)
         weight = ndimage.gaussian_filter(region.astype(np.float64), GRID * 0.11, mode='wrap')
@@ -2655,7 +2690,7 @@ def score_layout(layout, motifs_by_index):
         field_w = weight[owner]               # owner -1 -> the extra 0 at the end
         mean_w = field_w[inside].mean()
         if region is None:
-            blur_w = ndimage.gaussian_filter(field_w, GRID * 0.11, mode='wrap')
+            blur_w = wrap_blur(field_w)
             bad['balance'] = np.clip(blur_w.std() / max(mean_w, 1e-6) / 0.36 - 0.5, 0, 1.5)
         else:
             yy, xx = np.nonzero(inside)
@@ -2769,13 +2804,13 @@ def colour_harmony(labs, areas):
         w = areas[coloured] / areas[coloured].sum()
         h = hue[coloured]
         best = 1.0
+        turns = np.arange(0, 360, 5)[:, None]          # every turn at once
         for sectors in HUE_SCHEMES.values():
-            for turn in range(0, 360, 5):
-                off = np.full(len(h), 180.0)
-                for centre, width in sectors:
-                    d = np.abs((h - turn - centre + 180) % 360 - 180)
-                    off = np.minimum(off, np.maximum(d - width / 2, 0))
-                best = min(best, float((w * np.clip(off / 30.0, 0, 1)).sum()))
+            off = np.full((len(turns), len(h)), 180.0)
+            for centre, width in sectors:
+                d = np.abs((h[None] - turns - centre + 180) % 360 - 180)
+                off = np.minimum(off, np.maximum(d - width / 2, 0))
+            best = min(best, float((np.clip(off / 30.0, 0, 1) @ w).min()))
         harmony = best
     # a family: hue step (or neutral) and lightness band (dark / mid / light),
     # so a one-hue palette still splits into dominant, secondary and accent
@@ -2789,6 +2824,160 @@ def colour_harmony(labs, areas):
         top = np.array((shares + [0, 0])[:3]) / total
         proportion = float(np.clip(np.abs(top - (0.6, 0.3, 0.1)).sum() / 0.8, 0, 1))
     return harmony, proportion
+
+
+# --------------------------------------------------------------------------
+# Improve: after Compose, every shown scatter is polished by local search -
+# small changes are tried one at a time and kept when the score goes up
+# (now and then a slightly worse one too, early on, to get out of a dead end):
+# move a motif a little, move it into the widest gap or from a crowded area to
+# a bare one, make it a bit larger or smaller, let two motifs of the same role
+# trade places, add a small motif to the widest gap, take one away.
+# Nothing is ever placed over another motif (the usual margins are kept).
+# --------------------------------------------------------------------------
+IMPROVE_SECONDS = 0.6       # per shown layout
+IMPROVE_STYLES = ('dense', 'airy', 'packed', 'spaced', 'fractal')   # Tossed, One-way: 'dense'
+IMPROVE_MOVES = dict(move=3, gap=2, level=3, resize=2, swap=2, add=3, remove=1)
+
+
+def improvable(layout):
+    """Free scatters only: symmetry, regions, drawn lines, tucked ends, stems
+    hidden behind neighbours (Botanical, Morris) and ordered repeats have their
+    own rules that moving motifs would break."""
+    return (layout is not None and layout.symmetry is None and layout.region is None
+            and layout.style in IMPROVE_STYLES and layout.strokes is None
+            and (layout.math or {}).get('rule') in ('scatter', 'fractal', 'ladder')
+            and len(layout.items) >= 3
+            and not any(it.get('tucked') for it in layout.items))
+
+
+def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
+    """(layout, score, detail, moves kept): the best layout found in `seconds`."""
+    if score is None:
+        score = score_layout(layout, motifs_by_index)[0]
+    if not improvable(layout):
+        return layout, score, None, 0
+    grow = layout.params.get('grow') or 1.0          # Packed: drawn larger than placed
+    margin_px = max(1, round(layout.params['margin'] * GRID))
+
+    def empty():
+        fresh = copy.copy(layout)
+        fresh.items = []
+        fresh.occupied = np.zeros((GRID, GRID), bool)
+        fresh.blocked = np.zeros((GRID, GRID), bool)
+        fresh.owner = np.full((GRID, GRID), -1, int)
+        return fresh
+
+    def put(lay, it, check=True):
+        motif = motifs_by_index[it['motif']]
+        size = it['size'] / motif.size
+        if check and not lay.fits(motif.mask(max(3, round(size * GRID)), it['angle'],
+                                             it['flip']), it['x'], it['y']):
+            return False
+        lay.add(motif, it['role'], it['x'], it['y'], size, it['angle'], it['flip'],
+                margin_px, z=it['z'])
+        return True
+
+    def build(items):
+        lay = empty()
+        for it in items:
+            put(lay, it, False)
+        return lay
+
+    def placed(rest, cand, base=None):
+        base = base or build(rest)
+        return (rest + [cand], base) if put(base, cand) else (None, None)
+
+    items = [dict(it, size=it['size'] / grow) for it in layout.items]
+    current, now = build(items), score
+    best = (now, items, current)
+    smalls = [it['size'] for it in items if it['role'] == 'filler'] \
+        or [min(it['size'] for it in items)]
+    small_size = float(np.median(smalls))
+    pool = sorted({it['motif'] for it in items if it['role'] == 'filler'}) \
+        or sorted({it['motif'] for it in items})
+    start_count, kept = len(items), 0
+    names, weights = zip(*IMPROVE_MOVES.items())
+    started = time.time()
+    while (spent := time.time() - started) < seconds:
+        move = rng.choices(names, weights)[0]
+        k = rng.randrange(len(items))
+        it, rest = items[k], items[:k] + items[k + 1:]
+        new = lay = None
+        if move == 'move':
+            step = rng.choice((0.015, 0.03, 0.06, 0.12))
+            new, lay = placed(rest, dict(it, x=(it['x'] + rng.gauss(0, step)) % 1.0,
+                                         y=(it['y'] + rng.gauss(0, step)) % 1.0))
+        elif move == 'gap' and it['role'] != 'hero':
+            base = build(rest)
+            room = free_distance(base.blocked)
+            y, x = np.unravel_index(np.argmax(room), room.shape)
+            new, lay = placed(rest, dict(it, x=(x + 0.5) / GRID, y=(y + 0.5) / GRID), base)
+        elif move == 'level':
+            # a motif from a crowded area (by the blurred paint) to a bare one
+            blur = wrap_blur(current.occupied.astype(np.float64))
+            at = lambda i: blur[int(i['y'] * GRID) % GRID, int(i['x'] * GRID) % GRID]
+            k = rng.choices(range(len(items)), [at(i) ** 3 + 1e-9 for i in items])[0]
+            it, rest = items[k], items[:k] + items[k + 1:]
+            base = build(rest)
+            blur = wrap_blur(base.occupied.astype(np.float64))
+            ys, xs = np.nonzero(~base.blocked)
+            if len(ys):
+                bare = ((blur.max() - blur[ys, xs]) ** 3 + 1e-9).tolist()
+                for p in rng.choices(range(len(ys)), bare, k=6):
+                    cand = dict(it, x=(xs[p] + 0.5) / GRID, y=(ys[p] + 0.5) / GRID)
+                    if put(base, cand):
+                        new, lay = rest + [cand], base
+                        break
+        elif move == 'resize':
+            new, lay = placed(rest, dict(it, size=it['size'] *
+                                         rng.choice((0.9, 0.95, 1.05, 1.1))))
+        elif move == 'swap':
+            j = rng.randrange(len(items))
+            other = items[j]
+            if j != k and other['motif'] != it['motif'] and other['role'] == it['role']:
+                rest = [x for i, x in enumerate(items) if i not in (j, k)]
+                base = build(rest)
+                a = dict(it, x=other['x'], y=other['y'])
+                b = dict(other, x=it['x'], y=it['y'])
+                if put(base, a) and put(base, b):
+                    new, lay = rest + [a, b], base
+        elif move == 'add' and len(items) < 1.25 * start_count:
+            room = free_distance(current.blocked)
+            y, x = np.unravel_index(np.argmax(room), room.shape)
+            motif = motifs_by_index[rng.choice(pool)]
+            hole = 2 * room[y, x] / GRID
+            cand = dict(motif=motif.index, role='filler', x=(x + 0.5) / GRID,
+                        y=(y + 0.5) / GRID, flip=rng.random() < 0.5,
+                        size=float(np.clip(hole * 1.2, 0.85 * small_size, 1.4 * small_size))
+                        * motif.size,
+                        angle=rng.choice([i['angle'] for i in items
+                                          if i['motif'] == motif.index] or [0]),
+                        z=float(ROLE_ORDER['filler'] * 10))
+            base = build(items)
+            for _ in range(3):
+                if put(base, cand):
+                    new, lay = items + [cand], base
+                    break
+                cand['size'] *= 0.85
+        elif move == 'remove' and it['role'] != 'hero' \
+                and len(items) > max(4, 0.7 * start_count):
+            new, lay = rest, build(rest)
+        if new is None:
+            continue
+        value = score_layout(lay, motifs_by_index)[0]
+        heat = 0.3 * max(0.0, 1 - spent / seconds)       # simulated annealing
+        if value > now or rng.random() < math.exp((value - now) / heat):
+            items, current, now = new, lay, value
+            kept += 1
+            if now > best[0]:
+                best = (now, items, current)
+    now, items, current = best
+    if current is layout or now <= score:
+        return layout, score, None, 0
+    for it in current.items:
+        it['size'] *= grow
+    return current, now, score_layout(current, motifs_by_index)[1], kept
 
 
 # --------------------------------------------------------------------------
@@ -3750,7 +3939,10 @@ def _score(result):
     weights = MOSAIC_WEIGHTS if result.get('tiling') else WEIGHTS
     lost = sorted(((weights.get(k, 0) * v, k) for k, v in detail.items()), reverse=True)
     lost = [f'{name} {points:.1f}' for points, name in lost if points >= 0.5][:4]
-    return f"Score {result['score']:.0f} = 100" + ''.join(f' - {part}' for part in lost)
+    text = f"Score {result['score']:.0f} = 100" + ''.join(f' - {part}' for part in lost)
+    if result.get('improved') is not None and round(result['improved']) < round(result['score']):
+        text += f" (improved from {result['improved']:.0f})"
+    return text
 
 
 def describe(result, motifs_by_index):
@@ -4204,7 +4396,7 @@ class Composer:
             score, detail = score_layout(layout, self.by_index)
             return (score, detail, layout.items, None, kind,
                     dict(strokes=layout.strokes, repeat=layout.repeat, note=layout.note,
-                         math=layout.math))
+                         math=layout.math, layout=layout))
 
         def best_of_each(groups):
             # winner of every kind first, then the runners-up
@@ -4311,6 +4503,22 @@ class Composer:
         print(f'  {len(scored)} layouts in {time.time() - started:.1f}s, best score '
               f'{scored[0][0]:.0f}, roles: '
               + ', '.join(f'{r}={len(v)}' for r, v in roles.items()))
+        # polish the layouts that will be shown (free scatters, see improve)
+        polished = []
+        for rank in range(min(RESULTS, len(scored))):
+            score, detail, items, tiling, kind, extra = scored[rank]
+            if tiling is not None or not improvable(extra.get('layout')):
+                continue
+            layout, value, better, kept = improve(extra['layout'], self.by_index, new_rng(),
+                                                  score=score)
+            if better is not None:
+                scored[rank] = (value, better, layout.items, tiling, kind,
+                                dict(extra, layout=layout, improved=score))
+                polished.append(f'{score:.0f}->{value:.0f}')
+        if polished:
+            if not any(c[4] for c in scored[:RESULTS]):
+                scored[:RESULTS] = sorted(scored[:RESULTS], key=lambda c: -c[0])
+            print(f'  improved {", ".join(polished)} ({time.time() - started:.1f}s)')
         output = []
         notes = set()
         for rank, (score, detail, items, tiling, kind, extra) in enumerate(scored[:RESULTS]):
@@ -4334,7 +4542,7 @@ class Composer:
                           stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
                           if strokes else None, motifs=used,
                           mesh=random.getrandbits(31) if bg == 'mesh' else None,
-                          math=extra.get('math'))
+                          math=extra.get('math'), improved=extra.get('improved'))
             buffer = io.BytesIO()
             render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
             result['preview'] = buffer.getvalue()
