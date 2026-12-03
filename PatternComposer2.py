@@ -90,16 +90,23 @@ Install:
 Usage:
     python PatternComposer2.py D:\\motifs\\nordic_flora
     python PatternComposer2.py D:\\motifs\\nordic_flora --port 8762
+
+Website (every visitor uploads their own motifs and downloads the files):
+    python PatternComposer2.py --site              (port 7860, or $PORT)
+    See SITE.md for putting it online.
 """
 
+import base64
 import copy
 from collections import Counter
 import io
 import itertools
 import json
 import math
+import os
 import random
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -4320,6 +4327,17 @@ class Composer:
             self.marks = []
         self.export_folder = None
 
+    def add_new_files(self):
+        """Motif files that appeared in the folder since start (website uploads)
+        join the list with new numbers; the old motifs and results stay."""
+        known = {m.path for m in self.motifs}
+        start = max(self.by_index, default=-1) + 1
+        for path in [m.path for m in scan_folder(self.root) if m.path not in known]:
+            motif = Motif(start, path, self.root)
+            self.motifs.append(motif)
+            self.by_index[motif.index] = motif
+            start += 1
+
     def write_settings(self):
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
         data = {}
@@ -5823,6 +5841,8 @@ button:disabled{opacity:.45;cursor:default}
 #fitbox .set{cursor:pointer;margin:4px 0;padding:6px 8px;background:#fff;border-radius:8px;display:inline-flex;gap:4px;align-items:center}#fitbox .set:hover{outline:2px solid #c2552d}
 #fitbox .set img{width:34px;height:34px}#fitbox .small{color:#7a7266;font-size:11px}
 #fit{background:#eee8de;color:#26221d}#fitbar .ghost{background:#eee8de;color:#26221d}
+#upl{display:none;box-sizing:border-box;margin:0 0 10px;padding:14px;border:2px dashed #cfc8bb;border-radius:10px;text-align:center;color:#7a7266;font-size:13px;cursor:pointer}
+#upl:hover,#upl.over{border-color:#c2552d;color:#c2552d}#upl b{color:#c2552d}
 #minegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #minebar,#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
@@ -5843,13 +5863,19 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="layer" id="layerrow" style="display:none" title="Motifs drawn in layers (outlines, fills, background): the pattern with all layers, only the outlines (line art) or only the fills"><b>Layers</b><div class="opt on" data-v="">All</div><div class="opt" data-v="outlines">Lines</div><div class="opt" data-v="fills">Fills</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
 <button id="go" disabled>Compose</button> <button id="fit" title="Fit: how well the selected motifs go together, and the best sets. One motif picked: its best partners">Fit</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
-<div id="gallery"></div></div>
+<label id="upl" title="Your motifs stay on the server for 3 hours after your last visit, then they are deleted"><b>+ Upload motifs</b><br>SVG or PNG, up to 40, or drop them here<input type="file" id="uplf" multiple accept=".svg,.png,image/svg+xml,image/png" hidden></label><div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: the first 3 backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="markv" title="Add this pattern to My collection (without background)">&#9734; Add to collection</button><button class="ghost" id="varclose">Close</button></div></div>
 <div id="mine"><p id="minestatus" style="margin:0 0 12px;color:#7a7266">My collection</p><div id="minegrid"></div><div id="minebar"><button id="mineexp" title="Every pattern here without background: a 5000x5000 transparent PNG (300 dpi) + SVG (+ EPS with Inkscape), named pattern_001... in composed_patterns/my_collections/collection_NNN">Export without background</button><button class="ghost" id="mineclose">Close</button></div></div>
 <div id="fitbox"><div id="fitbody"></div><div id="fitbar" style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005"><button class="ghost" id="fitclose">Close</button></div></div>
 <div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
+const SITE='@SITE@'==='1';
+if(SITE){const plain=window.fetch;   // website: a saved file arrives as a download
+ window.fetch=async(...a)=>{const r=await plain(...a);
+  if(typeof a[0]==='string'&&a[0].startsWith('/api/'))r.clone().json().then(d=>{if(d&&d.download){const l=document.createElement('a');
+   l.href=d.download;l.download='';document.body.append(l);l.click();l.remove();}}).catch(()=>{});
+  return r;};}
 (()=>{const sw=document.getElementById('mathsw');let off=false;try{off=localStorage.getItem('nomath')==='1';}catch(e){}
  const show=()=>{document.body.classList.toggle('nomath',off);sw.textContent='math: '+(off?'off':'on');};show();
  sw.onclick=()=>{off=!off;try{localStorage.setItem('nomath',off?'1':'0');}catch(e){}show();};})();
@@ -5865,6 +5891,7 @@ function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.
 function refresh(){$('#layerrow').style.display=[...picked].some(i=>layered.has(i))?'':'none';if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size;
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
 fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
+ if(SITE&&!list.length)status('Upload your motifs (SVG or PNG with a transparent background), pick some, choose a layout, press Compose.');
  list.forEach(m=>{if(m.layered)layered.add(m.id);});
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
  for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
@@ -6049,6 +6076,15 @@ function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabl
  b.disabled=false;b.textContent=label;$('#zoom').style.display='none';
  status(data.error||('Saved: '+data.path),!!data.error);if(opened)$('#varstatus').textContent=data.error||('Saved: '+data.path);};}
 saveAs('#save','/api/save','Save PNG');saveAs('#savesvg','/api/save_svg','Save SVG');
+if(SITE){const box=$('#upl');box.style.display='block';
+ const send=async list=>{const fs=[...list].filter(f=>/\.(svg|png)$/i.test(f.name));if(!fs.length)return;
+  status('Uploading '+fs.length+' motif'+(fs.length>1?'s':'')+'...');
+  const files=await Promise.all(fs.map(f=>new Promise(ok=>{const rd=new FileReader();rd.onload=()=>ok({name:f.name,data:rd.result});rd.readAsDataURL(f);})));
+  const d=await post('/api/upload',{files});if(d.error){status(d.error,true);return;}location.reload();};
+ $('#uplf').onchange=e=>send(e.target.files);
+ document.addEventListener('dragover',e=>{e.preventDefault();box.classList.add('over');});
+ document.addEventListener('dragleave',e=>{if(!e.relatedTarget)box.classList.remove('over');});
+ document.addEventListener('drop',e=>{e.preventDefault();box.classList.remove('over');send(e.dataTransfer.files);});}
 </script></body></html>"""
 
 
@@ -6086,7 +6122,110 @@ def code_version():
 VERSION = code_version()
 
 
-def make_handler(composer):
+# --------------------------------------------------------------------------
+# Website (--site): every visitor has their own folder, motifs and results
+# --------------------------------------------------------------------------
+SITE_PORT = 7860            # Hugging Face Spaces expects this port
+SESSION_HOURS = 3           # a visitor idle this long is forgotten, files deleted
+MAX_VISITORS = 20           # one active visitor holds about 0.5 GB
+MAX_MOTIFS = 40             # motifs per visitor
+MAX_MOTIF_BYTES = 8 << 20   # one uploaded motif
+COOKIE = 'pc2'
+# one calculation at a time for everyone: the layout code keeps a few settings
+# (spacing) in module globals
+COMPUTE = threading.Lock()
+
+
+class Visitors:
+    """Local use: the one composer on the given folder. Website: a composer per
+    visitor (cookie) on a fresh temporary folder."""
+
+    def __init__(self, composer=None):
+        self.local = composer
+        self.site = composer is None
+        self.lock = threading.Lock()
+        self.visitors = {}          # cookie -> [composer, last used]
+        self.base = Path(tempfile.mkdtemp(prefix='patterncomposer_site_')) if self.site else None
+
+    def get(self, sid):
+        """(composer, new cookie or None)."""
+        if not self.site:
+            return self.local, None
+        now = time.time()
+        with self.lock:
+            self.forget(now)
+            entry = self.visitors.get(sid) if sid else None
+            new = None
+            if entry is None:
+                new = sid = secrets.token_urlsafe(18)
+                folder = self.base / sid / 'pattern'     # file names start with 'pattern'
+                folder.mkdir(parents=True)
+                composer = Composer(folder)
+                composer.lock = COMPUTE
+                composer.downloads = {}
+                entry = self.visitors[sid] = [composer, now]
+            entry[1] = now
+            return entry[0], new
+
+    def forget(self, now):
+        stale = [k for k, (_, t) in self.visitors.items() if now - t > SESSION_HOURS * 3600]
+        if len(self.visitors) - len(stale) >= MAX_VISITORS:
+            oldest = sorted(self.visitors, key=lambda k: self.visitors[k][1])
+            stale += oldest[:len(self.visitors) - len(stale) - MAX_VISITORS + 1]
+        for key in set(stale):
+            composer, _ = self.visitors.pop(key)
+            shutil.rmtree(composer.root.parent, ignore_errors=True)
+
+
+def upload_motifs(composer, files):
+    """Uploaded motifs ([{name, data: data URL}]) into the visitor's folder."""
+    saved = 0
+    for f in files:
+        name = re.sub(r'[^\w.-]+', '_', Path(str(f.get('name', ''))).name).strip('._')[:80]
+        suffix = Path(name).suffix.lower()
+        if suffix not in ('.svg', '.png'):
+            continue
+        if len(composer.motifs) + saved >= MAX_MOTIFS:
+            raise ValueError(f'At most {MAX_MOTIFS} motifs.')
+        data = str(f.get('data', ''))
+        raw = base64.b64decode(data.split(',', 1)[1] if data.startswith('data:') else data)
+        if len(raw) > MAX_MOTIF_BYTES:
+            raise ValueError(f'{name} is larger than {MAX_MOTIF_BYTES >> 20} MB.')
+        if suffix == '.svg' and b'<svg' not in raw[:4096].lower():
+            raise ValueError(f'{name} is not an SVG.')
+        if suffix == '.png' and not raw.startswith(b'\x89PNG'):
+            raise ValueError(f'{name} is not a PNG.')
+        target, n = composer.root / name, 1
+        while target.exists():
+            n += 1
+            target = composer.root / f'{Path(name).stem}_{n}{suffix}'
+        target.write_bytes(raw)
+        saved += 1
+    composer.add_new_files()
+    return dict(saved=saved, total=len(composer.motifs))
+
+
+def offer_download(composer, answer):
+    """Website: a saved file (a folder: zipped) becomes a download link; the
+    path on the server is replaced by the file name."""
+    text = answer.get('path', '')
+    path = Path(text.split(' (')[0])
+    if not path.exists():
+        return answer
+    if path.is_dir():
+        path = Path(shutil.make_archive(str(path), 'zip', path))
+    token = secrets.token_urlsafe(12)
+    composer.downloads[token] = path
+    answer['download'] = f'/download/{token}/{path.name}'
+    answer['path'] = path.name + ' (downloaded)'
+    return answer
+
+
+DOWNLOADS = ('/api/save', '/api/save_svg', '/api/creative_fabrica', '/api/adobe_stock',
+             '/api/export_marks', '/api/save_collection')
+
+
+def make_handler(visitors):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -6097,11 +6236,31 @@ def make_handler(composer):
             except GONE:
                 self.close_connection = True
 
-        def send(self, body, kind='application/json', code=200):
+        def visitor(self):
+            sid = None
+            for part in self.headers.get('Cookie', '').split(';'):
+                key, _, value = part.strip().partition('=')
+                if key == COOKIE:
+                    sid = value
+            composer, self.new_sid = visitors.get(sid)
+            self.visitor_composer = composer
+            return composer
+
+        def send(self, body, kind='application/json', code=200, filename=None):
+            if getattr(self, 'saving', False) and isinstance(body, dict) and body.get('path'):
+                self.saving = False
+                if 'done' not in body or body['done']:
+                    body = offer_download(self.visitor_composer, body)
             if not isinstance(body, bytes):
                 body = (body if isinstance(body, str) else json.dumps(body)).encode('utf-8')
             self.send_response(code)
             self.send_header('Content-Type', kind)
+            if getattr(self, 'new_sid', None):
+                self.send_header('Set-Cookie', f'{COOKIE}={self.new_sid}; Path=/; HttpOnly;'
+                                 ' SameSite=Lax; Max-Age=' + str(SESSION_HOURS * 3600))
+                self.new_sid = None
+            if filename:
+                self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
             if kind == 'image/png':     # tiles change (line colour): never reuse an old one
                 self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body)))
@@ -6110,8 +6269,19 @@ def make_handler(composer):
 
         def do_GET(self):
             try:
+                composer = self.visitor()
                 if self.path == '/':
-                    self.send(PAGE.replace('@VERSION@', VERSION), 'text/html; charset=utf-8')
+                    self.send(PAGE.replace('@VERSION@', VERSION).replace(
+                        '@SITE@', '1' if visitors.site else ''), 'text/html; charset=utf-8')
+                elif self.path.startswith('/download/') and visitors.site:
+                    path = composer.downloads.get(self.path.split('/')[2])
+                    if not path or not path.exists():
+                        self.send('not found', 'text/plain', 404)
+                    else:
+                        kind = {'.png': 'image/png', '.svg': 'image/svg+xml',
+                                '.zip': 'application/zip'}.get(path.suffix,
+                                                               'application/octet-stream')
+                        self.send(path.read_bytes(), kind, filename=path.name)
                 elif self.path == '/api/motifs':
                     self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode,
                                     size=m.size, layered=m.layered)
@@ -6138,9 +6308,14 @@ def make_handler(composer):
 
         def do_POST(self):
             try:
+                composer = self.visitor()
                 data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+                if visitors.site and self.path in DOWNLOADS:
+                    self.saving = True
                 with composer.lock:
-                    if self.path == '/api/compose':
+                    if self.path == '/api/upload' and visitors.site:
+                        self.send(upload_motifs(composer, data.get('files', [])[:MAX_MOTIFS]))
+                    elif self.path == '/api/compose':
                         scale = min(2.5, max(0.5, float(data.get('scale', 1.0))))
                         rotation = data.get('rotation', 'auto')
                         rotation = rotation if rotation in ROTATIONS else 'auto'
@@ -6223,6 +6398,18 @@ def main():
         print(__doc__)
         return
     args, port = sys.argv[1:], PORT
+    if '--site' in args:
+        args.remove('--site')
+        port = int(os.environ.get('PORT', SITE_PORT))
+        if '--port' in args:
+            port = int(args[args.index('--port') + 1])
+        server = ThreadingHTTPServer(('0.0.0.0', port), make_handler(Visitors()))
+        print(f'PatternComposer 2 website, version {VERSION}, port {port}')
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print('Stopped.')
+        return
     if '--port' in args:                       # optional: --port 8762
         at = args.index('--port')
         try:
@@ -6242,7 +6429,7 @@ def main():
     print(f'{len(composer.motifs)} motifs found in {root} (subfolders included)')
     while True:
         try:
-            server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(composer))
+            server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(Visitors(composer)))
             break
         except OSError:
             port += 1

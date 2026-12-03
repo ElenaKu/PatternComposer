@@ -117,10 +117,17 @@ Principles:
       Symmetry 10.5 s, Grid 1.3 s per Compose, about 0.5 GB per active visitor. In the
       browser it would need about 30 MB of Pyodide before the first Compose, run 2-3x
       slower, and the SVG rendering would have to be rewritten.
-- [ ] The page laid out as variant A (PR #62).
-- [ ] Uploads and downloads instead of folders on disk (PR #62).
-- [ ] Separate state per visitor: motifs, results and settings (PR #62).
+- [ ] The page laid out as variant A (PR #62). Not yet: the first website (3 Dec)
+      keeps the PatternComposer 2 page as it is, so it could go online the same day.
+- [x] Uploads and downloads instead of folders on disk (PR #62).
+      Done in main: `python PatternComposer2.py --site`. "+ Upload motifs" (or drop
+      files on the page), every Save arrives as a download, a folder as a ZIP.
+- [x] Separate state per visitor: motifs, results and settings (PR #62).
+      Done in main: a cookie per visitor, own temporary folder, forgotten after 3 hours
+      idle; at most 20 visitors at once, 40 motifs each; one Compose at a time.
 - [ ] Hosting, and sign-in if needed.
+      Ready: site/Dockerfile for Hugging Face Spaces (free, 2 CPU, 16 GB), steps in
+      SITE.md. Waiting for Elena to create the Space. No sign-in yet.
 
 ## Ideas mentioned, not confirmed
 
