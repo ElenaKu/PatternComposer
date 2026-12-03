@@ -86,6 +86,19 @@ Principles:
 - [ ] Tune the weights on a few motif sets Elena calls good and a few she calls bad.
 - [ ] Later: check the formulas against what sells on Spoonflower.
 
+## Auto and export (asked 3 Dec, in PatternComposer2.py, not on the website yet)
+
+- [x] All layouts for the selected motifs, the best pattern of each, sorted by score.
+- [x] Whole folder: every motif alone in every layout.
+- [x] Folder analyser: up to 5 best motif sets (Fit), each built in every layout.
+- [x] Auto results in groups (collections): all to My collection, export of the group
+      without and with backgrounds (My colours) into composed_patterns/auto.
+- [x] My collection: a click shows the pattern on the backgrounds, Export with
+      backgrounds.
+- [x] Save at another scale: 33 %, 50 % (repeated 3x3, 2x2), 100 %, 200 %.
+      Done in main: button Auto next to Compose, Scale in the zoom bar. On 2 crane
+      motifs all 22 layouts took 108 s; each motif of the folder takes about 2 minutes.
+
 ## From Pattern UI
 
 - [ ] Block layouts in automatic mode: one block (bouquet) repeated as half drop,
