@@ -79,6 +79,14 @@ Output (click a result, then "Save PNG"):
   Star on a pattern = My collection (kept in composed_patterns/my_collection.json);
   "Export without background": <folder>/composed_patterns/my_collections/collection_NNN/
       pattern_001.png (5000 px, transparent) + .svg (+ .eps with Inkscape) ..., collection.json
+  Zoom bar: Scale 33% / 50% (the tile repeated 3x3 / 2x2, smaller motifs) / 100% /
+      200% (twice the size) for Save PNG and Save SVG: <name>_50pct.png ...
+  My collection: a click opens the pattern on the backgrounds; "Export with
+      backgrounds" adds pattern_001_<colour>.png/.svg for every My colour
+  "Auto" (next to Compose): every layout by itself, the best pattern of each, for
+      the selected motifs, for up to 5 best motif sets of the folder (Fit), or for
+      every motif of the folder alone; one group per run, "Export with backgrounds":
+      <folder>/composed_patterns/auto/<group>_NNN/pattern_001.png/.svg + _<colour>
   "Save collection": <folder>/composed_patterns/collections/<name>_collection_NNN/
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
@@ -4217,8 +4225,41 @@ def svg_geo(spec, tile):
     return ''.join(out)
 
 
-def render_svg_result(result, motifs_by_index, tile=TILE_PX):
-    """The tile as an SVG document (text) + how many motifs stayed vectors."""
+EXPORT_SCALES = (1 / 3, 0.5, 1.0, 2.0)    # Save at another scale (zoom bar)
+AUTO_SKIP = ('border', 'medallion')       # Auto: allover patterns only
+AUTO_SETS = 5                             # Auto "Best sets": how many sets
+AUTO_POOL = 40                            # ... chosen among this many motifs
+
+
+def scale_suffix(scale):
+    return '' if scale == 1 else f'_{round(scale * 100)}pct'
+
+
+def scale_plan(result, scale):
+    """(copies per side, print size factor): a smaller scale repeats the tile
+    n x n in the same print size (motifs 1/n); a single image or a border just
+    gets smaller; a larger scale makes the print bigger."""
+    if scale < 1 and result.get('repeat', 'xy') == 'xy':
+        return max(1, round(1 / scale)), 1.0
+    return 1, scale
+
+
+def render_scaled(result, motifs_by_index, width, scale=1.0):
+    """The tile as a PNG at another scale (see scale_plan)."""
+    copies, size = scale_plan(result, scale)
+    if copies == 1:
+        return render_result(result, motifs_by_index, max(64, round(width * size)))
+    one = render_result(result, motifs_by_index, max(64, round(width / copies)))
+    sheet = Image.new(one.mode, (one.width * copies, one.height * copies))
+    for r in range(copies):
+        for c in range(copies):
+            sheet.paste(one, (c * one.width, r * one.height))
+    return sheet
+
+
+def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
+    """The tile as an SVG document (text) + how many motifs stayed vectors.
+    scale: see scale_plan (the tile repeated n x n, or a larger print)."""
     defs, body, vector = [], [], [0, 0]
     width = height = tile
     if result.get('geo'):
@@ -4282,13 +4323,17 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX):
                                 f'translate({num(-w0 / 2)} {num(-h0 / 2)})"/>'))
         # Diagonal (zy): every copy in order of its height, lower on top
         body.extend(u[3] for u in sorted(uses))
-    mm = lambda px: num(px / SVG_DPI * 25.4)
+    copies, size = scale_plan(result, scale)
+    mm = lambda px: num(px / SVG_DPI * 25.4 * size)
+    content = f'<g id="pc_one" clip-path="url(#pc_tile)">\n' + '\n'.join(body) + '\n</g>'
+    content += ''.join(f'\n<use xlink:href="#pc_one" transform="translate({c * width} {r * height})"/>'
+                       for r in range(copies) for c in range(copies) if r or c)
+    full_w, full_h = width * copies, height * copies
     svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
            f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
-           f'width="{mm(width)}mm" height="{mm(height)}mm" viewBox="0 0 {width} {height}">\n'
+           f'width="{mm(width)}mm" height="{mm(height)}mm" viewBox="0 0 {full_w} {full_h}">\n'
            f'<defs><clipPath id="pc_tile"><rect width="{width}" height="{height}"/></clipPath>\n'
-           + '\n'.join(defs) + '</defs>\n'
-           f'<g clip-path="url(#pc_tile)">\n' + '\n'.join(body) + '\n</g>\n</svg>\n')
+           + '\n'.join(defs) + '</defs>\n' + content + '\n</svg>\n')
     return svg, vector
 
 
@@ -4969,17 +5014,17 @@ class Composer:
         print(f'  saved collection {folder}')
         return str(folder)
 
-    def save(self, key):
+    def save(self, key, scale=1.0):
         result = self.results[key]
         out = self.root / OUTPUT_DIR
         for directory in (out, out / 'previews', out / 'layouts'):
             directory.mkdir(parents=True, exist_ok=True)
-        name = self.file_name(result)
+        name = self.file_name(result) + scale_suffix(scale)
         width = TILE_PX
         if result.get('tiling'):
             period_x, _, unit = TILINGS[result['tiling']['name']]
             width = min(TILE_PX, round(TILE_PX * period_x * unit))
-        tile = render_result(result, self.by_index, width)
+        tile = render_scaled(result, self.by_index, width, scale)
         tile.save(out / f'{name}.png', dpi=(300, 300))
         repeat = result.get('repeat', 'xy')
         if repeat != 'none':                    # Placement / Medallion: a single image
@@ -5024,13 +5069,13 @@ class Composer:
                 '_%02x%02x%02x' % tuple(bg) if bg else '_transparent')
         return result['file_name']
 
-    def save_svg(self, key):
+    def save_svg(self, key, scale=1.0):
         result = self.results[key]
         out = self.root / OUTPUT_DIR
         out.mkdir(parents=True, exist_ok=True)
-        name = self.file_name(result)
+        name = self.file_name(result) + scale_suffix(scale)
         started = time.time()
-        svg, (vector, images) = render_svg_result(result, self.by_index)
+        svg, (vector, images) = render_svg_result(result, self.by_index, scale=scale)
         path = out / f'{name}.svg'
         path.write_text(svg, encoding='utf-8')
         print(f'  saved {path} in {time.time() - started:.1f}s')
@@ -5147,7 +5192,151 @@ class Composer:
                                repeat=self.results[key].get('repeat', 'xy')))
         return dict(marks=output, warning=missing[0] if missing else '')
 
-    def export_marks(self, index):
+    # ----------------------------------------------------------------------
+    # Auto: build every layout by itself, keep the best of each, in groups
+    # ----------------------------------------------------------------------
+    def auto_start(self, mode, ids, options):
+        """mode 'all': the selected motifs in every layout; 'each': every motif
+        of the folder alone in every layout; 'best': up to AUTO_SETS best motif
+        sets of the folder (Fit) in every layout. Runs in the background."""
+        job = getattr(self, 'auto', None)
+        if job and job['running']:
+            raise ValueError('Auto is still running: Stop it first.')
+        motifs = [m for m in self.motifs if m.source == m.index]
+        # names without what every motif name of the folder starts with
+        prefix = os.path.commonprefix([m.name for m in motifs]) if len(motifs) > 1 else ''
+        short = lambda m: m.name[len(prefix):] or m.name
+        if mode == 'all':
+            chosen = [self.by_index[i] for i in ids]
+            if not chosen:
+                raise ValueError('Pick motifs first.')
+            plan = [(' + '.join(short(m) for m in chosen), [m.index for m in chosen],
+                     'selected')]
+        elif mode == 'each':
+            plan = [(short(m), [m.index], short(m)) for m in motifs]
+        elif mode == 'best':
+            pool = motifs[:AUTO_POOL]
+            for m in pool:
+                m.load()
+            sets = best_sets(pool, size=4, count=AUTO_SETS) if len(pool) >= 2 else []
+            if not sets:
+                raise ValueError('Best sets need at least two motifs in the folder.')
+            plan = [(f'Best set {n} (fit {s["score"]:.0f}): '
+                     + ' + '.join(short(self.by_index[i]) for i in s['ids']), s['ids'],
+                     f'best_set_{n}') for n, s in enumerate(sets, 1)]
+        else:
+            raise ValueError('unknown Auto mode')
+        layouts = [k for k in LAYOUTS if k not in AUTO_SKIP]
+        self.auto = job = dict(running=True, stop=False, done=0, version=0, error='', now='',
+                               total=len(plan) * len(layouts))
+        threading.Thread(target=self.auto_run, args=(job, plan, layouts, options),
+                         daemon=True).start()
+        return self.auto_status()
+
+    def auto_run(self, job, plan, layouts, options):
+        groups = self.__dict__.setdefault('auto_groups', [])
+        try:
+            for name, ids, stem in plan:
+                number = max((int(g['id']) for g in groups), default=0) + 1
+                group = dict(id=str(number), name=name, motifs=ids, results=[], stem=stem)
+                groups.append(group)
+                for style in layouts:
+                    if job['stop']:
+                        break
+                    job['now'] = f'{name}: {LAYOUTS[style]}'
+                    try:
+                        with self.lock:
+                            answer = self.compose(ids, style, **options)
+                    except Exception as error:
+                        print(f'  Auto {LAYOUTS[style]}: {error}')
+                        answer = dict(results=[])
+                    shown = answer['results']
+                    for extra in shown[1:]:       # only the best of every layout stays
+                        self.results.pop(extra['id'], None)
+                    if shown:
+                        best = shown[0]
+                        group['results'].append(dict(id=best['id'], score=best['score'],
+                                                     label=f'{LAYOUTS[style]} {best["score"]}',
+                                                     repeat=best['repeat']))
+                        group['results'].sort(key=lambda r: -r['score'])
+                    job['done'] += 1
+                    job['version'] += 1
+                if not group['results']:
+                    groups.remove(group)
+                if job['stop']:
+                    break
+        except Exception as error:
+            job['error'] = str(error)
+        finally:
+            job['running'] = False
+            job['now'] = ''
+            job['version'] += 1
+
+    def auto_status(self):
+        job = getattr(self, 'auto', None) or dict(running=False, done=0, total=0, now='',
+                                                    error='', version=0)
+        marked = self.marked_ids()
+        groups = [dict(g, results=[dict(r, marked=self.results.get(r['id'], {}).get('mark_id')
+                                        in marked) for r in g['results']])
+                  for g in getattr(self, 'auto_groups', [])]
+        return dict({k: job[k] for k in ('running', 'done', 'total', 'now', 'error', 'version')},
+                    groups=groups)
+
+    def auto_group(self, group_id):
+        for group in getattr(self, 'auto_groups', []):
+            if group['id'] == str(group_id):
+                return group
+        raise ValueError('This group is gone.')
+
+    def auto_remove(self, group_id):
+        group = self.auto_group(group_id)
+        self.auto_groups.remove(group)
+        return self.auto_status()
+
+    def auto_star(self, group_id):
+        """Every pattern of the group into My collection."""
+        for r in self.auto_group(group_id)['results']:
+            base = self.results[r['id']]
+            if base.get('mark_id') not in self.marked_ids():
+                self.toggle_mark(r['id'])
+        return dict(count=len(self.marks))
+
+    def auto_export(self, group_id, index, colors):
+        """Pattern number index of the group (0 makes the folder) without
+        background and on every background: composed_patterns/auto/<group>_NNN."""
+        group = self.auto_group(group_id)
+        if index == 0 or group.get('folder') is None:
+            out = self.root / OUTPUT_DIR / 'auto'
+            out.mkdir(parents=True, exist_ok=True)
+            stem = re.sub(r'[^\w-]+', '_', group['stem']).strip('_')[:40] or 'group'
+            group['folder'] = numbered_folder(out, stem.lower())
+            group['inkscape'] = find_inkscape()
+        folder, inkscape = group['folder'], group['inkscape']
+        key = group['results'][index]['id']
+        name = f'pattern_{index + 1:03d}'
+        self.write_tile(self.results[key], folder, name, inkscape)
+        for hex_, variant in self.on_backgrounds(key, colors):
+            self.write_tile(variant, folder, f'{name}_{hex_}', inkscape)
+        print(f'  Auto export {index + 1}/{len(group["results"])}: {folder / name}')
+        return dict(path=str(folder), done=index + 1 >= len(group['results']),
+                    total=len(group['results']))
+
+    def write_tile(self, result, folder, name, inkscape):
+        """One pattern into a folder: 5000 px PNG (300 dpi) + SVG (+ EPS)."""
+        tile = render_result(result, self.by_index, CF_PX)
+        tile.save(folder / f'{name}.png', dpi=(300, 300), compress_level=6)
+        svg = render_svg_result(result, self.by_index, CF_PX)[0]
+        (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
+        if inkscape:
+            (folder / f'{name}.eps').write_bytes(svg_to_eps(inkscape, svg))
+
+    def on_backgrounds(self, key, colors):
+        """The pattern's background variants (My colours, or the suggested
+        ones while My colours is empty): [(hex without #, result)]."""
+        return [(v['hex'][1:], self.results[v['id']])
+                for v in self.variants(key, colors)['variants'] if v['hex']]
+
+    def export_marks(self, index, colors=None):
         """Export starred pattern number index (0 = the first, makes the folder):
         no background, a 5000 px transparent PNG (300 dpi) + SVG (+ EPS when
         Inkscape is installed), numbered pattern_001... in
@@ -5170,6 +5359,9 @@ class Composer:
         (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
         if inkscape:
             (folder / f'{name}.eps').write_bytes(svg_to_eps(inkscape, svg))
+        if colors is not None:          # and on every background
+            for hex_, variant in self.on_backgrounds(self.mark_result(mark), colors):
+                self.write_tile(variant, folder, f'{name}_{hex_}', inkscape)
         print(f'  My collection {index + 1}/{len(self.marks)}: {folder / name}'
               f' ({time.time() - started:.0f}s)')
         done = index + 1 >= len(self.marks)
@@ -5834,7 +6026,7 @@ button:disabled{opacity:.45;cursor:default}
 .card .star,.card .del{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:50%;background:#fffe;color:#7a7266;font-size:19px;line-height:29px;text-align:center;font-weight:normal;cursor:pointer;box-shadow:0 1px 4px #0003;opacity:0;user-select:none}
 .card:hover .star,.card .star.on,.card .del{opacity:1}.card .star.on{color:#c2552d}.card .del{font-size:17px}.card .del:hover{background:#c2552d;color:#fff}
 #markv.on{color:#c2552d}
-#mine{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px}
+#mine{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:3;overflow:auto;padding:16px 16px 80px}
 #fitbox{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:4;overflow:auto;padding:16px 16px 80px;font-size:13px}
 #fitbox table{border-collapse:collapse;margin:8px 0 14px}#fitbox td,#fitbox th{padding:3px 6px;text-align:center;border:1px solid #e2dccf}
 #fitbox img{width:40px;height:40px;object-fit:contain;vertical-align:middle}#fitbox th img{display:block}
@@ -5843,6 +6035,14 @@ button:disabled{opacity:.45;cursor:default}
 #fit{background:#eee8de;color:#26221d}#fitbar .ghost{background:#eee8de;color:#26221d}
 #upl{display:none;box-sizing:border-box;margin:0 0 10px;padding:14px;border:2px dashed #cfc8bb;border-radius:10px;text-align:center;color:#7a7266;font-size:13px;cursor:pointer}
 #upl:hover,#upl.over{border-color:#c2552d;color:#c2552d}#upl b{color:#c2552d}
+#auto{position:fixed;inset:0;display:none;background:#f4f2ee;z-index:3;overflow:auto;padding:16px 16px 80px}
+#autotop{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}#autotop button,.ahead button,#autobar .ghost,#autoopen{background:#eee8de;color:#26221d}
+#autotop button.run{background:#c2552d;color:#fff}#autostatus{color:#7a7266;font-size:13px}
+.agroup{margin:0 0 18px}.ahead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px;font-size:13px}.ahead button{padding:5px 10px;font-size:12px}
+.ahead .adel{cursor:pointer;color:#7a7266;font-size:17px}.ahead .adel:hover{color:#c2552d}.ahead .small{color:#7a7266}
+.agrid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}.agrid .card{background-size:50% auto}
+#autobar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
+#zscale{display:flex;gap:2px;align-items:center;font-size:12px;color:#7a7266;margin-right:4px}#zscale span{padding:4px 7px;border-radius:6px;cursor:pointer}#zscale span.on{background:#26221d;color:#fff}
 #minegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #minebar,#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 </style></head><body>
@@ -5862,13 +6062,19 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <div class="row" data-k="layer" id="layerrow" style="display:none" title="Motifs drawn in layers (outlines, fills, background): the pattern with all layers, only the outlines (line art) or only the fills"><b>Layers</b><div class="opt on" data-v="">All</div><div class="opt" data-v="outlines">Lines</div><div class="opt" data-v="fills">Fills</div></div>
 <p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
-<button id="go" disabled>Compose</button> <button id="fit" title="Fit: how well the selected motifs go together, and the best sets. One motif picked: its best partners">Fit</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
+<button id="go" disabled>Compose</button> <button id="autoopen" title="Auto: every layout by itself, the best of each, for the selected motifs, for every motif of the folder, or for the best motif sets of the folder. Results in groups you can export on your backgrounds">Auto</button> <button id="fit" title="Fit: how well the selected motifs go together, and the best sets. One motif picked: its best partners">Fit</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
 <label id="upl" title="Your motifs stay on the server for 3 hours after your last visit, then they are deleted"><b>+ Upload motifs</b><br>SVG or PNG, up to 40, or drop them here<input type="file" id="uplf" multiple accept=".svg,.png,image/svg+xml,image/png" hidden></label><div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
 <div id="vars"><p id="varstatus" style="margin:0 0 12px;color:#7a7266">Backgrounds</p><div id="vargrid"></div><div id="varbar"><button id="saveall">Save all</button><button id="cf" title="Creative Fabrica pack: two 3:2 preview images + a ZIP with an SVG, EPS (needs Inkscape) and a 5000x5000 PNG (300 dpi) for every background and a transparent one">Creative Fabrica</button><button id="as" title="Adobe Stock pattern set: the first 3 backgrounds side by side on white with soft shadows, as one EPS (vector, needs Inkscape) + the same JPEG, and a row in adobe_stock.csv with an English title and keywords">Adobe Stock</button><button class="ghost" id="markv" title="Add this pattern to My collection (without background)">&#9734; Add to collection</button><button class="ghost" id="varclose">Close</button></div></div>
-<div id="mine"><p id="minestatus" style="margin:0 0 12px;color:#7a7266">My collection</p><div id="minegrid"></div><div id="minebar"><button id="mineexp" title="Every pattern here without background: a 5000x5000 transparent PNG (300 dpi) + SVG (+ EPS with Inkscape), named pattern_001... in composed_patterns/my_collections/collection_NNN">Export without background</button><button class="ghost" id="mineclose">Close</button></div></div>
+<div id="mine"><p id="minestatus" style="margin:0 0 12px;color:#7a7266">My collection</p><div id="minegrid"></div><div id="minebar"><button id="mineexpbg" title="Every pattern here without background and on My colours (the suggested backgrounds while My colours is empty): 5000 px PNG + SVG (+ EPS with Inkscape)">Export with backgrounds</button><button id="mineexp" title="Every pattern here without background: a 5000x5000 transparent PNG (300 dpi) + SVG (+ EPS with Inkscape), named pattern_001... in composed_patterns/my_collections/collection_NNN">Export without background</button><button class="ghost" id="mineclose">Close</button></div></div>
+<div id="auto"><div id="autotop"><b>Auto</b>
+<button data-mode="all" title="The selected motifs in every layout; the best pattern of each layout">All layouts: selected motifs</button>
+<button data-mode="best" title="Fit finds up to 5 motif sets of the folder that go together best; each set in every layout">Best sets of the folder</button>
+<button data-mode="each" title="Every motif of the folder alone, in every layout (takes long: about 2 minutes per motif)">Each motif of the folder</button>
+<span id="autostatus"></span></div><div id="autogroups"></div>
+<div id="autobar"><button class="ghost" id="autostop" style="display:none">Stop</button><button class="ghost" id="autoclose">Close</button></div></div>
 <div id="fitbox"><div id="fitbody"></div><div id="fitbar" style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005"><button class="ghost" id="fitclose">Close</button></div></div>
-<div id="zoom"><div id="zoombar"><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
+<div id="zoom"><div id="zoombar"><span id="zscale" title="Scale of the saved file: 50% and 33% repeat the pattern 2x2 or 3x3 in the same tile (smaller motifs), 200% makes the tile twice as large"><span data-v="0.3333">33%</span><span data-v="0.5">50%</span><span data-v="1" class="on">100%</span><span data-v="2">200%</span></span><button id="save">Save PNG</button><button id="savesvg" title="The same tile as an SVG: SVG motifs stay vectors, PNG motifs are embedded as images. Seamless like the PNG.">Save SVG</button><button class="ghost" id="close">Close</button></div></div>
 <script>
 const SITE='@SITE@'==='1';
 if(SITE){const plain=window.fetch;   // website: a saved file arrives as a download
@@ -6020,16 +6226,17 @@ async function openMine(){$('#mine').style.display='block';$('#minestatus').text
   c.innerHTML='<span>'+m.id+'</span><b class="del" title="Remove from My collection">\u00d7</b>';
   c.querySelector('.del').onclick=async e=>{e.stopPropagation();const r=await post('/api/unmark',{id:m.id});
    if(r.error){$('#minestatus').textContent=r.error;return;}c.remove();setCount(r.count);if(m.source)cardStar(m.source,false);mineText(r.count);};
-  c.onclick=()=>zoom(m.tile,m.repeat);$('#minegrid').append(c);});
+  c.onclick=()=>openVariants({id:m.tile});$('#minegrid').append(c);});
  mineText(d.marks.length,d.warning);}
-function mineText(n,warn){$('#mineexp').disabled=!n;$('#minestatus').textContent=(warn?warn+' ':'')+(n?n+' patterns in My collection, without background. Click one to see the repeat, \u00d7 removes it.':'My collection is empty: press the star on a pattern to add it.');}
+function mineText(n,warn){$('#mineexp').disabled=$('#mineexpbg').disabled=!n;$('#minestatus').textContent=(warn?warn+' ':'')+(n?n+' patterns in My collection, without background. Click one to see it on the backgrounds, \u00d7 removes it.':'My collection is empty: press the star on a pattern to add it.');}
 $('#mybtn').onclick=openMine;$('#mineclose').onclick=()=>$('#mine').style.display='none';
-$('#mineexp').onclick=async()=>{const b=$('#mineexp');b.disabled=true;let i=0,d;
- try{do{b.textContent='Exporting '+(i+1)+(d?' / '+d.total:'')+'...';d=await post('/api/export_marks',{index:i});
+function mineExport(b,label,bgs){b.onclick=async()=>{b.disabled=true;let i=0,d;
+ try{do{b.textContent='Exporting '+(i+1)+(d?' / '+d.total:'')+'...';d=await post('/api/export_marks',{index:i,backgrounds:bgs,colors});
    if(d.error)throw new Error(d.error);i++;}while(!d.done);
-  $('#minestatus').textContent='Exported '+d.total+' patterns without background (PNG 5000 px + SVG'+(d.eps?' + EPS':'')+'): '+d.path+(d.eps?'':' | no EPS: install Inkscape from inkscape.org and restart');}
+  $('#minestatus').textContent='Exported '+d.total+' patterns'+(bgs?' without and with backgrounds':' without background')+' (PNG 5000 px + SVG'+(d.eps?' + EPS':'')+'): '+d.path+(d.eps?'':' | no EPS: install Inkscape from inkscape.org and restart');}
  catch(err){$('#minestatus').textContent=err.message;}
- b.disabled=false;b.textContent='Export without background';};
+ b.disabled=false;b.textContent=label;};}
+mineExport($('#mineexp'),'Export without background',false);mineExport($('#mineexpbg'),'Export with backgrounds',true);
 post('/api/marks',{count_only:true}).then(d=>setCount(d.count||0));
 async function saveBoth(id){for(const api of ['/api/save','/api/save_svg']){
  const r=await fetch(api,{method:'POST',body:JSON.stringify({id})});const data=await r.json();if(data.error)throw new Error(data.error);
@@ -6071,11 +6278,46 @@ $('#as').onclick=async()=>{const b=$('#as'),ids=variants.filter(v=>v.hex).map(v=
   $('#varstatus').textContent=d.error||('Adobe Stock set (EPS + JPEG, title and keywords in adobe_stock.csv): '+d.path+' | '+d.title+(d.note?' | '+d.note:'')+(d.ai?' | Tick "Created using generative AI tools" when uploading':''));}
  catch(err){$('#varstatus').textContent=err.message;}
  b.disabled=false;b.textContent='Adobe Stock';};
+let zscale=1;document.querySelectorAll('#zscale span').forEach(e=>e.onclick=()=>{zscale=+e.dataset.v;
+ document.querySelectorAll('#zscale span').forEach(x=>x.classList.toggle('on',x===e));});
 function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabled=true;b.textContent='Saving...';
- const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current})});const data=await r.json();
+ const r=await fetch(api,{method:'POST',body:JSON.stringify({id:current,scale:zscale})});const data=await r.json();
  b.disabled=false;b.textContent=label;$('#zoom').style.display='none';
  status(data.error||('Saved: '+data.path),!!data.error);if(opened)$('#varstatus').textContent=data.error||('Saved: '+data.path);};}
 saveAs('#save','/api/save','Save PNG');saveAs('#savesvg','/api/save_svg','Save SVG');
+// Auto: every layout by itself, the best of each, in groups
+let autoVersion=-1;
+const autoBody=()=>({ids:[...picked],scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,layer:opts.layer,stem});
+function autoShow(d){$('#autostop').style.display=d.running?'':'none';
+ document.querySelectorAll('#autotop button').forEach(b=>{b.disabled=d.running;b.classList.toggle('run',b.dataset.mode==='all'&&!!picked.size&&!d.running);});
+ $('#autotop button[data-mode="all"]').disabled=d.running||!picked.size;
+ $('#autostatus').textContent=d.error?d.error:d.running?'Building '+(d.done+1)+' / '+d.total+': '+d.now:(d.groups.length?'Click a pattern to see it on the backgrounds. Export puts every pattern of a group, without and with backgrounds (My colours), in composed_patterns/auto.':'Pick motifs for the first button, or let Auto choose from the whole folder.');
+ if(d.version===autoVersion&&$('#autogroups').children.length===d.groups.length)return;autoVersion=d.version;
+ $('#autogroups').innerHTML='';
+ d.groups.slice().reverse().forEach(g=>{const box=document.createElement('div');box.className='agroup';
+  box.innerHTML='<div class="ahead"><b></b><span class="small">'+g.results.length+' patterns'+(g.results.length?', best '+g.results[0].score:'')+'</span><button class="astar" title="Every pattern of this group into My collection">★ All to My collection</button><button class="aexp" title="Every pattern without background and on My colours (suggested backgrounds while My colours is empty): 5000 px PNG + SVG (+ EPS with Inkscape), in composed_patterns/auto">Export with backgrounds</button><b class="adel" title="Remove this group">×</b></div><div class="agrid"></div>';
+  box.querySelector('b').textContent=g.name;
+  g.results.forEach(r=>{const c=document.createElement('div');c.className='card';c.style.backgroundImage='url(/tile/'+r.id+')';
+   if(r.repeat==='x')c.classList.add('rx');if(r.repeat==='none')c.classList.add('r0');
+   const t=document.createElement('span');t.textContent=(r.marked?'★ ':'')+r.label;c.append(t);
+   c.onclick=()=>openVariants({id:r.id});box.querySelector('.agrid').append(c);});
+  box.querySelector('.adel').onclick=async()=>{autoShow(await post('/api/auto_remove',{group:g.id}));};
+  box.querySelector('.astar').onclick=async()=>{const r=await post('/api/auto_star',{group:g.id});if(r.error){status(r.error,true);return;}setCount(r.count);autoVersion=-1;autoPoll();};
+  const ex=box.querySelector('.aexp');
+  ex.onclick=async()=>{ex.disabled=true;let i=0,r;
+   try{do{ex.textContent='Exporting '+(i+1)+' / '+g.results.length+'...';r=await post('/api/auto_export',{group:g.id,index:i,colors});
+     if(r.error)throw new Error(r.error);i++;}while(!r.done);$('#autostatus').textContent='Exported '+r.total+' patterns with backgrounds: '+r.path;}
+   catch(err){$('#autostatus').textContent=err.message;}ex.disabled=false;ex.textContent='Export with backgrounds';};
+  $('#autogroups').append(box);});}
+async function autoPoll(){const d=await post('/api/auto_status',{});if(d.error&&!d.groups){$('#autostatus').textContent=d.error;return;}
+ autoShow(d);if(d.running)setTimeout(autoPoll,2500);}
+$('#autoopen').onclick=()=>{$('#auto').style.display='block';autoPoll();};
+$('#autoclose').onclick=()=>{$('#auto').style.display='none';};
+$('#autostop').onclick=async()=>{$('#autostop').textContent='Stopping...';await post('/api/auto_stop',{});$('#autostop').textContent='Stop';};
+document.querySelectorAll('#autotop button').forEach(b=>b.onclick=async()=>{
+ const d=await post('/api/auto',Object.assign(autoBody(),{mode:b.dataset.mode}));
+ if(d.error){$('#autostatus').textContent=d.error;return;}autoVersion=-1;autoShow(d);setTimeout(autoPoll,1500);});
+if(SITE)$('#autoopen').style.display='none';
 if(SITE){const box=$('#upl');box.style.display='block';
  const send=async list=>{const fs=[...list].filter(f=>/\.(svg|png)$/i.test(f.name));if(!fs.length)return;
   status('Uploading '+fs.length+' motif'+(fs.length>1?'s':'')+'...');
@@ -6225,6 +6467,34 @@ DOWNLOADS = ('/api/save', '/api/save_svg', '/api/creative_fabrica', '/api/adobe_
              '/api/export_marks', '/api/save_collection')
 
 
+def hex_colors(data):
+    return [c.lower() for c in data.get('colors', [])[:6]
+            if isinstance(c, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
+
+
+def export_scale(data):
+    value = float(data.get('scale', 1.0) or 1.0)
+    return min(EXPORT_SCALES, key=lambda v: abs(v - value))
+
+
+def compose_options(data):
+    """The settings of a Compose request, checked."""
+    rotation = data.get('rotation', 'auto')
+    stem = data.get('stem') or {}
+    return dict(
+        scale=min(2.5, max(0.5, float(data.get('scale', 1.0)))),
+        rotation=rotation if rotation in ROTATIONS else 'auto',
+        bg='mesh' if data.get('bg') == 'mesh' else 'flat',
+        gap=float(data.get('spacing', 0.0)),
+        colors=hex_colors(data),
+        density=float(np.clip(float(data.get('density', 0.0)), *DENSITY_RANGE)),
+        drop=float(np.clip(float(data.get('drop', 0.4)), *DROP_RANGE)),
+        mirror='column' if data.get('mirror') == 'column' else 'motif',
+        stem=dict(wave=float(np.clip(float(stem.get('wave', MORRIS_WAVE)), 0, 1))),
+        medallion=data.get('medallion', 'single'),
+        layer=data.get('layer') if data.get('layer') in ('outlines', 'fills') else '')
+
+
 def make_handler(visitors):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -6312,30 +6582,30 @@ def make_handler(visitors):
                 data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
                 if visitors.site and self.path in DOWNLOADS:
                     self.saving = True
+                if self.path in ('/api/auto_status', '/api/auto_stop') and not visitors.site:
+                    # no lock: answered while Auto builds in the background
+                    if self.path == '/api/auto_stop' and getattr(composer, 'auto', None):
+                        composer.auto['stop'] = True
+                    self.send(composer.auto_status())
+                    return
                 with composer.lock:
                     if self.path == '/api/upload' and visitors.site:
                         self.send(upload_motifs(composer, data.get('files', [])[:MAX_MOTIFS]))
                     elif self.path == '/api/compose':
-                        scale = min(2.5, max(0.5, float(data.get('scale', 1.0))))
-                        rotation = data.get('rotation', 'auto')
-                        rotation = rotation if rotation in ROTATIONS else 'auto'
-                        bg = 'mesh' if data.get('bg') == 'mesh' else 'flat'
-                        gap = float(data.get('spacing', 0.0))
-                        colors = [c.lower() for c in data.get('colors', [])[:6]
-                                  if isinstance(c, str)
-                                  and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
-                        density = float(np.clip(float(data.get('density', 0.0)),
-                                                *DENSITY_RANGE))
-                        drop = float(np.clip(float(data.get('drop', 0.4)), *DROP_RANGE))
-                        mirror = 'column' if data.get('mirror') == 'column' else 'motif'
-                        stem = data.get('stem') or {}
-                        stem = dict(wave=float(np.clip(float(stem.get('wave', MORRIS_WAVE)), 0, 1)))
-                        layer = data.get('layer') if data.get('layer') in (
-                            'outlines', 'fills') else ''
                         self.send(composer.compose(data['ids'], data['style'],
-                                                   scale, rotation, bg, gap, colors,
-                                                   density, drop, mirror, stem,
-                                                   data.get('medallion', 'single'), layer))
+                                                   **compose_options(data)))
+                    elif self.path.startswith('/api/auto') and visitors.site:
+                        raise ValueError('Auto is not on the website yet.')
+                    elif self.path == '/api/auto':
+                        self.send(composer.auto_start(data.get('mode'), [int(i) for i in data.get('ids', [])],
+                                                      compose_options(data)))
+                    elif self.path == '/api/auto_remove':
+                        self.send(composer.auto_remove(data.get('group')))
+                    elif self.path == '/api/auto_star':
+                        self.send(composer.auto_star(data.get('group')))
+                    elif self.path == '/api/auto_export':
+                        self.send(composer.auto_export(data.get('group'), int(data.get('index', 0)),
+                                                       hex_colors(data)))
                     elif self.path == '/api/motif':
                         motif = composer.by_index[int(data['id'])]
                         if 'mode' in data:
@@ -6361,9 +6631,9 @@ def make_handler(visitors):
                         self.send(composer.set_ink(str(data['id']),
                                                    str(data.get('ink', '')).lower()))
                     elif self.path == '/api/save':
-                        self.send(dict(path=composer.save(data['id'])))
+                        self.send(dict(path=composer.save(data['id'], export_scale(data))))
                     elif self.path == '/api/save_svg':
-                        self.send(dict(path=composer.save_svg(data['id'])))
+                        self.send(dict(path=composer.save_svg(data['id'], export_scale(data))))
                     elif self.path == '/api/creative_fabrica':
                         self.send(dict(path=composer.creative_fabrica(
                             [str(i) for i in data.get('ids', [])])))
@@ -6377,7 +6647,9 @@ def make_handler(visitors):
                         self.send(dict(count=len(composer.marks)) if data.get('count_only')
                                   else composer.list_marks())
                     elif self.path == '/api/export_marks':
-                        self.send(composer.export_marks(int(data.get('index', 0))))
+                        self.send(composer.export_marks(
+                            int(data.get('index', 0)),
+                            hex_colors(data) if data.get('backgrounds') else None))
                     elif self.path == '/api/save_collection':
                         self.send(dict(path=composer.save_collection(data['id'])))
                     else:
