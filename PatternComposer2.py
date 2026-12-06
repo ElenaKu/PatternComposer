@@ -96,8 +96,14 @@ Install:
     Inkscape 1.x (inkscape.org) only for the EPS files of the Creative Fabrica pack
 
 Usage:
+    python PatternComposer2.py                     (the last folder, or pick one)
     python PatternComposer2.py D:\\motifs\\nordic_flora
     python PatternComposer2.py D:\\motifs\\nordic_flora --port 8762
+
+The folder line at the top of the page (folder icon + name) opens a folder
+dialog: the motifs of the chosen folder replace the current ones, results are
+saved into its composed_patterns. The last folder is remembered in
+~/.patterncomposer2.json and opened when the program starts without a folder.
 
 Website (every visitor uploads their own motifs and downloads the files):
     python PatternComposer2.py --site              (port 7860, or $PORT)
@@ -124,6 +130,7 @@ import time
 import webbrowser
 import zipfile
 import xml.etree.ElementTree as ET
+from html import escape as html_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -6006,7 +6013,8 @@ button:disabled{opacity:.45;cursor:default}
 #status{margin:0 0 12px;color:#7a7266;min-height:20px}
 #status.warn{color:#a3271b;background:#fbe4df;border:1px solid #efb3a8;border-radius:8px;padding:8px 12px}
 .cell{min-width:0}.info{margin-top:6px;font-size:11px;line-height:1.35;color:#5d564c}.info div{margin-bottom:2px}.info div:first-child{font-weight:600;color:#3d382f}
-#mathsw{cursor:pointer;text-decoration:underline dotted}body.nomath .info{display:none}
+#mathsw{cursor:pointer;text-decoration:underline dotted}
+#folder{font-size:12px;color:#7a7266;margin:-2px 0 8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#folder:hover{color:#c2552d}#folder b{font-weight:600;color:#26221d}#folder:hover b{color:#c2552d}body.nomath .info{display:none}
 #cards.board{grid-template-columns:repeat(4,1fr);gap:10px}
 #cards.board .card{background-size:100% auto;border-radius:6px}
 #cards.board .card.hero{grid-column:span 2;grid-row:span 2;background-size:50% auto}
@@ -6048,6 +6056,7 @@ button:disabled{opacity:.45;cursor:default}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@ · <span id="mathsw" title="Show or hide the math lines under every result">math: on</span></div>
+<div id="folder" title="@FOLDERPATH@ (click: choose another folder of motifs)">&#128193; <b>@FOLDER@</b> &middot; change</div>
 <div id="layouts"><div class="grp"><b>Scatter</b><div class="tabs"><div class="tab on" data-s="dense" title="Allover scatter, motifs close together">Dense</div><div class="tab" data-s="airy" title="Allover scatter with more background">Airy</div><div class="tab" data-s="packed" title="Allover / packed: motifs touch and overlap, almost no background">Packed</div><div class="tab" data-s="spaced" title="Spaced / sparse: motifs float on lots of background">Spaced</div><div class="tab" data-s="tossed" title="Tossed: motifs turned every way, the print has no top or bottom (marked motifs stay upright)">Tossed</div><div class="tab" data-s="oneway" title="Directional / one-way: every motif faces up">One-way</div><div class="tab" data-s="twoway" title="Two-way: motifs face up and down in turn, fabric can be cut either way (with Rotation Off they stay upright and are mirrored instead)">Two-way</div><div class="tab" data-s="fractal" title="Fractal: every motif at four sizes, each 0.618 (golden ratio) of the one before; the largest are spread by a quasi-random sequence, the smaller ones fill the gaps">Fractal</div></div></div><div class="grp"><b>Repeat</b><div class="tabs"><div class="tab" data-s="grid" title="Ordered repeat: half drop, brick or straight, picked by score">Grid</div><div class="tab" data-s="fulldrop" title="Full drop: the motifs repeat in straight rows and columns">Full drop</div><div class="tab" data-s="halfdrop" title="Half drop: every other column drops by half a cell">Half drop</div><div class="tab" data-s="brick" title="Half brick: every other row shifts by half a cell">Half brick</div><div class="tab" data-s="mirror" title="Mirror / flip: motifs mirrored left-right (and upside down) in a repeat or a mirrored scatter">Mirror</div><div class="tab" data-s="diagonal" title="Diagonal: the selected motifs in turn, upright, in dense diagonal rows; the lower motif covers the stem of the one above">Diagonal</div><div class="tab" data-s="columns" title="Columns: the selected motifs in turn, in vertical chains (the head sits on the stem end above), neighbour columns drop by half; mirrored every other motif or every other column">Columns</div></div></div><div class="grp"><b>Structure</b><div class="tabs"><div class="tab" data-s="symmetry" title="Whole motifs repeated by turns and mirrors (pinwheel, half-turn, mirror, rosette)">Symmetry</div><div class="tab" data-s="mosaic" title="Kaleidoscope: a piece of a scatter mirrored over the plane">Mosaic</div><div class="tab" data-s="stripe" title="Stripe: motifs in horizontal bands with small accents between">Stripe</div><div class="tab" data-s="lattice" title="Ogee / diamond / scale: a drawn framework with a motif in every cell">Lattice</div><div class="tab" data-s="trailing" title="Trailing / meander: wavy vines join the motifs into one line">Trailing</div><div class="tab" data-s="morris" title="Morris: Packed laid out like a William Morris print: mirrored in pairs (turnover), large motifs on the bends of an invisible meander, medium ones along it, small ones fill the gaps">Morris</div><div class="tab" data-s="botanical" title="Botanical: the motifs grow out of one another, like a Jacobean print: every stem end hides behind a neighbour, the motifs turn along a slow flow, large flowers first, leaves and sprigs grow from them and fill the gaps">Botanical</div></div></div><div class="grp"><b>Placed</b><div class="tabs"><div class="tab" data-s="border" title="Border / placement: a band along one edge (repeats left-right), or one engineered bouquet">Border</div><div class="tab" data-s="medallion" title="Medallion / mandala: radial symmetry about the centre, a single image or repeated as a pattern (Repeat below)">Medallion</div></div></div><div class="grp"><b>Collection</b><div class="tabs"><div class="tab" data-s="collection" title="Collection: a hero print with all motifs + coordinates in the same palette (tossed blender, geometric, stripe, check, trailing). More gives the next collection.">Collection</div></div></div></div>
 <div class="row" data-k="scale"><b>Size</b><div class="opt" data-v="0.75">S</div><div class="opt on" data-v="1">M</div><div class="opt" data-v="1.35">L</div><div class="opt" data-v="1.8">XL</div></div>
 <div class="row dens" title="How close the motifs are (Airy leaves background, Dense overlaps more)"><b>Density</b><input type="range" id="dens" min="-2" max="2" step="0.5" value="0"><span id="densv" class="sv">Normal</span></div>
@@ -6082,6 +6091,11 @@ if(SITE){const plain=window.fetch;   // website: a saved file arrives as a downl
   if(typeof a[0]==='string'&&a[0].startsWith('/api/'))r.clone().json().then(d=>{if(d&&d.download){const l=document.createElement('a');
    l.href=d.download;l.download='';document.body.append(l);l.click();l.remove();}}).catch(()=>{});
   return r;};}
+(()=>{const f=document.getElementById('folder');if(SITE){f.remove();return;}
+ f.onclick=async()=>{if(f.dataset.busy)return;f.dataset.busy=1;const old=f.innerHTML;f.innerHTML='&#128193; choose a folder in the window that opened\u2026';
+  try{const r=await fetch('/api/folder',{method:'POST',body:'{}'});const d=await r.json();
+   if(d.error){f.innerHTML=old;status(d.error,true);}else if(d.cancelled)f.innerHTML=old;else location.reload();}
+  catch(e){f.innerHTML=old;}delete f.dataset.busy;};})();
 (()=>{const sw=document.getElementById('mathsw');let off=false;try{off=localStorage.getItem('nomath')==='1';}catch(e){}
  const show=()=>{document.body.classList.toggle('nomath',off);sw.textContent='math: '+(off?'off':'on');};show();
  sw.onclick=()=>{off=!off;try{localStorage.setItem('nomath',off?'1':'0');}catch(e){}show();};})();
@@ -6378,6 +6392,64 @@ COOKIE = 'pc2'
 COMPUTE = threading.Lock()
 
 
+LAST_FOLDER_FILE = Path.home() / '.patterncomposer2.json'
+
+
+def remembered_folder():
+    """The folder opened last time (or None)."""
+    try:
+        path = Path(json.loads(LAST_FOLDER_FILE.read_text(encoding='utf-8'))['folder'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return path if path.is_dir() else None
+
+
+def remember_folder(root):
+    try:
+        LAST_FOLDER_FILE.write_text(json.dumps(dict(folder=str(root)), ensure_ascii=False),
+                                    encoding='utf-8')
+    except OSError:
+        pass
+
+
+def ask_folder(start=None):
+    """A native folder dialog on this computer (tkinter); '' when cancelled."""
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except ImportError:
+        raise ValueError('No folder dialog here (tkinter is missing): start the program'
+                         ' with the folder, python PatternComposer2.py D:\\motifs')
+    try:
+        window = tkinter.Tk()
+    except tkinter.TclError as error:
+        raise ValueError(f'No folder dialog here ({error}): start the program with the'
+                         ' folder, python PatternComposer2.py D:\\motifs')
+    window.withdraw()
+    window.attributes('-topmost', True)
+    try:
+        window.update()
+        return filedialog.askdirectory(parent=window, title='PatternComposer 2: folder of motifs',
+                                       initialdir=str(start) if start else None,
+                                       mustexist=True) or ''
+    finally:
+        window.destroy()
+
+
+def open_folder(text):
+    """A Composer on a folder (a motif file: its folder), checked."""
+    root = Path(str(text).strip().strip('"\''))
+    if not root.is_dir() and root.parent.is_dir() and (
+            root.is_file() or any(root.parent.glob(root.name + '.*'))):
+        root = root.parent                     # a motif file was given: use its folder
+    if not root.is_dir():
+        raise ValueError(f'Folder not found: {root}')
+    composer = Composer(root)
+    if not composer.motifs:
+        raise ValueError(f'No SVG or PNG motifs found in {root}')
+    return composer
+
+
 class Visitors:
     """Local use: the one composer on the given folder. Website: a composer per
     visitor (cookie) on a fresh temporary folder."""
@@ -6541,8 +6613,12 @@ def make_handler(visitors):
             try:
                 composer = self.visitor()
                 if self.path == '/':
+                    root = '' if visitors.site else str(composer.root)
                     self.send(PAGE.replace('@VERSION@', VERSION).replace(
-                        '@SITE@', '1' if visitors.site else ''), 'text/html; charset=utf-8')
+                        '@SITE@', '1' if visitors.site else '').replace(
+                        '@FOLDERPATH@', html_escape(root)).replace(
+                        '@FOLDER@', html_escape(Path(root).name or root)),
+                        'text/html; charset=utf-8')
                 elif self.path.startswith('/download/') and visitors.site:
                     path = composer.downloads.get(self.path.split('/')[2])
                     if not path or not path.exists():
@@ -6582,6 +6658,19 @@ def make_handler(visitors):
                 data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
                 if visitors.site and self.path in DOWNLOADS:
                     self.saving = True
+                if self.path == '/api/folder' and not visitors.site:
+                    path = data.get('path') or ask_folder(composer.root)
+                    if not path:
+                        self.send(dict(cancelled=True))
+                        return
+                    new = open_folder(path)
+                    if getattr(composer, 'auto', None):
+                        composer.auto['stop'] = True
+                    visitors.local = new
+                    remember_folder(new.root)
+                    print(f'{len(new.motifs)} motifs found in {new.root} (subfolders included)')
+                    self.send(dict(folder=str(new.root), motifs=len(new.motifs)))
+                    return
                 if self.path in ('/api/auto_status', '/api/auto_stop') and not visitors.site:
                     # no lock: answered while Auto builds in the background
                     if self.path == '/api/auto_stop' and getattr(composer, 'auto', None):
@@ -6666,10 +6755,10 @@ def make_handler(visitors):
 
 
 def main():
-    if len(sys.argv) < 2:
+    args, port = sys.argv[1:], PORT
+    if args and args[0] in ('-h', '--help'):
         print(__doc__)
         return
-    args, port = sys.argv[1:], PORT
     if '--site' in args:
         args.remove('--site')
         port = int(os.environ.get('PORT', SITE_PORT))
@@ -6689,15 +6778,23 @@ def main():
         except (IndexError, ValueError):
             raise SystemExit('Usage: --port NUMBER, e.g. --port 8762')
         del args[at:at + 2]
-    root = Path(' '.join(args).strip().strip('"\''))
-    if not root.is_dir() and root.parent.is_dir() and (
-            root.is_file() or any(root.parent.glob(root.name + '.*'))):
-        root = root.parent                     # a motif file was given: use its folder
-    if not root.is_dir():
-        raise SystemExit(f'Folder not found: {root}')
-    composer = Composer(root)
-    if not composer.motifs:
-        raise SystemExit(f'No SVG or PNG motifs found in {root}')
+    text = ' '.join(args).strip()
+    if not text:                               # no folder given: the last one, or ask
+        text = str(remembered_folder() or '')
+        if not text:
+            try:
+                text = ask_folder()
+            except ValueError as error:
+                raise SystemExit(str(error))
+        if not text:
+            print(__doc__)
+            return
+    try:
+        composer = open_folder(text)
+    except ValueError as error:
+        raise SystemExit(str(error))
+    root = composer.root
+    remember_folder(root)
     print(f'{len(composer.motifs)} motifs found in {root} (subfolders included)')
     while True:
         try:
