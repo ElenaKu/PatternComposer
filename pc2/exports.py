@@ -1,0 +1,288 @@
+import io
+import json
+import re
+import time
+import zipfile
+
+from PIL import Image
+
+from .adobe_stock import (STOCK_COUNT, stock_eps, stock_layout, stock_metadata,
+    stock_shadow_svg, stock_tile, write_stock_csv)
+from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
+from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
+    motif_files, numbered_folder, shadowed, svg_to_eps)
+from .hero_collection import collection_board
+from .render import render_result, render_scaled, scale_suffix
+from .svg_export import SVG_NS, XLINK_NS, render_svg_result
+
+
+class ExportsMixin:
+    """Composer: saving an opened pattern (PNG, SVG, collection) and the
+Creative Fabrica / Adobe Stock sets."""
+
+    def creative_fabrica(self, ids):
+        """A Creative Fabrica pack for one pattern: for every background an SVG and a
+        5000 px PNG (300 dpi) in one ZIP (and an EPS when Inkscape is installed), the same on a transparent background (no
+        background at all), plus two 3:2 preview JPGs."""
+        keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
+        if not keys:
+            raise ValueError('No backgrounds: add colours to My colours first.')
+        first = self.results[keys[0]]
+        base = self.results.get(first.get('base'), first)
+        # neutral numbered names (pattern_001, ...): nothing from folder or motif names
+        out = self.root / OUTPUT_DIR / 'creative_fabrica'
+        out.mkdir(parents=True, exist_ok=True)
+        folder = numbered_folder(out)
+        stem = folder.name
+        started = time.time()
+        swatches, colors = [], []
+        archive = folder / f'{folder.name}.zip'
+        # the motifs alone (transparent) come last, after the coloured backgrounds
+        jobs = [(f'{stem}_bg{i}', self.results[key]) for i, key in enumerate(keys, 1)]
+        jobs.append((f'{stem}_transparent', base))     # the 'No background' variant
+        inkscape = find_inkscape()      # EPS needs Inkscape; without it the pack has none
+        with zipfile.ZipFile(archive, 'w') as pack:
+            for i, (name, result) in enumerate(jobs, 1):
+                svg = render_svg_result(result, self.by_index, CF_PX)[0]
+                pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
+                if inkscape:
+                    pack.writestr(f'{name}.eps', svg_to_eps(inkscape, svg),
+                                  zipfile.ZIP_DEFLATED)
+                tile = render_result(result, self.by_index, CF_PX)
+                small = tile.resize((1600, round(1600 * tile.height / tile.width)),
+                                    Image.LANCZOS)
+                if result['background'] is not None:
+                    tile = tile.convert('RGB')
+                    swatches.append(small.convert('RGB'))
+                    colors.append(tuple(result['background']))
+                else:   # the transparent one: on a checkerboard in the previews only
+                    swatches.append(Image.alpha_composite(checkerboard(small.size),
+                                                          small.convert('RGBA')).convert('RGB'))
+                buffer = io.BytesIO()
+                tile.save(buffer, 'PNG', dpi=(300, 300), compress_level=6)
+                pack.writestr(f'{name}.png', buffer.getvalue(), zipfile.ZIP_STORED)
+                print(f'  Creative Fabrica {i}/{len(jobs)} ({time.time() - started:.0f}s)')
+        motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
+        for m in motifs:
+            m.load()
+        # every motif of the pattern on its own (transparent), numbered: motifs/
+        with zipfile.ZipFile(archive, 'a') as pack:
+            for i, motif in enumerate(motifs, 1):
+                name = f'motifs/{stem}_motif{i}'
+                svg, png = motif_files(motif)
+                buffer = io.BytesIO()
+                png.save(buffer, 'PNG', dpi=(300, 300), compress_level=6)
+                pack.writestr(f'{name}.png', buffer.getvalue(), zipfile.ZIP_STORED)
+                if svg:
+                    pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
+                    if inkscape:
+                        pack.writestr(f'{name}.eps', svg_to_eps(inkscape, svg),
+                                      zipfile.ZIP_DEFLATED)
+        motifs.sort(key=lambda m: -m.complexity)
+        formats = ['SVG', 'EPS', 'PNG'] if inkscape else ['SVG', 'PNG']
+        cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
+            folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
+        cf_contents(swatches, colors, motifs, len(keys), formats, len(motifs)).save(
+            folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
+        print(f'  saved Creative Fabrica pack {folder} in {time.time() - started:.0f}s')
+        if not inkscape:
+            return str(folder) + (' (no EPS: install Inkscape from inkscape.org and restart,'
+                                  ' then EPS files are added)')
+        return str(folder)
+
+    def adobe_stock(self, ids):
+        """An Adobe Stock pattern set: every background tile side by side (or in a
+        grid) on one white artboard with soft shadows and no text, as an EPS (vector,
+        via Inkscape) + a JPEG of the same picture, and a row in adobe_stock.csv
+        (bulk metadata: title and keywords made from the pattern)."""
+        keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
+        if not keys:
+            raise ValueError('No backgrounds: add colours to My colours first.')
+        keys = keys[:STOCK_COUNT]       # a set of 3 in a row, like the listings
+        first = self.results[keys[0]]
+        base = self.results.get(first.get('base'), first)
+        out = self.root / OUTPUT_DIR / 'adobe_stock'
+        out.mkdir(parents=True, exist_ok=True)
+        folder = numbered_folder(out)
+        stem = folder.name
+        started = time.time()
+        results = [self.results[k] for k in keys]
+        tile, places, size = stock_layout(len(results))
+        inkscape = find_inkscape()
+        # vector: every tile as a group (ids made unique per tile). For the EPS
+        # every vector motif is drawn ONCE as a PostScript procedure and each copy
+        # just calls it, so the file stays small (Inkscape alone writes every copy
+        # out in full: hundreds of MB for detailed line art)
+        parts, rasters, copies = [], 0, []
+        for i, (result, (x, y)) in enumerate(zip(results, places), 1):
+            svg = render_svg_result(result, self.by_index, CF_PX)[0]
+            rasters += svg.count('<image')
+            group, uses, unit = stock_tile(svg, f't{i}_', x, y, tile, self.by_index,
+                                           keep_uses=not inkscape)
+            parts.append(stock_shadow_svg(x, y, tile) + group)
+            copies.append(((x, y, tile), uses))
+        w, h = size
+        svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+               f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
+               f'width="{w}pt" height="{h}pt" viewBox="0 0 {w} {h}">\n'
+               f'<rect width="{w}" height="{h}" fill="#ffffff"/>\n' + '\n'.join(parts)
+               + '\n</svg>\n')
+        notes = []
+        if inkscape:
+            eps = stock_eps(inkscape, svg, h, copies, self.by_index)
+            (folder / f'{stem}.eps').write_bytes(eps)
+            print(f'  Adobe Stock EPS {len(eps) / 2 ** 20:.1f} MB ({time.time() - started:.0f}s)')
+            if len(eps) > 45 * 2 ** 20:
+                notes.append(f'EPS is {len(eps) / 2 ** 20:.0f} MB, Adobe Stock takes 45 MB'
+                             ' at most: use fewer backgrounds or simpler motifs')
+        else:
+            (folder / f'{stem}.svg').write_text(svg, encoding='utf-8')
+            notes.append('no EPS: install Inkscape from inkscape.org and restart; the SVG'
+                         ' is saved instead (Adobe Stock takes SVG too)')
+        if rasters:
+            notes.append('the vector file has embedded pictures (PNG motifs, Mesh or Mosaic):'
+                         ' Adobe Stock rejects vectors with rasters, use SVG motifs and plain'
+                         ' backgrounds')
+        # the same picture as a JPEG (sRGB)
+        canvas = Image.new('RGBA', size, (255, 255, 255, 255))
+        for result, (x, y) in zip(results, places):
+            image = render_result(result, self.by_index, tile).convert('RGB')
+            if image.size != (tile, tile):
+                image = image.resize((tile, tile), Image.LANCZOS)
+            shadowed(canvas, image, (x, y), blur=round(tile * 0.025), offset=round(tile * 0.015))
+        canvas.convert('RGB').save(folder / f'{stem}.jpg', quality=92, dpi=(300, 300))
+        # metadata: one row per set in adobe_stock.csv (the Adobe Stock CSV upload)
+        motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
+        for m in motifs:
+            m.load()
+        title, keywords, ai = stock_metadata(base, motifs, [r['background'] for r in results])
+        filename = f'{stem}.eps' if inkscape else f'{stem}.svg'
+        write_stock_csv(out / 'adobe_stock.csv', filename, title, keywords)
+        print(f'  saved Adobe Stock set {folder} in {time.time() - started:.0f}s')
+        note = '; '.join(notes)
+        return dict(path=str(folder), title=title, ai=ai,
+                    note=note)
+
+    def save_collection(self, key):
+        """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette."""
+        collection = self.collections[key]
+        out = self.root / OUTPUT_DIR / 'collections'
+        stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+        number = 1
+        while (out / f'{stem}_collection_{number:03d}').exists():
+            number += 1
+        folder = out / f'{stem}_collection_{number:03d}'
+        folder.mkdir(parents=True)
+        previews, files = {}, []
+        for i, piece_key in enumerate(collection['pieces'], 1):
+            result = self.results[piece_key]
+            piece = result['piece']
+            name = f'{i:02d}_{piece}' + (f'_{result["kind"]}'.replace(' ', '_')
+                                         if result.get('kind') else '')
+            tile = render_result(result, self.by_index, TILE_PX)
+            tile.save(folder / f'{name}.png', dpi=(300, 300))
+            (folder / f'{name}.svg').write_text(render_svg_result(result, self.by_index)[0],
+                                                encoding='utf-8')
+            previews[piece] = Image.open(io.BytesIO(result['preview'])).convert('RGB')
+            color = result.get('stroke_color')
+            files.append(dict(file=f'{name}.png', piece=piece, kind=result.get('kind'),
+                              background='#%02x%02x%02x' % tuple(result['background']),
+                              geo=result.get('geo'), mesh_seed=result.get('mesh'),
+                              strokes=result.get('strokes'),
+                              stroke_color='#%02x%02x%02x' % tuple(color) if color else None,
+                              items=[dict(it, file=self.by_index[it['motif']].path.relative_to(
+                                  self.root).as_posix()) for it in result['items']]))
+        collection_board(previews, collection['palette']).save(folder / 'board.png')
+        palette = {n: '#%02x%02x%02x' % tuple(c) for n, c in collection['palette'].items()}
+        (folder / 'collection.json').write_text(json.dumps(
+            dict(name=folder.name, hero=collection['hero'], palette=palette, tile_px=TILE_PX,
+                 pieces=files), indent=1), encoding='utf-8')
+        print(f'  saved collection {folder}')
+        return str(folder)
+
+    def save(self, key, scale=1.0):
+        result = self.results[key]
+        out = self.root / OUTPUT_DIR
+        for directory in (out, out / 'previews', out / 'layouts'):
+            directory.mkdir(parents=True, exist_ok=True)
+        name = self.file_name(result) + scale_suffix(scale)
+        width = TILE_PX
+        if result.get('tiling'):
+            period_x, _, unit = TILINGS[result['tiling']['name']]
+            width = min(TILE_PX, round(TILE_PX * period_x * unit))
+        tile = render_scaled(result, self.by_index, width, scale)
+        tile.save(out / f'{name}.png', dpi=(300, 300))
+        repeat = result.get('repeat', 'xy')
+        if repeat != 'none':                    # Placement / Medallion: a single image
+            small = tile.resize((REPEAT_TILE_PX,
+                                 round(REPEAT_TILE_PX * tile.height / tile.width)),
+                                Image.LANCZOS)
+            rows = 3 if repeat == 'xy' else 1   # a border repeats left-right only
+            sheet = Image.new(tile.mode, (small.width * 3, small.height * rows))
+            for r in range(rows):
+                for c in range(3):
+                    sheet.paste(small, (c * small.width, r * small.height))
+            sheet.save(out / 'previews' / f'{name}_3x{rows}.png')
+        color = result.get('stroke_color')
+        data = dict(name=name, style=result['style'], tile_px=list(tile.size),
+                    kind=result.get('kind'), tiling=result.get('tiling'), score=result['score'],
+                    score_detail=result['detail'], repeat=repeat,
+                    background='#%02x%02x%02x' % result['background']
+                    if result['background'] else None,
+                    mesh_seed=result.get('mesh'), strokes=result.get('strokes'),
+                    stroke_color='#%02x%02x%02x' % tuple(color) if color else None,
+                    items=[dict(it, file=self.by_index[it['motif']].path.relative_to(
+                        self.root).as_posix()) for it in result['items']])
+        (out / 'layouts' / f'{name}.json').write_text(json.dumps(data, indent=1),
+                                                      encoding='utf-8')
+        print(f'  saved {out / (name + ".png")}')
+        return str(out / f'{name}.png')
+
+    def file_name(self, result):
+        """stem_style_NNN, the same for the PNG and the SVG of one pattern."""
+        if not result.get('file_name'):
+            base = self.results.get(result.get('base'), result)
+            if not base.get('stem_name'):
+                out = self.root / OUTPUT_DIR
+                stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
+                number = 1
+                while any(next(out.glob(f'{stem}_{result["style"]}_{number:03d}{tail}'), None)
+                          for tail in ('.*', '_*.*')):
+                    number += 1
+                base['stem_name'] = f'{stem}_{result["style"]}_{number:03d}'
+            bg = result['background']
+            result['file_name'] = base['stem_name'] + (
+                '_%02x%02x%02x' % tuple(bg) if bg else '_transparent')
+        return result['file_name']
+
+    def save_svg(self, key, scale=1.0):
+        result = self.results[key]
+        out = self.root / OUTPUT_DIR
+        out.mkdir(parents=True, exist_ok=True)
+        name = self.file_name(result) + scale_suffix(scale)
+        started = time.time()
+        svg, (vector, images) = render_svg_result(result, self.by_index, scale=scale)
+        path = out / f'{name}.svg'
+        path.write_text(svg, encoding='utf-8')
+        print(f'  saved {path} in {time.time() - started:.1f}s')
+        note = ''
+        if result.get('tiling'):
+            note = ' (Mosaic is mirrored pixels, so it is kept as one image inside the SVG)'
+        elif images:      # PNG motifs (and SVGs drawn on an opaque backdrop)
+            note = f' ({vector} motifs as vectors, {images} as images)'
+        return str(path) + note
+
+    def write_tile(self, result, folder, name, inkscape):
+        """One pattern into a folder: 5000 px PNG (300 dpi) + SVG (+ EPS)."""
+        tile = render_result(result, self.by_index, CF_PX)
+        tile.save(folder / f'{name}.png', dpi=(300, 300), compress_level=6)
+        svg = render_svg_result(result, self.by_index, CF_PX)[0]
+        (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
+        if inkscape:
+            (folder / f'{name}.eps').write_bytes(svg_to_eps(inkscape, svg))
+
+    def on_backgrounds(self, key, colors):
+        """The pattern's background variants (My colours, or the suggested
+        ones while My colours is empty): [(hex without #, result)]."""
+        return [(v['hex'][1:], self.results[v['id']])
+                for v in self.variants(key, colors)['variants'] if v['hex']]
