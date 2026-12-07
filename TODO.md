@@ -251,6 +251,82 @@ Elena's example: she wants to draw the background by hand under a composed patte
   every time, so it is an extra capability; the main Pattern Composer page stays as
   it is.
 
+## Mosaic beyond Repper (dictated 7 Dec)
+
+Elena likes the Repper idea itself: one source gives a huge number of patterns. Its
+weak side: after about ten patterns they all look alike. Two causes: the mirror axes
+(the kaleidoscope "faces") and one small piece of the source repeated on a rigid grid.
+Every item below removes one of the two causes. Elena asked for all six directions.
+
+Today: layout Mosaic (pc2/mosaic.py) has three mirror tilings (square p4m, hexagon
+p6m, triangle p3m1) cut from a scattered layout. Symmetry places motifs by 12 of the
+17 wallpaper groups. The items below extend Mosaic; where an item needs a picture as
+the source, the first item of direction 6 comes first.
+
+Suggested order: 1, 3, 5, then 6, 4, 2 (2 is the largest piece of work).
+
+1. Symmetries without mirrors
+
+- [ ] Mosaic tilings built from rotations and glides only: p2, p3, p4, p6, pg, pgg.
+      No mirror axis, so no kaleidoscope look; the result reads as drawn, not reflected.
+- [ ] Seams: without a mirror the two sides of a cut do not match by themselves. Take
+      the piece from a seamless source so that the edges meet, or blend a narrow band
+      along the seam; measure the seam visibility and show it under the result.
+- [ ] Mosaic tries mirror and mirror-free tilings in one Compose and the score picks;
+      no new setting.
+
+2. Warped lattice
+
+- [ ] A conformal map applied on top of a finished mosaic: log-polar spiral, Droste
+      (picture inside itself), wave deformation. Pure formulas, no AI models.
+- [ ] Keep the tile seamless after the warp: only maps that are periodic on the tile,
+      or a warp built on the torus (pc2/torus.py).
+- [ ] Hyperbolic tiling (Poincare disc, Escher's Circle Limit) as a single picture,
+      not a repeat: a separate export, marked as not seamless.
+- [ ] SVG output: warp the path points (curves subdivided first), so vectors stay
+      vectors.
+- [ ] The formula and its numbers shown under the result.
+
+3. Several sources in one symmetry
+
+- [ ] Neighbouring cells take different pieces of the source (or of different sources)
+      while the symmetry stays the same, so the eye stops finding one repeated piece.
+- [ ] Rule for which cell gets which piece: by the orbits of the group, so the result
+      is still exactly periodic and seamless.
+- [ ] Pieces chosen so that they match in density and colour (use measure() from
+      pc2/analytics.py) and meet cleanly at the cell borders.
+- [ ] Score rule: the share of the tile covered by the most frequent piece, as the
+      "repeats" rule does for motifs.
+
+4. Scale hierarchy (mosaic inside a mosaic)
+
+- [ ] A coarse tiling whose cells hold a finer tiling of another type, for example
+      large hexagons filled with a small square mosaic.
+- [ ] Sizes by the golden ratio (0.618 per level), shared with layout Fractal
+      (build_ladder).
+- [ ] Two levels first; a third only if the result still reads at 100 % scale.
+
+5. Hybrid: mosaic under composed motifs
+
+- [ ] A mosaic as the background layer and the motifs placed over it by the usual
+      layouts (Dense, Tossed, Blocks...). Repper has nothing like it; both halves
+      already exist here.
+- [ ] The mosaic toned down automatically (tone on tone, lower contrast) so that the
+      motifs stay readable; contrast between the two layers measured in the score.
+- [ ] The mosaic cell as a skeleton: large motifs in the nodes of the tiling, small
+      ones inside the cells.
+- [ ] Both layers open in the Draw page as separate layers.
+
+6. Automatic choice of the piece
+
+- [ ] A picture as the Mosaic source (upload or folder), not only a scattered layout
+      of motifs. PNG first; SVG kept as vectors where the cut allows it.
+- [ ] The program tries many pieces (position, size, angle) and all tilings, scores
+      every result and shows the best six; the user never drags a frame by hand.
+- [ ] Score for a mosaic made from a picture: detail inside the piece, colour spread,
+      no large flat areas, no loud spot on a mirror axis.
+- [ ] More gives the next six, as in the other layouts.
+
 ## Paid launch (dictated 7 Dec, prices are a draft)
 
 Goal: on sale before New Year 2027, sold separately from Line Art and SVG2PES. Full
