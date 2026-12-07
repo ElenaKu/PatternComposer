@@ -327,6 +327,37 @@ Suggested order: 1, 3, 5, then 6, 4, 2 (2 is the largest piece of work).
       no large flat areas, no loud spot on a mirror axis.
 - [ ] More gives the next six, as in the other layouts.
 
+## Companions matched to the hero (dictated 7 Dec)
+
+Elena needs simple companions for her motif patterns. Plain rhombuses and stripes
+feel too primitive to her, though they are needed too. Her idea: a generator of
+simple patterns that picks the companion from the motif, for example stripes for a
+round flower. The geometric families already exist (section "Collection and
+companions"); what is missing is the choice by the motif and the tie to the hero.
+
+Rule: contrast in shape, kinship in colour and scale.
+
+- [ ] Pick the family from the motif measurements (measure() in pc2/analytics.py):
+      round motif -> straight lines (stripes, check, herringbone);
+      long, directed motif -> dots, scales, rings;
+      lacy, thin motif -> solid geometry with large colour areas;
+      solid, heavy motif -> light hatching, thin grid, fine speckle;
+      angular motif -> waves, arcs, soft spots.
+      With several motifs, the measurements of the large ones decide.
+- [ ] Missing simple families added: herringbone, rings, hatching, thin grid, speckle,
+      arcs, rhombuses, plain stripes.
+- [ ] Proportions from the hero: stripe widths and colour areas follow the colour
+      shares of the hero pattern (30 % terracotta in the hero -> 30 % in the stripes).
+- [ ] Element from the motif: a petal or leaf taken out of the SVG instead of the
+      round dot; a rhombus or scale shaped by the motif silhouette.
+- [ ] Hand-drawn unevenness: slight wobble of the lines and varying width, so the
+      geometry suits drawn motifs. Still seamless, still vector.
+- [ ] Scale from the hero: the companion step is 0.618 or 0.382 of the hero motif size.
+- [ ] No choice for the user: the program shows two or three fitting families, already
+      in the hero's colours and proportions; the rule that picked each one is shown
+      under it.
+- [ ] Check on the cranes and on a round flower set; Elena says which pairs are good.
+
 ## Paid launch (dictated 7 Dec, prices are a draft)
 
 Goal: on sale before New Year 2027, sold separately from Line Art and SVG2PES. Full
