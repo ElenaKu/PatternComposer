@@ -14,7 +14,9 @@ from .strokes import render_strokes
 
 def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=None,
                 stroke_rgb=None):
-    if background is None:              # motifs only, on a transparent tile
+    if isinstance(background, Image.Image):     # a drawn ground (collection coordinate)
+        canvas = background.convert('RGB').resize((tile_px, tile_px))
+    elif background is None:            # motifs only, on a transparent tile
         canvas = Image.new('RGBA', (tile_px, tile_px), (0, 0, 0, 0))
     elif mesh is not None:
         canvas = mesh_background(background, mesh, tile_px)
@@ -39,6 +41,10 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=
             k = target / max(source.size)
             image = source.resize((max(1, round(source.width * k)),
                                    max(1, round(source.height * k))), Image.LANCZOS)
+        if item.get('tint'):            # a one-colour silhouette
+            flat = Image.new('RGBA', image.size, tuple(item['tint']) + (255,))
+            flat.putalpha(image.getchannel('A'))
+            image = flat
         if item['flip']:
             image = ImageOps.mirror(image)
         if item['angle']:
@@ -110,7 +116,10 @@ def png_bytes(image, **options):
 
 def render_result(result, motifs_by_index, width):
     if result.get('geo'):
-        return render_geo(result['geo'], width)
+        ground = render_geo(result['geo'], width)
+        if not result.get('items'):
+            return ground
+        return render_tile(result['items'], motifs_by_index, ground, width)
     tiling = result.get('tiling')
     if not tiling:
         return render_tile(result['items'], motifs_by_index, result['background'], width,

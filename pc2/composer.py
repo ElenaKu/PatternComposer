@@ -22,8 +22,9 @@ from .config import (CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
 from .creative_fabrica import luminance
 from .describe import describe
 from .exports import ExportsMixin
-from .hero_collection import (CHECK_KINDS, GEO_KINDS, HERO_KINDS, HERO_LABELS, PIECES,
-    PIECE_LABELS, STRIPE_KINDS, collection_palette, geo_spec, melts)
+from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIECE_LABELS,
+                              SLOT_KINDS, collection_palette, geo_spec, melts,
+                              motif_coordinate)
 from .improve import improvable, improve
 from .layout import assign_roles
 from .marks import MarksMixin
@@ -416,21 +417,13 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
             make = lambda rng: build_scatter(roles, hero_kind, rng, None, scale, rotation)
         hero = best(make, CANDIDATES // 3)
 
-        # blender: the simplest motif alone, small, tossed sparsely
-        simple = min(motifs, key=lambda m: m.complexity)
-        alone = {'hero': [simple], 'medium': [simple], 'filler': [simple]}
-        blender = best(lambda rng: build_scatter(alone, 'blender', rng, None, scale,
-                                                 'off' if rotation == 'off' else 'free'), 12)
-
         # trailing: the smaller motifs (the hero motifs too if nothing else) on vines
         rest = [m for m in motifs if m not in roles['hero']] or motifs
         trail = best(lambda rng: build_trailing(assign_roles(rest), rng, scale, rotation), 10)
 
         pieces = []
-        grounds = dict(hero=palette['tint'], blender=palette['light'],
-                       trailing=palette['light'])
-        for piece, (layout, score, detail) in (('hero', hero), ('blender', blender),
-                                               ('trailing', trail)):
+        grounds = dict(hero=palette['tint'], trailing=palette['light'])
+        for piece, (layout, score, detail) in (('hero', hero), ('trailing', trail)):
             ground = grounds[piece]
             # keep the motifs readable: fall back to a checked palette ground
             if melts(motifs, ground) >= 0.35:
@@ -460,31 +453,21 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                     items=items, background=tuple(ground), score=round(hero_score, 1),
                     detail=hero_detail, strokes=None, repeat='xy', tiling=None,
                     mesh=random.getrandbits(31) if bg == 'mesh' else None)))
-        for piece, kinds in (('geometric', GEO_KINDS), ('stripe', STRIPE_KINDS),
-                             ('check', CHECK_KINDS)):
-            kind = kinds[number % len(kinds)]
-            spec = geo_spec(piece, kind, palette, scale)
-            pieces.append((piece, kind, dict(items=[], background=tuple(palette['light']),
-                                             score=0.0, detail={}, strokes=None, repeat='xy',
-                                             tiling=None, geo=spec, mesh=None)))
+        turns = {slot: number % len(kinds) for slot, kinds in SLOT_KINDS.items()}
+        for slot, kinds in SLOT_KINDS.items():
+            kind = kinds[turns[slot]]
+            pieces.append((slot, kind, self.coordinate(slot, kind, motifs, palette, scale,
+                                                        rotation)))
         pieces.sort(key=lambda p: PIECES.index(p[0]))
 
         self.counter += 1
         collection_key = 'c' + str(self.counter)
-        output = []
-        for piece, kind, result in pieces:
-            self.counter += 1
-            key = str(self.counter)
-            result.update(style='collection_' + piece, kind=kind, piece=piece,
-                          background_name=piece, collection=collection_key)
-            self.preview(result)
-            self.results[key] = result
-            label = PIECE_LABELS[piece] + (f' · {kind}' if kind else '')
-            output.append(dict(id=key, score=round(result['score']), label=label,
-                               background=piece, repeat='xy', piece=piece))
+        output = [self.collection_piece(collection_key, piece, kind, result)
+                  for piece, kind, result in pieces]
         self.collections[collection_key] = dict(
             pieces=[o['id'] for o in output], palette=palette, hero=hero_kind,
-            motifs=[m.index for m in motifs])
+            motifs=[m.index for m in motifs], turns=turns,
+            options=dict(scale=scale, rotation=rotation))
         print(f'  collection {collection_key} ({HERO_LABELS[hero_kind]}) in '
               f'{time.time() - started:.1f}s')
         warning = ''
@@ -494,6 +477,58 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
         return dict(results=output, warning=warning, collection=collection_key,
                     palette=['#%02x%02x%02x' % tuple(palette[n])
                              for n in ('light', 'tint', 'main', 'dark', 'accent')])
+
+    def coordinate(self, slot, kind, motifs, palette, scale, rotation):
+        """One coordinate of a collection: drawn shapes or the motifs themselves."""
+        base = dict(score=0.0, detail={}, strokes=None, repeat='xy', tiling=None, mesh=None)
+        if kind == 'tossed':            # the simplest motif alone, small, tossed sparsely
+            simple = min(motifs, key=lambda m: m.complexity)
+            alone = {'hero': [simple], 'medium': [simple], 'filler': [simple]}
+            options = []
+            for _ in range(12):
+                layout = build_scatter(alone, 'blender', random.Random(random.getrandbits(48)),
+                                       None, scale, 'off' if rotation == 'off' else 'free')
+                options.append((score_layout(layout, self.by_index)[0], layout))
+            score, layout = max(options, key=lambda o: o[0])
+            ground = palette['light']
+            if melts(motifs, ground) >= 0.35:
+                ground = pick_backgrounds(motifs)[0][1]
+            return dict(base, items=layout.items, background=tuple(ground),
+                        score=round(score, 1))
+        if kind in MOTIF_KINDS:
+            items, spec, ground = motif_coordinate(kind, motifs, palette, scale,
+                                                   random.Random(random.getrandbits(48)),
+                                                   rotation)
+            return dict(base, items=items, background=tuple(ground), geo=spec)
+        return dict(base, items=[], background=tuple(palette['light']),
+                    geo=geo_spec(slot, kind, palette, scale))
+
+    def collection_piece(self, collection_key, piece, kind, result):
+        """Store a piece, render its preview; the card the browser shows."""
+        self.counter += 1
+        key = str(self.counter)
+        result.update(style='collection_' + piece, kind=kind, piece=piece,
+                      background_name=piece, collection=collection_key)
+        self.preview(result)
+        self.results[key] = result
+        label = PIECE_LABELS[piece] + (f' · {kind}' if kind else '')
+        return dict(id=key, score=round(result['score']), label=label, background=piece,
+                    repeat='xy', piece=piece, slot=piece in SLOT_KINDS)
+
+    def collection_next(self, collection_key, piece):
+        """The next variant of one coordinate of a collection."""
+        collection = self.collections[collection_key]
+        kinds = SLOT_KINDS[piece]
+        collection['turns'][piece] = (collection['turns'][piece] + 1) % len(kinds)
+        kind = kinds[collection['turns'][piece]]
+        motifs = [self.by_index[i] for i in collection['motifs']]
+        opts = collection['options']
+        result = self.coordinate(piece, kind, motifs, collection['palette'], opts['scale'],
+                                 opts['rotation'])
+        card = self.collection_piece(collection_key, piece, kind, result)
+        at = [self.results[k]['piece'] for k in collection['pieces']].index(piece)
+        collection['pieces'][at] = card['id']
+        return card
 
     def variants(self, key, colors=()):
         """The pattern on every background: none (transparent), the user's own

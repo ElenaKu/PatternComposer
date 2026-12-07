@@ -303,7 +303,8 @@ ROUTES = {
     '/api/export_marks': lambda c, d: c.export_marks(
         int(d.get('index', 0)), hex_colors(d) if d.get('backgrounds') else None),
     '/api/edit': lambda c, d: dict(url=c.edit(str(d['id']))),
-    '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'])),
+    '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'], d.get('pieces'))),
+    '/api/collection_next': lambda c, d: c.collection_next(str(d['id']), str(d['piece'])),
 }
 
 

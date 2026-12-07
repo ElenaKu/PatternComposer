@@ -114,11 +114,16 @@ Principles:
 
 ## Collection and companions
 
-- [ ] Coordinates made of the motifs (motif row, motif spot, silhouette check, tone on
+- [x] Coordinates made of the motifs (motif row, motif spot, silhouette check, tone on
       tone) and more geometric families: scales, paisley, honeycomb, wave, basket
       weave, golden dots (PR #48).
-- [ ] Several variants per coordinate (next variant button) and a choice of which
+      Done in main: blender tossed / tone on tone, stripe motif row, check motif spot /
+      silhouette check, geometric scales / honeycomb / wave / basket / golden dots /
+      paisley (all 19 coordinates checked on the cranes: todo-dec7/coordinates.png).
+- [x] Several variants per coordinate (next variant button) and a choice of which
       coordinates go into a collection (PR #48).
+      Done in main: on the collection board the circle arrow gives the next variant of a
+      coordinate, the tick leaves it out of Save collection (the hero always stays).
 
 ## Recolouring (later, after composition)
 
