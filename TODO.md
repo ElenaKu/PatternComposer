@@ -231,10 +231,19 @@ mock-ups.
 
 Elena's example: she wants to draw the background by hand under a composed pattern.
 
-- [ ] Layers: the composed motifs on one layer, other layers above and below it (for
+- [x] Layers: the composed motifs on one layer, other layers above and below it (for
       example a hand-drawn background); show, hide and reorder a layer.
-- [ ] Drawing with the standard drawing tools in seamless mode: a stroke that crosses
+      Done in main: Draw button in the Backgrounds window opens a separate page
+      (/draw, pc2/draw.html): the composed motifs are one layer, own layers above and
+      below; show / hide, up / down, rename, add, delete; a ground colour that can be
+      switched off; undo / redo; the drawing is kept in the browser between visits.
+- [x] Drawing with the standard drawing tools in seamless mode: a stroke that crosses
       the tile edge continues on the opposite side, so whatever is drawn stays seamless.
+      Done in main: pen, line, rectangle, ellipse (outline or filled), colour, width,
+      opacity, erase. Every stroke is drawn nine times shifted by a tile and clipped, so
+      it comes back on the opposite side. Save SVG + PNG writes composed_patterns/drawn:
+      the strokes stay paths in Inkscape layers, the motifs stay vectors, plus the
+      drawing as JSON.
 - Decided 7 Dec: the drawing is vector. Strokes are stored as SVG paths and go into
   the exported SVG; Elena's aim is vectors.
 - Decided 7 Dec: the graphic editor (layers and drawing) is in effect a separate

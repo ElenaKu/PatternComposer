@@ -15,6 +15,7 @@ from .auto import AutoMixin
 from .backgrounds import pick_backgrounds, suggest_backgrounds
 from .botanical import build_botanical
 from .colorways import ColorwaysMixin
+from .drawing import DrawingMixin
 from .colour import rgb_to_lab
 from . import config
 from .config import (CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
@@ -45,7 +46,7 @@ from .structure import (LATTICES, MORRIS_WAVE, build_lattice, build_morris, buil
     build_trailing)
 
 
-class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin):
+class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin):
     def __init__(self, root):
         self.root = root
         self.motifs = scan_folder(root)
