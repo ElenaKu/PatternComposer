@@ -1,6 +1,8 @@
 """Rendering
 """
 
+import io
+
 from PIL import Image, ImageChops, ImageOps
 
 from .backgrounds import mesh_background
@@ -97,6 +99,13 @@ def put(canvas, image, x, y):
     r, b = min(image.width, canvas.width - x), min(image.height, canvas.height - y)
     if r > l and b > t:
         canvas.alpha_composite(image, (x + l, y + t), (l, t, r, b))
+
+
+def png_bytes(image, **options):
+    """An image as PNG file bytes (options: dpi, compress_level)."""
+    buffer = io.BytesIO()
+    image.save(buffer, 'PNG', **options)
+    return buffer.getvalue()
 
 
 def render_result(result, motifs_by_index, width):

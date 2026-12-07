@@ -308,7 +308,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
         body.extend(u[3] for u in sorted(uses))
     copies, size = scale_plan(result, scale)
     mm = lambda px: num(px / SVG_DPI * 25.4 * size)
-    content = f'<g id="pc_one" clip-path="url(#pc_tile)">\n' + '\n'.join(body) + '\n</g>'
+    content = '<g id="pc_one" clip-path="url(#pc_tile)">\n' + '\n'.join(body) + '\n</g>'
     content += ''.join(f'\n<use xlink:href="#pc_one" transform="translate({c * width} {r * height})"/>'
                        for r in range(copies) for c in range(copies) if r or c)
     full_w, full_h = width * copies, height * copies

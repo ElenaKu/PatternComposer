@@ -1,7 +1,7 @@
 # Pattern Composer: to-do
 
 Task list agreed on 2 December 2026, moved to `main` the same day. Work happens in
-`PatternComposer2.py` (and `pattern_ui.py`). The branch `pattern-composer-unified` (the
+`PatternComposer2.py`, whose code is in the folder `pc2` since 7 December (and `pattern_ui.py`). The branch `pattern-composer-unified` (the
 `patterncomposer` package) is given up: Elena did not like it. The items below were
 first built there. Each one is ported into PatternComposer2.py only when its turn
 comes, and only where it keeps the interface small. The PR named in an item is the

@@ -12,7 +12,6 @@ from .colour import lch_to_rgb, rgb_to_lab
 
 def pick_backgrounds(motifs):
     lab = np.concatenate([m.lab_pixels for m in motifs])
-    lightness = lab[:, 0]
     chroma = np.hypot(lab[:, 1], lab[:, 2])
     hue = math.degrees(math.atan2((np.sin(np.arctan2(lab[:, 2], lab[:, 1])) * chroma).sum(),
                                   (np.cos(np.arctan2(lab[:, 2], lab[:, 1])) * chroma).sum()))

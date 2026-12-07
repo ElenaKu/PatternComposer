@@ -3,7 +3,6 @@ the command line (main).
 """
 
 import base64
-import io
 import json
 import os
 import re
@@ -24,7 +23,7 @@ from .backgrounds import suggest_backgrounds
 from .composer import Composer
 from .config import DENSITY_RANGE, DROP_RANGE, PORT, ROTATIONS
 from .motifs import fit
-from .render import EXPORT_SCALES
+from .render import EXPORT_SCALES, png_bytes
 from .structure import MORRIS_WAVE
 
 
@@ -254,6 +253,59 @@ def compose_options(data):
         layer=data.get('layer') if data.get('layer') in ('outlines', 'fills') else '')
 
 
+def set_motif(composer, data):
+    motif = composer.by_index[int(data['id'])]
+    if 'mode' in data:
+        composer.set_mode(motif.index, data.get('mode') or '')
+    if 'size' in data:
+        composer.set_size(motif.index, data['size'])
+    return dict(mode=motif.mode, size=motif.size)
+
+
+def suggest(composer, data):
+    chosen = [composer.by_index[int(i)] for i in data.get('ids', [])]
+    if not chosen:
+        raise ValueError('Pick motifs first.')
+    for m in chosen:
+        m.load()
+    return dict(suggestions=suggest_backgrounds(chosen))
+
+
+def int_ids(data):
+    return [int(i) for i in data.get('ids', [])]
+
+
+def str_ids(data):
+    return [str(i) for i in data.get('ids', [])]
+
+
+# POST /api/...: the answer of every request (made while holding the composer's lock)
+ROUTES = {
+    '/api/compose': lambda c, d: c.compose(d['ids'], d['style'], **compose_options(d)),
+    '/api/auto': lambda c, d: c.auto_start(d.get('mode'), int_ids(d), compose_options(d)),
+    '/api/auto_remove': lambda c, d: c.auto_remove(d.get('group')),
+    '/api/auto_star': lambda c, d: c.auto_star(d.get('group')),
+    '/api/auto_export': lambda c, d: c.auto_export(d.get('group'), int(d.get('index', 0)),
+                                                   hex_colors(d)),
+    '/api/motif': set_motif,
+    '/api/suggest_bg': suggest,
+    '/api/fit': lambda c, d: c.fit(int_ids(d)[:12]),
+    '/api/variants': lambda c, d: c.variants(str(d['id']), hex_colors(d)),
+    '/api/ink': lambda c, d: c.set_ink(str(d['id']), str(d.get('ink', '')).lower()),
+    '/api/save': lambda c, d: dict(path=c.save(d['id'], export_scale(d))),
+    '/api/save_svg': lambda c, d: dict(path=c.save_svg(d['id'], export_scale(d))),
+    '/api/creative_fabrica': lambda c, d: dict(path=c.creative_fabrica(str_ids(d))),
+    '/api/adobe_stock': lambda c, d: c.adobe_stock(str_ids(d)),
+    '/api/mark': lambda c, d: c.toggle_mark(str(d['id'])),
+    '/api/unmark': lambda c, d: c.unmark(str(d['id'])),
+    '/api/marks': lambda c, d: (dict(count=len(c.marks)) if d.get('count_only')
+                                else c.list_marks()),
+    '/api/export_marks': lambda c, d: c.export_marks(
+        int(d.get('index', 0)), hex_colors(d) if d.get('backgrounds') else None),
+    '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'])),
+}
+
+
 def make_handler(visitors):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -323,9 +375,7 @@ def make_handler(visitors):
                     motif = composer.by_index[int(self.path.split('/')[-1])]
                     with composer.lock:
                         motif.load()
-                    buffer = io.BytesIO()
-                    fit(motif.small, 160).save(buffer, 'PNG')
-                    self.send(buffer.getvalue(), 'image/png')
+                    self.send(png_bytes(fit(motif.small, 160)), 'image/png')
                 elif self.path.startswith('/tile/'):
                     self.send(composer.results[self.path.split('/')[-1].split('?')[0]]['preview'],
                               'image/png')
@@ -366,70 +416,15 @@ def make_handler(visitors):
                     return
                 with composer.lock:
                     if self.path == '/api/upload' and visitors.site:
-                        self.send(upload_motifs(composer, data.get('files', [])[:MAX_MOTIFS]))
-                    elif self.path == '/api/compose':
-                        self.send(composer.compose(data['ids'], data['style'],
-                                                   **compose_options(data)))
+                        answer = upload_motifs(composer, data.get('files', [])[:MAX_MOTIFS])
                     elif self.path.startswith('/api/auto') and visitors.site:
                         raise ValueError('Auto is not on the website yet.')
-                    elif self.path == '/api/auto':
-                        self.send(composer.auto_start(data.get('mode'), [int(i) for i in data.get('ids', [])],
-                                                      compose_options(data)))
-                    elif self.path == '/api/auto_remove':
-                        self.send(composer.auto_remove(data.get('group')))
-                    elif self.path == '/api/auto_star':
-                        self.send(composer.auto_star(data.get('group')))
-                    elif self.path == '/api/auto_export':
-                        self.send(composer.auto_export(data.get('group'), int(data.get('index', 0)),
-                                                       hex_colors(data)))
-                    elif self.path == '/api/motif':
-                        motif = composer.by_index[int(data['id'])]
-                        if 'mode' in data:
-                            composer.set_mode(motif.index, data.get('mode') or '')
-                        if 'size' in data:
-                            composer.set_size(motif.index, data['size'])
-                        self.send(dict(mode=motif.mode, size=motif.size))
-                    elif self.path == '/api/suggest_bg':
-                        chosen = [composer.by_index[int(i)] for i in data.get('ids', [])]
-                        if not chosen:
-                            raise ValueError('Pick motifs first.')
-                        for m in chosen:
-                            m.load()
-                        self.send(dict(suggestions=suggest_backgrounds(chosen)))
-                    elif self.path == '/api/fit':
-                        self.send(composer.fit([int(i) for i in data.get('ids', [])][:12]))
-                    elif self.path == '/api/variants':
-                        colors = [c.lower() for c in data.get('colors', [])[:6]
-                                  if isinstance(c, str)
-                                  and re.fullmatch(r'#[0-9a-fA-F]{6}', c)]
-                        self.send(composer.variants(str(data['id']), colors))
-                    elif self.path == '/api/ink':
-                        self.send(composer.set_ink(str(data['id']),
-                                                   str(data.get('ink', '')).lower()))
-                    elif self.path == '/api/save':
-                        self.send(dict(path=composer.save(data['id'], export_scale(data))))
-                    elif self.path == '/api/save_svg':
-                        self.send(dict(path=composer.save_svg(data['id'], export_scale(data))))
-                    elif self.path == '/api/creative_fabrica':
-                        self.send(dict(path=composer.creative_fabrica(
-                            [str(i) for i in data.get('ids', [])])))
-                    elif self.path == '/api/adobe_stock':
-                        self.send(composer.adobe_stock([str(i) for i in data.get('ids', [])]))
-                    elif self.path == '/api/mark':
-                        self.send(composer.toggle_mark(str(data['id'])))
-                    elif self.path == '/api/unmark':
-                        self.send(composer.unmark(str(data['id'])))
-                    elif self.path == '/api/marks':
-                        self.send(dict(count=len(composer.marks)) if data.get('count_only')
-                                  else composer.list_marks())
-                    elif self.path == '/api/export_marks':
-                        self.send(composer.export_marks(
-                            int(data.get('index', 0)),
-                            hex_colors(data) if data.get('backgrounds') else None))
-                    elif self.path == '/api/save_collection':
-                        self.send(dict(path=composer.save_collection(data['id'])))
+                    elif self.path in ROUTES:
+                        answer = ROUTES[self.path](composer, data)
                     else:
                         self.send(dict(error='unknown request'), code=404)
+                        return
+                    self.send(answer)
             except GONE:
                 self.close_connection = True
             except Exception as error:

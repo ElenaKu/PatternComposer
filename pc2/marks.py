@@ -1,11 +1,8 @@
-import io
 import json
 import time
 
-from .config import CF_PX, OUTPUT_DIR, PREVIEW_PX
-from .creative_fabrica import find_inkscape, numbered_folder, svg_to_eps
-from .render import render_result
-from .svg_export import render_svg_result
+from .config import CF_PX, OUTPUT_DIR
+from .creative_fabrica import find_inkscape, numbered_folder
 
 
 class MarksMixin:
@@ -65,9 +62,7 @@ class MarksMixin:
                       stroke_color=tuple(color) if color else None, mesh=None,
                       motifs=list(dict.fromkeys(it['motif'] for it in items)),
                       mark_id=mark['id'])
-        buffer = io.BytesIO()
-        render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
-        result['preview'] = buffer.getvalue()
+        self.preview(result)
         self.results[key] = result
         return key
 
@@ -134,12 +129,7 @@ class MarksMixin:
         result = self.results[self.mark_result(mark)]
         name = f'pattern_{index + 1:03d}'
         started = time.time()
-        tile = render_result(result, self.by_index, CF_PX)
-        tile.save(folder / f'{name}.png', dpi=(300, 300), compress_level=6)
-        svg = render_svg_result(result, self.by_index, CF_PX)[0]
-        (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
-        if inkscape:
-            (folder / f'{name}.eps').write_bytes(svg_to_eps(inkscape, svg))
+        self.write_tile(result, folder, name, inkscape)
         if colors is not None:          # and on every background
             for hex_, variant in self.on_backgrounds(self.mark_result(mark), colors):
                 self.write_tile(variant, folder, f'{name}_{hex_}', inkscape)

@@ -228,3 +228,16 @@ class Layout:
         if tucked:
             self.items[-1]['tucked'] = motif.tuck
             self.items[-1]['under'] = list(under or [])   # items drawn over its end
+
+
+def add_accents(layout, fillers, points, cell, offset=0, sizes=(0.30, 0.24, 0.19)):
+    """One small motif on every point (all or none, so the rhythm stays), as large
+    as fits: sizes are shares of the cell, tried in turn."""
+    for size in (share * cell for share in sizes):
+        plan = [(fillers[(i + offset) % len(fillers)], x % 1.0, y % 1.0)
+                for i, (x, y) in enumerate(points)]
+        if all(layout.fits(m.mask(max(3, round(size * GRID)), 0, False, 1), x, y)
+               for m, x, y in plan):
+            for m, x, y in plan:
+                layout.add(m, 'filler', x, y, size, 0, False, 0)
+            return

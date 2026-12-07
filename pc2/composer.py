@@ -2,7 +2,6 @@
 """
 
 import copy
-import io
 import json
 import random
 import re
@@ -31,7 +30,7 @@ from .marks import MarksMixin
 from .mosaic import score_mosaic, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
 from .placed import build_border, build_medallion, build_placement
-from .render import render_result
+from .render import png_bytes, render_result
 from .repeats import build_diagonal, build_grid
 from .scatter import build_fractal, build_ladder, build_scatter
 from .score import score_layout
@@ -305,9 +304,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                           if strokes else None, motifs=used,
                           mesh=random.getrandbits(31) if bg == 'mesh' else None,
                           math=extra.get('math'), improved=extra.get('improved'))
-            buffer = io.BytesIO()
-            render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
-            result['preview'] = buffer.getvalue()
+            self.preview(result)
             self.results[key] = result
             kind_label = KIND_LABELS.get(kind, kind)
             label = f'{kind_label} {round(score)}' if kind else str(round(score))
@@ -332,6 +329,10 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                 warning = ('Does not fit the others well (Fit shows why): '
                            + ', '.join(f"{m['name']} ({m['score']:.0f})" for m in misfits))
         return dict(results=output, warning=warning)
+
+    def preview(self, result):
+        """The on-screen preview of a result (PNG bytes, kept in the result)."""
+        result['preview'] = png_bytes(render_result(result, self.by_index, PREVIEW_PX))
 
     def layer_motif(self, motif, layer, ink=None):
         """The motif drawn with only one of its SVG layers ('outlines' / 'fills'),
@@ -369,9 +370,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
         result['items'] = self.inked(result, ink)
         result['ink'] = ink
         result.pop('file_name', None)
-        buffer = io.BytesIO()
-        render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
-        result['preview'] = buffer.getvalue()
+        self.preview(result)
         return dict(id=key, ink=ink)
 
     def collection(self, motifs, scale=1.0, rotation='auto', bg='flat'):
@@ -468,9 +467,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
             key = str(self.counter)
             result.update(style='collection_' + piece, kind=kind, piece=piece,
                           background_name=piece, collection=collection_key)
-            buffer = io.BytesIO()
-            render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
-            result['preview'] = buffer.getvalue()
+            self.preview(result)
             self.results[key] = result
             label = PIECE_LABELS[piece] + (f' · {kind}' if kind else '')
             output.append(dict(id=key, score=round(result['score']), label=label,
@@ -523,9 +520,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                 if lines:
                     result['ink'] = '#e6e6e6' if luminance(rgb) < 0.45 else ''
                     result['items'] = self.inked(result, result['ink'])
-                buffer = io.BytesIO()
-                render_result(result, self.by_index, PREVIEW_PX).save(buffer, 'PNG')
-                result['preview'] = buffer.getvalue()
+                self.preview(result)
                 cache[rgb] = f'{key}-{len(cache) + 1}'
                 self.results[cache[rgb]] = result
             output.append(dict(id=cache[rgb], label=name, hex='#%02x%02x%02x' % rgb,

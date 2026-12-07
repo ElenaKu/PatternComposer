@@ -3,7 +3,7 @@ import math
 import numpy as np
 
 from .config import GRID
-from .layout import Layout, gap_factor, pick_angle
+from .layout import Layout, add_accents, gap_factor, pick_angle
 from .torus import free_distance
 
 
@@ -26,18 +26,6 @@ def shuffled_cycle(pool, rng):
 def equal_size(motif, wanted, limit):
     """Same painted area for every motif (a dot is drawn larger than a leaf)."""
     return min(math.sqrt(wanted ** 2 / max(motif.fill, 0.05)), limit)
-
-
-def add_accents(layout, fillers, points, cell, offset=0):
-    """One small motif on every point (all or none, so the rhythm stays)."""
-    for size in (0.30 * cell, 0.24 * cell, 0.19 * cell):
-        plan = [(fillers[(i + offset) % len(fillers)], x % 1.0, y % 1.0)
-                for i, (x, y) in enumerate(points)]
-        if all(layout.fits(m.mask(max(3, round(size * GRID)), 0, False, 1), x, y)
-               for m, x, y in plan):
-            for m, x, y in plan:
-                layout.add(m, 'filler', x, y, size, 0, False, 0)
-            return
 
 
 def build_stripe(roles, rng, scale=1.0, rotation='auto'):

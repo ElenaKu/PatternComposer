@@ -2,8 +2,7 @@ import math
 
 import numpy as np
 
-from .config import GRID
-from .layout import Layout, gap_factor, pick_angle
+from .layout import Layout, add_accents, gap_factor, pick_angle
 
 
 def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
@@ -68,15 +67,8 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
                     points.append((col * cell + (cell / 2 if row % 2 else 0), (row + 0.5) * cell))
                 else:
                     points.append((col * cell, row * cell))
-        offset = rng.randrange(len(fillers))
-        for size in (0.24 * cell, 0.19 * cell, 0.15 * cell):
-            plan = [(fillers[(i + offset) % len(fillers)], x % 1.0, y % 1.0)
-                    for i, (x, y) in enumerate(points)]
-            if all(layout.fits(m.mask(max(3, round(size * GRID)), 0, False, 1), x, y)
-                   for m, x, y in plan):
-                for m, x, y in plan:
-                    layout.add(m, 'filler', x, y, size, 0, False, 0)
-                break
+        add_accents(layout, fillers, points, cell, rng.randrange(len(fillers)),
+                    sizes=(0.24, 0.19, 0.15))
     layout.math = dict(rule='grid', kind='mirror' if mirrored else kind, cells=cells,
                        step=round(cell, 3), mains=len(mains), accents=len(fillers))
     return layout

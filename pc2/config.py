@@ -1,4 +1,5 @@
-"""Constants (not user settings - tuned once)
+"""Constants (not user settings - tuned once), and spacing: the Spacing slider
+of the running Compose.
 """
 
 import math
@@ -166,6 +167,5 @@ SETTINGS_FILE = 'motif_settings.json'
 MARKS_FILE = 'my_collection.json'
 TIP_SHARE = 0.12            # height share of the end that must be hidden
 MAX_HIDDEN = 0.40           # a tucked motif may hide at most this share of itself
-
-
+# Rotation option in the browser
 ROTATIONS = ('auto', 'off', 'tilt', 'free')

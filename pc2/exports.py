@@ -12,7 +12,7 @@ from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
 from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
     motif_files, numbered_folder, shadowed, svg_to_eps)
 from .hero_collection import collection_board
-from .render import render_result, render_scaled, scale_suffix
+from .render import png_bytes, render_result, render_scaled, scale_suffix
 from .svg_export import SVG_NS, XLINK_NS, render_svg_result
 
 
@@ -58,9 +58,8 @@ Creative Fabrica / Adobe Stock sets."""
                 else:   # the transparent one: on a checkerboard in the previews only
                     swatches.append(Image.alpha_composite(checkerboard(small.size),
                                                           small.convert('RGBA')).convert('RGB'))
-                buffer = io.BytesIO()
-                tile.save(buffer, 'PNG', dpi=(300, 300), compress_level=6)
-                pack.writestr(f'{name}.png', buffer.getvalue(), zipfile.ZIP_STORED)
+                pack.writestr(f'{name}.png', png_bytes(tile, dpi=(300, 300), compress_level=6),
+                              zipfile.ZIP_STORED)
                 print(f'  Creative Fabrica {i}/{len(jobs)} ({time.time() - started:.0f}s)')
         motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
         for m in motifs:
@@ -70,9 +69,8 @@ Creative Fabrica / Adobe Stock sets."""
             for i, motif in enumerate(motifs, 1):
                 name = f'motifs/{stem}_motif{i}'
                 svg, png = motif_files(motif)
-                buffer = io.BytesIO()
-                png.save(buffer, 'PNG', dpi=(300, 300), compress_level=6)
-                pack.writestr(f'{name}.png', buffer.getvalue(), zipfile.ZIP_STORED)
+                pack.writestr(f'{name}.png', png_bytes(png, dpi=(300, 300), compress_level=6),
+                              zipfile.ZIP_STORED)
                 if svg:
                     pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
                     if inkscape:
