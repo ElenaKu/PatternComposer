@@ -3,6 +3,7 @@
 
 from collections import Counter
 
+from .defects import describe_defects
 from .config import KIND_LABELS, LAYOUTS, R2, STYLES, WALLPAPER, WALLPAPER_TEXT
 from .score import MOSAIC_WEIGHTS, WEIGHTS
 
@@ -165,4 +166,4 @@ def describe(result, motifs_by_index):
         _angles(items),
         _placement(result),
         _score(result),
-    ]
+    ] + ([describe_defects(result['defects'])] if result.get('defects') else [])

@@ -21,6 +21,7 @@ from .config import (CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
     MOTIF_SIZES, OUTPUT_DIR, PREVIEW_PX, RADIAL, RESULTS, SETTINGS_FILE, SPACING_RANGE,
     TILINGS, WALLPAPER, WALLPAPER_SHOWN)
 from .creative_fabrica import luminance
+from .defects import defect_layout, defect_mode, repair
 from .describe import describe
 from .exports import ExportsMixin
 from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIECE_LABELS,
@@ -289,9 +290,29 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin):
                                 dict(extra, layout=layout, improved=score))
                 polished.append(f'{score:.0f}->{value:.0f}')
         if polished:
+            print(f'  improved {", ".join(polished)} ({time.time() - started:.1f}s)')
+        # defect check: accidental lines, holes and clumps, a repeat that shows;
+        # motifs are moved (or small ones added) until they are gone
+        fixed = []
+        for rank in range(min(RESULTS, len(scored))):
+            score, detail, items, tiling, kind, extra = scored[rank]
+            mode = defect_mode(extra.get('layout'), tiling)
+            if mode is None:
+                continue
+            layout = extra['layout']
+            new_items, defects, value, what = repair(
+                items, self.by_index, new_rng(), layout, mode == 'free',
+                seconds={'free': 0.8, 'fill': 0.3}.get(mode, 0))
+            if what:
+                fixed.append(f'{what} {score:.0f}->{value:.0f}')
+                score, detail = value, score_layout(
+                    defect_layout(new_items, self.by_index, layout), self.by_index)[1]
+            scored[rank] = (score, detail, new_items, tiling, kind, dict(extra, defects=defects))
+        if fixed:
+            print(f'  defects fixed: {"; ".join(fixed)} ({time.time() - started:.1f}s)')
+        if polished or fixed:
             if not any(c[4] for c in scored[:RESULTS]):
                 scored[:RESULTS] = sorted(scored[:RESULTS], key=lambda c: -c[0])
-            print(f'  improved {", ".join(polished)} ({time.time() - started:.1f}s)')
         output = []
         notes = set()
         for rank, (score, detail, items, tiling, kind, extra) in enumerate(scored[:RESULTS]):
@@ -315,7 +336,8 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin):
                           stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
                           if strokes else None, motifs=used,
                           mesh=random.getrandbits(31) if bg == 'mesh' else None,
-                          math=extra.get('math'), improved=extra.get('improved'))
+                          math=extra.get('math'), improved=extra.get('improved'),
+                          defects=extra.get('defects'))
             self.preview(result)
             self.results[key] = result
             kind_label = KIND_LABELS.get(kind, kind)
