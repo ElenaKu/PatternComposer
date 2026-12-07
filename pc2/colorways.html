@@ -1,0 +1,49 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Colorway settings · PatternComposer 2</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:13px system-ui,-apple-system,Segoe UI,sans-serif;color:#26221d;background:#f3f1ec}
+#box{max-width:760px;margin:24px auto;background:#fff;border-radius:12px;box-shadow:0 1px 6px #0002;padding:18px 20px}
+h1{font-size:17px;margin:0 0 4px}p{color:#7a7266;margin:0 0 14px}
+.row{display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #eee8de}
+.row.off{opacity:.45}.nm{width:120px;border:1px solid transparent;border-radius:6px;padding:3px 5px;font:inherit}
+.nm:focus{border-color:#d9d3c8;outline:none}.harm .nm{color:#5b544a}
+.sw{display:flex;gap:4px;align-items:center;flex:1;flex-wrap:wrap}
+input[type=color]{width:30px;height:26px;padding:0;border:1px solid #d9d3c8;border-radius:6px;background:none;cursor:pointer}
+.bg{outline:2px solid #26221d;outline-offset:1px}
+.note{color:#8a8275;flex:1}
+i{font-style:normal;cursor:pointer;color:#7a7266;padding:0 4px;user-select:none}i:hover{color:#c4552b}
+button{font:inherit;padding:6px 11px;border-radius:8px;border:1px solid #d9d3c8;background:#f6f3ee;cursor:pointer}
+#bar{display:flex;gap:8px;margin-top:14px;align-items:center}#msg{color:#7a7266;margin-left:auto}
+</style></head><body><div id="box">
+<h1>Colorway settings</h1>
+<p>The Colorways button goes down this list, six at a time. Tick what it should use, change the order with &#8593; &#8595;. In a palette the framed colour is the background, the others replace the motif colours (light to dark). Changes are saved at once.</p>
+<div id="list"></div>
+<div id="bar"><button id="add">+ New palette</button><button id="reset">Back to the standard list</button><span id="msg"></span></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const NOTES={'complement':'every hue turned to the opposite side of the colour wheel','triad +120':'every hue turned by 120°','triad -120':'every hue turned by -120°','muted':'the motif colours, half as vivid','night':'light and dark swapped, dark ground'};
+let entries=[],timer=null;
+async function api(body){const r=await fetch('/api/colorway_settings',{method:'POST',body:JSON.stringify(body||{})});const d=await r.json();if(d.error)throw new Error(d.error);return d;}
+function save(){clearTimeout(timer);timer=setTimeout(async()=>{try{await api({entries});$('#msg').textContent='Saved.';}catch(e){$('#msg').textContent=e.message;}},400);}
+function render(){const list=$('#list');list.innerHTML='';
+ entries.forEach((e,i)=>{const row=document.createElement('div');row.className='row'+(e.on?'':' off')+(e.kind==='harmony'?' harm':'');
+  const on=document.createElement('input');on.type='checkbox';on.checked=e.on;on.title='Used by Colorways';on.onchange=()=>{e.on=on.checked;row.classList.toggle('off',!e.on);save();};
+  const nm=document.createElement('input');nm.className='nm';nm.value=e.name;nm.readOnly=e.kind==='harmony';nm.onchange=()=>{e.name=nm.value.trim()||e.name;save();};
+  row.append(on,nm);
+  if(e.kind==='harmony'){const n=document.createElement('span');n.className='note';n.textContent=NOTES[e.name]||'harmony';row.append(n);}
+  else{const sw=document.createElement('span');sw.className='sw';
+   const colour=(value,set,cls)=>{const c=document.createElement('input');c.type='color';c.value=value;if(cls)c.className=cls;c.onchange=()=>{set(c.value);save();};return c;};
+   const bg=colour(e.bg,v=>e.bg=v,'bg');bg.title='Background';sw.append(bg);
+   e.colors.forEach((c,k)=>{const x=colour(c,v=>e.colors[k]=v);x.title='Motif colour (right click removes it)';
+    x.oncontextmenu=ev=>{ev.preventDefault();if(e.colors.length>1){e.colors.splice(k,1);render();save();}};sw.append(x);});
+   if(e.colors.length<8){const plus=document.createElement('i');plus.textContent='+';plus.title='Add a colour';plus.onclick=()=>{e.colors.push(e.colors.at(-1));render();save();};sw.append(plus);}
+   row.append(sw);}
+  const up=document.createElement('i');up.innerHTML='&#8593;';up.title='Earlier';up.onclick=()=>{if(i>0){[entries[i-1],entries[i]]=[entries[i],entries[i-1]];render();save();}};
+  const dn=document.createElement('i');dn.innerHTML='&#8595;';dn.title='Later';dn.onclick=()=>{if(i<entries.length-1){[entries[i+1],entries[i]]=[entries[i],entries[i+1]];render();save();}};
+  row.append(up,dn);
+  if(e.kind!=='harmony'){const del=document.createElement('i');del.innerHTML='&#215;';del.title='Delete this palette';del.onclick=()=>{entries.splice(i,1);render();save();};row.append(del);}
+  list.append(row);});}
+$('#add').onclick=()=>{entries.unshift({name:'my palette',kind:'palette',on:true,bg:'#f6f1e7',colors:['#2f3e34','#6b8a6e','#d9a46c']});render();save();};
+$('#reset').onclick=async()=>{const d=await api({reset:true});entries=d.entries;render();$('#msg').textContent='The standard list is back.';};
+api({}).then(d=>{entries=d.entries;render();}).catch(e=>$('#msg').textContent=e.message);
+</script></body></html>
