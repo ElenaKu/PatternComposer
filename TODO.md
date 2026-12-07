@@ -142,6 +142,61 @@ Principles:
       Ready: site/Dockerfile for Hugging Face Spaces (free, 2 CPU, 16 GB), steps in
       SITE.md. Waiting for Elena to create the Space. No sign-in yet.
 
+## Professional features (dictated 7 Dec)
+
+From a look at professional pattern software (NedGraphics, AVA, Adobe Textile
+Designer, Repper, Artlandia SymmetryWorks): none of them composes a pattern from
+motifs by itself; their strength is production work on a finished pattern.
+
+Colorways (confirmed, to be built):
+
+- [ ] Several colorways of the current pattern with the composition unchanged.
+- [ ] The colorways shown side by side so the user picks by eye, with as few settings
+      as possible.
+- [ ] Export of all chosen colorways in one go.
+- [ ] One colour mechanism, not two: check how colorways fit with My colours and with
+      the palette from a reference picture (section Recolouring).
+
+Composition from a reference pattern (Elena wants it):
+
+- [ ] The user loads any pattern they like; the program measures its structure
+      (rhythm, density, share of large and small elements) and composes a pattern with
+      the same logic from the user's own motifs.
+
+Defect check and automatic repair (Elena wants it):
+
+- [ ] Measure the three defects a designer looks for by eye: accidental lines (motif
+      centres lined up into "rails"), holes and clumps (uneven density), a repeat that
+      shows (one motif that catches the eye and reveals the grid).
+- [ ] Move motifs until the defects are gone; show the numbers under the result.
+      Works for every layout and every motif set.
+
+Later:
+
+- Editing a single motif after generation (move, rotate, resize, replace, delete) with
+  the tile kept seamless. Needed and already planned, see "Edit step" above; not now.
+
+Decided against:
+
+- Physical repeat size (cm, inches, DPI): it is only scale, and the user sets it
+  wherever the pattern is uploaded.
+- Counterchange (positive and negative alternating like a chessboard): one particular
+  pattern style, not a general capability.
+
+Not decided: limited palette (reduce to N colours), borders, presentation sheet and
+mock-ups.
+
+## Paid launch (dictated 7 Dec, prices are a draft)
+
+Goal: on sale before New Year 2027, sold separately from Line Art and SVG2PES. Full
+plan with all three apps: https://claude.ai/artifact/HbcVm8wQpjEbRcd1N7RvUo
+
+- [ ] Generating and previewing free; payment for downloads: packs (for example 10
+      for $5, 30 for $12) or $6 per month.
+- [ ] Stripe, preferably Managed Payments; own Stripe product and payment link.
+- [ ] How the site recognises a paying user: license key by email or sign-in by email.
+- [ ] Server-side access check and a counter of the pack balance.
+
 ## Ideas mentioned, not confirmed
 
 - [ ] Every result shown at once on a light, a dark and a coloured background from
