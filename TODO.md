@@ -196,8 +196,10 @@ Elena's example: she wants to draw the background by hand under a composed patte
       the tile edge continues on the opposite side, so whatever is drawn stays seamless.
 - Decided 7 Dec: the drawing is vector. Strokes are stored as SVG paths and go into
   the exported SVG; Elena's aim is vectors.
-- [ ] Open question: how this stays within the principle of a small interface (a
-      separate Draw step or tab rather than tools on the main page).
+- Decided 7 Dec: the graphic editor (layers and drawing) is in effect a separate
+  application that the user opens when they need it. Not everyone needs it and not
+  every time, so it is an extra capability; the main Pattern Composer page stays as
+  it is.
 
 ## Paid launch (dictated 7 Dec, prices are a draft)
 
