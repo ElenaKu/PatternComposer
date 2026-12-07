@@ -52,6 +52,10 @@ def fold(name, x, y):
     return x, y, k % 6
 
 
+# the inner tiling of a mosaic inside a mosaic: two golden steps (0.618^2) smaller,
+# so the inner cells read as cells and not as a shift of the outer ones
+INNER_SCALE = 0.381966
+
 HEX_CENTRES = ((0, 0), (1, 0), (0, SQRT3), (1, SQRT3), (0.5, SQRT3 / 2))
 
 
@@ -105,9 +109,14 @@ def tiling_size(name, width):
 def tiling_coords(tiling, width, height, row0, row1, pieces_too=False):
     """Source coordinates (in source tile units) for output rows row0..row1."""
     period_x, period_y, unit = TILINGS[tiling['name']]
+    unit = tiling.get('unit', unit)     # a picture piece has its own size
     u = ((np.arange(width, dtype=np.float32) + 0.5) / width * period_x)[None, :]
     v = ((np.arange(row0, row1, dtype=np.float32) + 0.5) / height * period_y)[:, None]
     fx, fy, copy = fold(tiling['name'], u + 0 * v, v + 0 * u)
+    if tiling.get('inner'):             # mosaic inside a mosaic: the cell holds a
+        k = INNER_SCALE                 # finer tiling of another type
+        gx, gy, inner_copy = fold(tiling['inner'], fx / k, fy / k)
+        fx, fy, copy = gx * k, gy * k, copy * 64 + inner_copy
     # pieces: copies of the cell dealt round several pieces of the source by the
     # group element that made them (the orbit), so the tile stays periodic
     pieces = tiling.get('pieces') or [(tiling['ox'], tiling['oy'], tiling['angle'])]

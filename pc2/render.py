@@ -15,7 +15,8 @@ from .strokes import render_strokes
 def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=None,
                 stroke_rgb=None):
     if isinstance(background, Image.Image):     # a drawn ground (collection coordinate)
-        canvas = background.convert('RGB').resize((tile_px, tile_px))
+        canvas = background.convert('RGBA' if 'A' in background.mode else 'RGB') \
+            .resize((tile_px, tile_px))
     elif background is None:            # motifs only, on a transparent tile
         canvas = Image.new('RGBA', (tile_px, tile_px), (0, 0, 0, 0))
     elif mesh is not None:
@@ -115,11 +116,26 @@ def png_bytes(image, **options):
 
 
 def render_result(result, motifs_by_index, width):
+    if result.get('disc'):              # a hyperbolic kaleidoscope: one round picture
+        from .warp import disc_image
+        tile = render_result(dict(result, disc=None), motifs_by_index, min(width, 1600))
+        bg = tuple(result['background']) if result.get('background') else (250, 248, 244)
+        return disc_image(tile, width, result['disc']['p'], result['disc']['q'],
+                          background=bg)
+    if result.get('warp'):              # a formula laid over the finished tile
+        from .warp import warp_image
+        return warp_image(render_result(dict(result, warp=None), motifs_by_index, width),
+                          result['warp'])
     if result.get('vector_ground'):     # a drawn companion (pc2/companions.py)
         from .companions import render_ground
         ground = render_ground(result['vector_ground'], result['ground_hex'], width)
         if not result.get('items'):
             return ground
+        return render_tile(result['items'], motifs_by_index, ground, width)
+    if result.get('mosaic_ground'):     # a toned mosaic under the motifs
+        from .hybrid import ground_image
+        ground = ground_image(result['mosaic_ground'], motifs_by_index,
+                              result.get('background'), width)
         return render_tile(result['items'], motifs_by_index, ground, width)
     if result.get('geo'):
         ground = render_geo(result['geo'], width)
@@ -131,6 +147,9 @@ def render_result(result, motifs_by_index, width):
         return render_tile(result['items'], motifs_by_index, result['background'], width,
                            result.get('mesh'), result.get('strokes'),
                            result.get('stroke_color'))
+    if tiling.get('picture'):           # a mosaic cut from the user's picture
+        from .picture_mosaic import picture_tile
+        return picture_tile(result['picture_image'], tiling, width)
     period_x, _, unit = TILINGS[tiling['name']]
     res = min(TILE_PX, round(width / (period_x * unit)))
     source = render_tile(result['items'], motifs_by_index, result['background'], res,

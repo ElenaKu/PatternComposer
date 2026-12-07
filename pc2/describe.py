@@ -76,6 +76,13 @@ def _placement(result):
     if style == 'symmetry' and kind in SYMMETRY_TEXT:
         return (f'Symmetry: {SYMMETRY_TEXT[kind]}; large by best of 60 spots, medium into '
                 'the widest gaps, small into the holes, each with all its copies')
+    if result.get('mosaic_ground'):
+        g = result['mosaic_ground']
+        return (f"Mosaic under the motifs: a {g['tiling']['name']} mosaic of a Dense scatter "
+                f"as the ground, tone on tone ({round(100 * TONE)}% of the way from the "
+                f"background to the motifs' mean colour, so about {round(100 * TONE)}% of "
+                f"their contrast); {g['heroes']} large motifs on the turn centres of the "
+                f"tiling, the others in the cells; ground score {g['score']:.0f} counts 20%")
     if style == 'mosaic' and kind:
         tiling = result.get('tiling') or {}
         name = tiling.get('name', kind)
@@ -83,6 +90,9 @@ def _placement(result):
         how = MOSAIC_TEXT.get(name)
         text = (f'Mosaic ({name}): a piece of a Dense scatter {how}' if how else
                 f'Kaleidoscope ({name}): a piece of a Dense scatter mirrored over the plane')
+        if tiling.get('inner'):
+            text = (f"Mosaic inside a mosaic: {tiling['name']} cells, each holding a "
+                    f"{tiling['inner']} mosaic 0.618² = 0.382 its size, of a Dense scatter")
         text += f", turned {tiling.get('angle', 0)}°"
         if pieces > 1:
             text += (f'; {pieces} pieces of the same scatter with the same density, '
@@ -148,6 +158,8 @@ def _placement(result):
         return f'Medallion: radial symmetry about the centre ({KIND_LABELS.get(kind, kind)})'
     return 'Placement: ordered lattice, positions set by the repeat'
 
+
+from .hybrid import TONE  # noqa: E402
 
 MOSAIC_TEXT = {
     'p2': 'turned by half-turns, no mirror', 'p4': 'turned by quarter-turns, no mirror',

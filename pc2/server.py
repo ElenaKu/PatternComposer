@@ -16,6 +16,7 @@ import webbrowser
 from html import escape as html_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
@@ -308,6 +309,8 @@ ROUTES = {
     '/api/reference': lambda c, d: c.set_reference(str(d['picture'])),
     '/api/colorway_settings': lambda c, d: c.colorway_settings(
         d.get('entries'), keep=not getattr(c, 'site', False), reset=bool(d.get('reset'))),
+    '/api/mosaic_picture': lambda c, d: c.set_mosaic_picture(d.get('picture')),
+    '/api/warps': lambda c, d: c.warps(str(d['id'])),
     '/api/companions': lambda c, d: c.companions(str(d['id'])),
     '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
@@ -373,11 +376,15 @@ def make_handler(visitors):
                 elif self.path.split('?')[0] == '/colorways':
                     self.send(COLORWAYS_PAGE, 'text/html; charset=utf-8')
                 elif self.path.split('?')[0] == '/draw' and not visitors.site:
-                    self.send(DRAW_PAGE.replace('@VERSION@', VERSION), 'text/html; charset=utf-8')
+                    wanted = parse_qs(urlparse(self.path).query).get('id', [''])[0]
+                    ground = bool(composer.results.get(wanted, {}).get('mosaic_ground'))
+                    self.send(DRAW_PAGE.replace('@VERSION@', VERSION).replace(
+                        '@GROUND@', 'true' if ground else 'false'), 'text/html; charset=utf-8')
                 elif self.path.startswith('/drawtile/') and not visitors.site:
                     key = self.path.split('/')[-1].split('?')[0]
+                    layer = parse_qs(urlparse(self.path).query).get('layer', ['motifs'])[0]
                     with composer.lock:
-                        tile = composer.drawing_tile(key)
+                        tile = composer.drawing_tile(key, layer=layer)
                     self.send(tile, 'image/png')
                 elif self.path.startswith('/download/') and visitors.site:
                     path = composer.downloads.get(self.path.split('/')[2])
