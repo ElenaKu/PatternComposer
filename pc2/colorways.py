@@ -8,9 +8,12 @@ colorways appear as more cards in the Backgrounds window, so Save all exports
 them together with the My colours backgrounds.
 """
 
+import base64
 import copy
 import io
-import base64
+import json
+import re
+from pathlib import Path
 
 from PIL import Image
 
@@ -35,6 +38,47 @@ HARMONIES = {                           # name: (hue turn, chroma factor, lightn
 ORDER = ('complement', 'terracotta', 'sage', 'triad +120', 'navy', 'muted', 'nordic',
          'blush', 'triad -120', 'noir', 'night')
 COLORWAYS_SHOWN = 6
+# the user's own choice (the Colorway settings page): which entries the button
+# uses, in which order, and her own palettes; kept for the next start
+SETTINGS_FILE = Path.home() / '.patterncomposer2_colorways.json'
+HEX = re.compile(r'^#[0-9a-f]{6}$')
+
+
+def default_settings():
+    out = []
+    for name in ORDER:
+        if name in HARMONIES:
+            out.append(dict(name=name, kind='harmony', on=True))
+        else:
+            bg, colors = PRESETS[name]
+            out.append(dict(name=name, kind='palette', on=True, bg=bg, colors=list(colors)))
+    return out
+
+
+def clean_settings(entries):
+    """The settings as sent by the page, checked."""
+    out, seen = [], set()
+    for e in (entries or [])[:60]:
+        name = re.sub(r'[^\w +-]', '', str(e.get('name', '')))[:30].strip() or 'palette'
+        while name in seen:
+            name += '+'
+        seen.add(name)
+        if e.get('kind') == 'harmony' and name in HARMONIES:
+            out.append(dict(name=name, kind='harmony', on=bool(e.get('on', True))))
+            continue
+        bg = str(e.get('bg', '')).lower()
+        colors = [c.lower() for c in e.get('colors', [])[:8] if HEX.match(str(c).lower())]
+        if HEX.match(bg) and colors:
+            out.append(dict(name=name, kind='palette', on=bool(e.get('on', True)), bg=bg,
+                            colors=colors))
+    return out or default_settings()
+
+
+def load_settings():
+    try:
+        return clean_settings(json.loads(SETTINGS_FILE.read_text(encoding='utf-8')))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return default_settings()
 
 
 def hex_rgb(h):
@@ -42,6 +86,22 @@ def hex_rgb(h):
 
 
 class ColorwaysMixin:
+    def colorway_settings(self, entries=None, keep=True, reset=False):
+        """The Colorway settings (read; or set them with entries / reset).
+        keep: written to SETTINGS_FILE (local use; the website keeps them per visitor)."""
+        if reset:
+            entries = default_settings()
+        if entries is not None:
+            self._colorway_settings = clean_settings(entries)
+            if keep:
+                try:
+                    SETTINGS_FILE.write_text(json.dumps(self._colorway_settings), encoding='utf-8')
+                except OSError:
+                    pass
+        elif getattr(self, '_colorway_settings', None) is None:
+            self._colorway_settings = load_settings() if keep else default_settings()
+        return dict(entries=self._colorway_settings, defaults=default_settings())
+
     def colour_twin(self, motif, mapping):
         """The motif repainted with mapping: a hidden extra motif (like the layer
         motifs), drawn and exported as vectors like the original."""
@@ -111,16 +171,22 @@ class ColorwaysMixin:
             mapping = family_mapping(colours, shares, colors, bg)
             card = self.colorway(key, 'From picture', mapping, bg)
             return dict(variants=[card], found=found)
+        entries = [e for e in (getattr(self, '_colorway_settings', None)
+                               or self.colorway_settings(keep=not getattr(self, 'site', False))
+                               ['entries']) if e['on']]
+        if not entries:
+            raise ValueError('No colorway is switched on: open the colorway settings (\u2699).')
         turn = base.get('colorway_turn', 0)
-        base['colorway_turn'] = turn + COLORWAYS_SHOWN
+        shown = min(COLORWAYS_SHOWN, len(entries))
+        base['colorway_turn'] = turn + shown
         cards = []
-        for k in range(COLORWAYS_SHOWN):
-            name = ORDER[(turn + k) % len(ORDER)]
-            if name in HARMONIES:
-                hue, chroma, invert = HARMONIES[name]
+        for k in range(shown):
+            e = entries[(turn + k) % len(entries)]
+            if e['kind'] == 'harmony':
+                hue, chroma, invert = HARMONIES[e['name']]
                 mapping, bg = shifted(colours, shares, hue, chroma, invert)
             else:
-                bg, colors = PRESETS[name]
+                bg, colors = e['bg'], e['colors']
                 mapping = family_mapping(colours, shares, colors, bg)
-            cards.append(self.colorway(key, name, mapping, bg))
+            cards.append(self.colorway(key, e['name'], mapping, bg))
         return dict(variants=cards)

@@ -29,6 +29,7 @@ from .structure import MORRIS_WAVE
 
 PAGE = (Path(__file__).with_name('page.html')).read_text(encoding='utf-8')
 DRAW_PAGE = (Path(__file__).with_name('draw.html')).read_text(encoding='utf-8')
+COLORWAYS_PAGE = (Path(__file__).with_name('colorways.html')).read_text(encoding='utf-8')
 
 
 # The browser closed the connection (page reloaded, request cancelled, images
@@ -164,6 +165,7 @@ class Visitors:
                 composer = Composer(folder)
                 composer.lock = COMPUTE
                 composer.downloads = {}
+                composer.site = True
                 entry = self.visitors[sid] = [composer, now]
             entry[1] = now
             return entry[0], new
@@ -304,6 +306,8 @@ ROUTES = {
     '/api/export_marks': lambda c, d: c.export_marks(
         int(d.get('index', 0)), hex_colors(d) if d.get('backgrounds') else None),
     '/api/reference': lambda c, d: c.set_reference(str(d['picture'])),
+    '/api/colorway_settings': lambda c, d: c.colorway_settings(
+        d.get('entries'), keep=not getattr(c, 'site', False), reset=bool(d.get('reset'))),
     '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
                                                             d.get('layers'))),
@@ -365,6 +369,8 @@ def make_handler(visitors):
                         '@FOLDERPATH@', html_escape(root)).replace(
                         '@FOLDER@', html_escape(Path(root).name or root)),
                         'text/html; charset=utf-8')
+                elif self.path.split('?')[0] == '/colorways':
+                    self.send(COLORWAYS_PAGE, 'text/html; charset=utf-8')
                 elif self.path.split('?')[0] == '/draw' and not visitors.site:
                     self.send(DRAW_PAGE.replace('@VERSION@', VERSION), 'text/html; charset=utf-8')
                 elif self.path.startswith('/drawtile/') and not visitors.site:
