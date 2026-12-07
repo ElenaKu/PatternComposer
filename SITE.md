@@ -22,20 +22,21 @@
    - видимость **Public** (сайт для всех) или **Private** (только для вас).
 
    Нажмите **Create Space**.
-3. В Space откройте вкладку **Files**, затем **Add file → Upload files**. Перетащите три
-   файла из `d:\PatternComposer` (сначала выполните `git pull origin main`):
+3. В Space откройте вкладку **Files**, затем **Add file → Upload files**. Перетащите из
+   `d:\PatternComposer` (сначала выполните `git pull origin main`):
    - `site\Dockerfile`
    - `site\requirements.txt`
    - `PatternComposer2.py`
+   - папку `pc2` целиком (это сама программа)
 
-   Все три должны лежать рядом в корне Space. Файл README.md, который Hugging Face создал
+   Всё должно лежать рядом в корне Space, `pc2` папкой. Файл README.md, который Hugging Face создал
    сам, не трогайте. Нажмите **Commit changes to main**.
 4. Hugging Face соберёт сайт за 5–10 минут: над Files идёт статус *Building*. Когда он
    сменится на *Running*, сайт готов. Адрес сайта:
    `https://<ваше имя>-pattern-composer.hf.space`. Ссылку можно найти и через
    меню **⋮ → Embed this Space**.
 5. Чтобы обновить сайт после изменений в программе, снова загрузите `PatternComposer2.py`
-   через **Add file → Upload files**. Сайт пересоберётся сам.
+   и папку `pc2` через **Add file → Upload files**. Сайт пересоберётся сам.
 
 Что нужно знать:
 
