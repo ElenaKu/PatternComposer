@@ -186,6 +186,18 @@ Decided against:
 Not decided: limited palette (reduce to N colours), borders, presentation sheet and
 mock-ups.
 
+## Layers and drawing (dictated 7 Dec)
+
+Elena's example: she wants to draw the background by hand under a composed pattern.
+
+- [ ] Layers: the composed motifs on one layer, other layers above and below it (for
+      example a hand-drawn background); show, hide and reorder a layer.
+- [ ] Drawing with the standard drawing tools in seamless mode: a stroke that crosses
+      the tile edge continues on the opposite side, so whatever is drawn stays seamless.
+- [ ] Open question: are the drawn strokes vector (kept in the SVG) or raster (brush)?
+- [ ] Open question: how this stays within the principle of a small interface (a
+      separate Draw step or tab rather than tools on the main page).
+
 ## Paid launch (dictated 7 Dec, prices are a draft)
 
 Goal: on sale before New Year 2027, sold separately from Line Art and SVG2PES. Full
