@@ -14,22 +14,29 @@ from .analytics import compatibility, partners
 from .auto import AutoMixin
 from .backgrounds import pick_backgrounds, suggest_backgrounds
 from .botanical import build_botanical
+from .colorways import ColorwaysMixin
+from .drawing import DrawingMixin
 from .colour import rgb_to_lab
 from . import config
 from .config import (CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
     MOTIF_SIZES, OUTPUT_DIR, PREVIEW_PX, RADIAL, RESULTS, SETTINGS_FILE, SPACING_RANGE,
     TILINGS, WALLPAPER, WALLPAPER_SHOWN)
 from .creative_fabrica import luminance
+from .defects import defect_layout, defect_mode, repair
 from .describe import describe
+from .reference import (LIKENESS_POINTS, analyse, describe_reference, load_picture,
+                        reference_style, unlikeness)
 from .exports import ExportsMixin
-from .hero_collection import (CHECK_KINDS, GEO_KINDS, HERO_KINDS, HERO_LABELS, PIECES,
-    PIECE_LABELS, STRIPE_KINDS, collection_palette, geo_spec, melts)
+from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIECE_LABELS,
+                              SLOT_KINDS, collection_palette, geo_spec, melts,
+                              motif_coordinate)
 from .improve import improvable, improve
 from .layout import assign_roles
 from .marks import MarksMixin
 from .mosaic import score_mosaic, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
-from .placed import build_border, build_medallion, build_placement
+from .placed import (BLOCK_LATTICES, build_blocks, build_border, build_medallion,
+                     build_placement)
 from .render import png_bytes, render_result
 from .repeats import build_diagonal, build_grid
 from .scatter import build_fractal, build_ladder, build_scatter
@@ -39,7 +46,7 @@ from .structure import (LATTICES, MORRIS_WAVE, build_lattice, build_morris, buil
     build_trailing)
 
 
-class Composer(ExportsMixin, MarksMixin, AutoMixin):
+class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin):
     def __init__(self, root):
         self.root = root
         self.motifs = scan_folder(root)
@@ -107,6 +114,20 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
         self.by_index[index].size = size
         self.write_settings()
         return size
+
+    def edit(self, key):
+        """Edit step: open the Pattern UI editor on a result; returns its address."""
+        from .edit import hand_over
+        return hand_over(self.results[key], self.by_index, self.root)
+
+    def set_reference(self, picture):
+        """Measure a reference pattern picture (data URL) for the Reference layout."""
+        stats = analyse(load_picture(picture))
+        style, kind, rotation = reference_style(stats)
+        text = describe_reference(stats, style, kind, rotation)
+        self.reference = dict(stats=stats, style=style, kind=kind, rotation=rotation,
+                              text=text)
+        return dict(text=text)
 
     def fit(self, indices):
         """The Fit table: the selected motifs' pair scores, or with one motif
@@ -234,6 +255,26 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                 scored.append(run(build_diagonal(motifs, scale, density,
                                                  0.5 if columns else drop, c,
                                                  mirror if columns else None)))
+        elif style_name == 'blocks':
+            # one bouquet repeated: the best of every lattice, mirror variants drawn
+            kinds([(name, lambda rng, n=name: build_blocks(roles, rng, n, scale, rotation))
+                   for name in BLOCK_LATTICES], CANDIDATES // 4)
+        elif style_name == 'reference':
+            # the logic of a loaded pattern picture: its numbers as a style, and
+            # candidates lose points for being unlike it
+            ref = getattr(self, 'reference', None)
+            if not ref:
+                raise ValueError('Load a reference pattern first (Picture, under the layouts).')
+            config.STYLES['reference'] = ref['style']
+            rot = 'off' if rotation == 'off' else ref['rotation']
+            make = (grid() if ref['kind'] == 'grid'
+                    else scatter('reference', rot=rot))
+            for c in sorted((run(make(new_rng())) for _ in range(CANDIDATES)),
+                            key=lambda c: -c[0]):
+                unlike = LIKENESS_POINTS * unlikeness(c[5]['layout'], ref['stats'])
+                scored.append((c[0] - unlike, dict(c[1], unlike=round(unlike, 1))) + c[2:4]
+                              + (c[4], dict(c[5], reference=ref['text'])))
+            scored.sort(key=lambda c: -c[0])
         elif style_name == 'mirror':
             kinds([('mirror repeat', grid('mirror')),
                    ('mirror scatter', scatter('dense', 'mirror'))], CANDIDATES // 4)
@@ -277,9 +318,32 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                                 dict(extra, layout=layout, improved=score))
                 polished.append(f'{score:.0f}->{value:.0f}')
         if polished:
+            print(f'  improved {", ".join(polished)} ({time.time() - started:.1f}s)')
+        # defect check: accidental lines, holes and clumps, a repeat that shows;
+        # motifs are moved (or small ones added) until they are gone
+        fixed = []
+        for rank in range(min(RESULTS, len(scored))):
+            score, detail, items, tiling, kind, extra = scored[rank]
+            mode = defect_mode(extra.get('layout'), tiling)
+            if mode is None:
+                continue
+            layout = extra['layout']
+            new_items, defects, value, what = repair(
+                items, self.by_index, new_rng(), layout, mode == 'free',
+                seconds={'free': 0.8, 'fill': 0.3}.get(mode, 0))
+            if what:
+                fixed.append(f'{what} {score:.0f}->{value:.0f}')
+                unlike = detail.get('unlike', 0)        # Reference: kept
+                score, detail = value - unlike, score_layout(
+                    defect_layout(new_items, self.by_index, layout), self.by_index)[1]
+                if unlike:
+                    detail['unlike'] = unlike
+            scored[rank] = (score, detail, new_items, tiling, kind, dict(extra, defects=defects))
+        if fixed:
+            print(f'  defects fixed: {"; ".join(fixed)} ({time.time() - started:.1f}s)')
+        if polished or fixed:
             if not any(c[4] for c in scored[:RESULTS]):
                 scored[:RESULTS] = sorted(scored[:RESULTS], key=lambda c: -c[0])
-            print(f'  improved {", ".join(polished)} ({time.time() - started:.1f}s)')
         output = []
         notes = set()
         for rank, (score, detail, items, tiling, kind, extra) in enumerate(scored[:RESULTS]):
@@ -303,7 +367,8 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                           stroke_color=stroke_color((255, 255, 255), motifs, strokes['kind'])
                           if strokes else None, motifs=used,
                           mesh=random.getrandbits(31) if bg == 'mesh' else None,
-                          math=extra.get('math'), improved=extra.get('improved'))
+                          math=extra.get('math'), improved=extra.get('improved'),
+                          defects=extra.get('defects'), reference=extra.get('reference'))
             self.preview(result)
             self.results[key] = result
             kind_label = KIND_LABELS.get(kind, kind)
@@ -406,21 +471,13 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
             make = lambda rng: build_scatter(roles, hero_kind, rng, None, scale, rotation)
         hero = best(make, CANDIDATES // 3)
 
-        # blender: the simplest motif alone, small, tossed sparsely
-        simple = min(motifs, key=lambda m: m.complexity)
-        alone = {'hero': [simple], 'medium': [simple], 'filler': [simple]}
-        blender = best(lambda rng: build_scatter(alone, 'blender', rng, None, scale,
-                                                 'off' if rotation == 'off' else 'free'), 12)
-
         # trailing: the smaller motifs (the hero motifs too if nothing else) on vines
         rest = [m for m in motifs if m not in roles['hero']] or motifs
         trail = best(lambda rng: build_trailing(assign_roles(rest), rng, scale, rotation), 10)
 
         pieces = []
-        grounds = dict(hero=palette['tint'], blender=palette['light'],
-                       trailing=palette['light'])
-        for piece, (layout, score, detail) in (('hero', hero), ('blender', blender),
-                                               ('trailing', trail)):
+        grounds = dict(hero=palette['tint'], trailing=palette['light'])
+        for piece, (layout, score, detail) in (('hero', hero), ('trailing', trail)):
             ground = grounds[piece]
             # keep the motifs readable: fall back to a checked palette ground
             if melts(motifs, ground) >= 0.35:
@@ -450,31 +507,21 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                     items=items, background=tuple(ground), score=round(hero_score, 1),
                     detail=hero_detail, strokes=None, repeat='xy', tiling=None,
                     mesh=random.getrandbits(31) if bg == 'mesh' else None)))
-        for piece, kinds in (('geometric', GEO_KINDS), ('stripe', STRIPE_KINDS),
-                             ('check', CHECK_KINDS)):
-            kind = kinds[number % len(kinds)]
-            spec = geo_spec(piece, kind, palette, scale)
-            pieces.append((piece, kind, dict(items=[], background=tuple(palette['light']),
-                                             score=0.0, detail={}, strokes=None, repeat='xy',
-                                             tiling=None, geo=spec, mesh=None)))
+        turns = {slot: number % len(kinds) for slot, kinds in SLOT_KINDS.items()}
+        for slot, kinds in SLOT_KINDS.items():
+            kind = kinds[turns[slot]]
+            pieces.append((slot, kind, self.coordinate(slot, kind, motifs, palette, scale,
+                                                        rotation)))
         pieces.sort(key=lambda p: PIECES.index(p[0]))
 
         self.counter += 1
         collection_key = 'c' + str(self.counter)
-        output = []
-        for piece, kind, result in pieces:
-            self.counter += 1
-            key = str(self.counter)
-            result.update(style='collection_' + piece, kind=kind, piece=piece,
-                          background_name=piece, collection=collection_key)
-            self.preview(result)
-            self.results[key] = result
-            label = PIECE_LABELS[piece] + (f' · {kind}' if kind else '')
-            output.append(dict(id=key, score=round(result['score']), label=label,
-                               background=piece, repeat='xy', piece=piece))
+        output = [self.collection_piece(collection_key, piece, kind, result)
+                  for piece, kind, result in pieces]
         self.collections[collection_key] = dict(
             pieces=[o['id'] for o in output], palette=palette, hero=hero_kind,
-            motifs=[m.index for m in motifs])
+            motifs=[m.index for m in motifs], turns=turns,
+            options=dict(scale=scale, rotation=rotation))
         print(f'  collection {collection_key} ({HERO_LABELS[hero_kind]}) in '
               f'{time.time() - started:.1f}s')
         warning = ''
@@ -484,6 +531,58 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
         return dict(results=output, warning=warning, collection=collection_key,
                     palette=['#%02x%02x%02x' % tuple(palette[n])
                              for n in ('light', 'tint', 'main', 'dark', 'accent')])
+
+    def coordinate(self, slot, kind, motifs, palette, scale, rotation):
+        """One coordinate of a collection: drawn shapes or the motifs themselves."""
+        base = dict(score=0.0, detail={}, strokes=None, repeat='xy', tiling=None, mesh=None)
+        if kind == 'tossed':            # the simplest motif alone, small, tossed sparsely
+            simple = min(motifs, key=lambda m: m.complexity)
+            alone = {'hero': [simple], 'medium': [simple], 'filler': [simple]}
+            options = []
+            for _ in range(12):
+                layout = build_scatter(alone, 'blender', random.Random(random.getrandbits(48)),
+                                       None, scale, 'off' if rotation == 'off' else 'free')
+                options.append((score_layout(layout, self.by_index)[0], layout))
+            score, layout = max(options, key=lambda o: o[0])
+            ground = palette['light']
+            if melts(motifs, ground) >= 0.35:
+                ground = pick_backgrounds(motifs)[0][1]
+            return dict(base, items=layout.items, background=tuple(ground),
+                        score=round(score, 1))
+        if kind in MOTIF_KINDS:
+            items, spec, ground = motif_coordinate(kind, motifs, palette, scale,
+                                                   random.Random(random.getrandbits(48)),
+                                                   rotation)
+            return dict(base, items=items, background=tuple(ground), geo=spec)
+        return dict(base, items=[], background=tuple(palette['light']),
+                    geo=geo_spec(slot, kind, palette, scale))
+
+    def collection_piece(self, collection_key, piece, kind, result):
+        """Store a piece, render its preview; the card the browser shows."""
+        self.counter += 1
+        key = str(self.counter)
+        result.update(style='collection_' + piece, kind=kind, piece=piece,
+                      background_name=piece, collection=collection_key)
+        self.preview(result)
+        self.results[key] = result
+        label = PIECE_LABELS[piece] + (f' · {kind}' if kind else '')
+        return dict(id=key, score=round(result['score']), label=label, background=piece,
+                    repeat='xy', piece=piece, slot=piece in SLOT_KINDS)
+
+    def collection_next(self, collection_key, piece):
+        """The next variant of one coordinate of a collection."""
+        collection = self.collections[collection_key]
+        kinds = SLOT_KINDS[piece]
+        collection['turns'][piece] = (collection['turns'][piece] + 1) % len(kinds)
+        kind = kinds[collection['turns'][piece]]
+        motifs = [self.by_index[i] for i in collection['motifs']]
+        opts = collection['options']
+        result = self.coordinate(piece, kind, motifs, collection['palette'], opts['scale'],
+                                 opts['rotation'])
+        card = self.collection_piece(collection_key, piece, kind, result)
+        at = [self.results[k]['piece'] for k in collection['pieces']].index(piece)
+        collection['pieces'][at] = card['id']
+        return card
 
     def variants(self, key, colors=()):
         """The pattern on every background: none (transparent), the user's own

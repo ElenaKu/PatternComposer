@@ -101,25 +101,41 @@ Principles:
 
 ## From Pattern UI
 
-- [ ] Block layouts in automatic mode: one block (bouquet) repeated as half drop,
+- [x] Block layouts in automatic mode: one block (bouquet) repeated as half drop,
       brick or grid (PR #46).
-- [ ] Edit step: the Pattern UI editor opened on a chosen result (PR #46, #47).
+      Done in main: layout Blocks (Repeat group). The bouquet is a dense scatter in a
+      disc (radius 0.245 of the tile), 2 x 2 per tile, all alike / all mirrored / every
+      other column, row or checker mirrored; the best of each lattice by score. On 4
+      crane motifs: scores 77-79.
+- [x] Edit step: the Pattern UI editor opened on a chosen result (PR #46, #47).
+      Done in main: Edit button on an opened result starts the Pattern UI editor
+      (port 8769 or the next free one) with the result placed in it. SVG motifs only,
+      not on the website.
 
 ## Collection and companions
 
-- [ ] Coordinates made of the motifs (motif row, motif spot, silhouette check, tone on
+- [x] Coordinates made of the motifs (motif row, motif spot, silhouette check, tone on
       tone) and more geometric families: scales, paisley, honeycomb, wave, basket
       weave, golden dots (PR #48).
-- [ ] Several variants per coordinate (next variant button) and a choice of which
+      Done in main: blender tossed / tone on tone, stripe motif row, check motif spot /
+      silhouette check, geometric scales / honeycomb / wave / basket / golden dots /
+      paisley (all 19 coordinates checked on the cranes: todo-dec7/coordinates.png).
+- [x] Several variants per coordinate (next variant button) and a choice of which
       coordinates go into a collection (PR #48).
+      Done in main: on the collection board the circle arrow gives the next variant of a
+      coordinate, the tick leaves it out of Save collection (the hero always stays).
 
 ## Recolouring (later, after composition)
 
-- [ ] Better colours in Pattern UI: motif colours split into as many groups as the
+- [x] Better colours in Pattern UI: motif colours split into as many groups as the
       palette has colours, shades kept as lighter and darker steps instead of 4 flat
       colours (PR #49).
-- [ ] Palette from a reference picture: 5-7 colours with their shares, shown as a strip
+      Done in main: pc2/recolor.py (OKLab groups, lightness rank, shades as steps, kept
+      apart from the background), used by the editor and by Colorways.
+- [x] Palette from a reference picture: 5-7 colours with their shares, shown as a strip
       where one click removes a colour (PR #49).
+      Done in main: in the editor (From image) and in PatternComposer 2 (From picture in
+      the Backgrounds window: a strip, width = share, a click leaves a colour out).
 
 ## Website
 
@@ -150,26 +166,51 @@ motifs by itself; their strength is production work on a finished pattern.
 
 Colorways (confirmed, to be built):
 
-- [ ] Several colorways of the current pattern with the composition unchanged.
-- [ ] The colorways shown side by side so the user picks by eye, with as few settings
+- [x] Several colorways of the current pattern with the composition unchanged.
+      Done in main: Colorways button in the Backgrounds window of an opened pattern.
+      Every click adds six: presets (terracotta, sage, navy, nordic, blush, noir) and
+      colour-wheel harmonies (complement, triads, muted, night). SVG motifs stay vectors.
+      Picture: todo-dec7/colorways.png.
+- [x] The colorways shown side by side so the user picks by eye, with as few settings
       as possible.
-- [ ] Export of all chosen colorways in one go.
-- [ ] One colour mechanism, not two: check how colorways fit with My colours and with
+      Done: cards next to the backgrounds, x removes one; no settings.
+- [x] Export of all chosen colorways in one go.
+      Done: Save all saves every card left (PNG + SVG), file names end in the colorway.
+- [x] One colour mechanism, not two: check how colorways fit with My colours and with
       the palette from a reference picture (section Recolouring).
+      Done: one module (pc2/recolor.py) for the editor, Colorways and From picture; the
+      colorways are cards in the same window as the My colours backgrounds.
 
 Composition from a reference pattern (Elena wants it):
 
-- [ ] The user loads any pattern they like; the program measures its structure
+- [x] The user loads any pattern they like; the program measures its structure
       (rhythm, density, share of large and small elements) and composes a pattern with
       the same logic from the user's own motifs.
+      Done in main: layout Reference (Structure group) with Load picture. pc2/reference.py
+      finds the background colour, the drawn elements, paint share, three size groups
+      (k-means on the log size) with their shares, spacing irregularity (nearest-neighbour
+      distances; below 0.2 a grid), one direction or turned, the widest gap; these become
+      the layout's numbers and candidates lose up to 30 points for being unlike the
+      picture. The measurements are shown under every result.
 
 Defect check and automatic repair (Elena wants it):
 
-- [ ] Measure the three defects a designer looks for by eye: accidental lines (motif
+- [x] Measure the three defects a designer looks for by eye: accidental lines (motif
       centres lined up into "rails"), holes and clumps (uneven density), a repeat that
       shows (one motif that catches the eye and reveals the grid).
-- [ ] Move motifs until the defects are gone; show the numbers under the result.
+      Done in main: pc2/defects.py, a line "Defects: ..." under every result. Lines: most
+      large / medium centres within 0.012 of one line over a tile length, against what
+      chance gives (free layouts only; in a grid the lines are the structure). Holes:
+      widest empty circle against the layout's allowed gap. Clumps: densest spot of the
+      blurred paint against the mean (over 1.6x). Repeat shows: a motif with 2.5x the
+      eye-catch of the others (darkness, colour, size) that comes once or twice a tile.
+- [x] Move motifs until the defects are gone; show the numbers under the result.
       Works for every layout and every motif set.
+      Done in main: after Compose and Improve, the shown results are repaired: free layouts
+      move motifs off the line (or trade places), from a clump into the widest gap, shrink
+      a loud motif; ordered layouts (Grid, Blocks...) get small motifs in a too wide hole;
+      symmetries and drawn lines are only measured. The score may drop at most 1.5. On
+      Dense with the cranes 8 of 10 layouts with lines were cleaned in 1 s.
 
 Later:
 
@@ -190,10 +231,19 @@ mock-ups.
 
 Elena's example: she wants to draw the background by hand under a composed pattern.
 
-- [ ] Layers: the composed motifs on one layer, other layers above and below it (for
+- [x] Layers: the composed motifs on one layer, other layers above and below it (for
       example a hand-drawn background); show, hide and reorder a layer.
-- [ ] Drawing with the standard drawing tools in seamless mode: a stroke that crosses
+      Done in main: Draw button in the Backgrounds window opens a separate page
+      (/draw, pc2/draw.html): the composed motifs are one layer, own layers above and
+      below; show / hide, up / down, rename, add, delete; a ground colour that can be
+      switched off; undo / redo; the drawing is kept in the browser between visits.
+- [x] Drawing with the standard drawing tools in seamless mode: a stroke that crosses
       the tile edge continues on the opposite side, so whatever is drawn stays seamless.
+      Done in main: pen, line, rectangle, ellipse (outline or filled), colour, width,
+      opacity, erase. Every stroke is drawn nine times shifted by a tile and clipped, so
+      it comes back on the opposite side. Save SVG + PNG writes composed_patterns/drawn:
+      the strokes stay paths in Inkscape layers, the motifs stay vectors, plus the
+      drawing as JSON.
 - Decided 7 Dec: the drawing is vector. Strokes are stored as SVG paths and go into
   the exported SVG; Elena's aim is vectors.
 - Decided 7 Dec: the graphic editor (layers and drawing) is in effect a separate

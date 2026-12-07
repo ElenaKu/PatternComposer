@@ -161,9 +161,13 @@ Creative Fabrica / Adobe Stock sets."""
         return dict(path=str(folder), title=title, ai=ai,
                     note=note)
 
-    def save_collection(self, key):
-        """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette."""
-        collection = self.collections[key]
+    def save_collection(self, key, only=None):
+        """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette.
+        only: the pieces (hero, blender, ...) to keep; the hero always stays."""
+        collection = dict(self.collections[key])
+        if only is not None:
+            collection['pieces'] = [k for k in collection['pieces']
+                                    if self.results[k]['piece'] in set(only) | {'hero'}]
         out = self.root / OUTPUT_DIR / 'collections'
         stem = re.sub(r'[^\w-]+', '_', self.root.name).strip('_') or 'pattern'
         number = 1
@@ -251,6 +255,8 @@ Creative Fabrica / Adobe Stock sets."""
             bg = result['background']
             result['file_name'] = base['stem_name'] + (
                 '_%02x%02x%02x' % tuple(bg) if bg else '_transparent')
+            if result.get('colorway'):          # a colorway: its name too
+                result['file_name'] += '_' + re.sub(r'[^\w]+', '', result['colorway'])
         return result['file_name']
 
     def save_svg(self, key, scale=1.0):

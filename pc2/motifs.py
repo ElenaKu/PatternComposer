@@ -49,8 +49,11 @@ def strip_backdrop(root, layer=None, ink=None):
             for name, node in layers.items():
                 if name != layer:
                     parent.remove(node)
-            if ink and layer == 'outlines':
+            if isinstance(ink, str) and ink and layer == 'outlines':
                 recolour(layers['outlines'], ink)
+    if isinstance(ink, dict):           # a colorway: every colour repainted
+        from .recolor import map_colours
+        map_colours(root, ink)
     return removed
 
 
@@ -360,6 +363,17 @@ class Motif:
     def tuck(self):
         """'bottom' / 'top': that end must hide under another motif."""
         return self.mode if self.mode in ('bottom', 'top') else None
+
+    def svg_colours(self):
+        """The colours painted in the motif's SVG (its own layer only), cached."""
+        if getattr(self, '_colours', None) is None:
+            from .recolor import svg_colours
+            self._colours = []
+            if self.path.suffix.lower() == '.svg':
+                root = ET.fromstring(self.path.read_text(encoding='utf-8', errors='replace'))
+                strip_backdrop(root, self.layer)
+                self._colours = svg_colours(root)
+        return self._colours
 
     def load(self):
         if self.loaded:

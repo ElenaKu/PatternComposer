@@ -1,0 +1,118 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Draw · PatternComposer 2</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:13px system-ui,-apple-system,Segoe UI,sans-serif;color:#26221d;background:#f3f1ec;display:flex;height:100vh;overflow:hidden}
+#side{width:250px;background:#fff;border-right:1px solid #e4dfd6;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+h3{margin:0;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#8a8275}
+.tabs{display:flex;flex-wrap:wrap;gap:4px}.tab{padding:5px 9px;border:1px solid #d9d3c8;border-radius:7px;cursor:pointer;user-select:none}
+.tab.on{background:#26221d;color:#fff;border-color:#26221d}
+.row{display:flex;align-items:center;gap:6px}.row b{font-weight:500;width:52px;color:#5b544a}
+button{font:inherit;padding:6px 11px;border-radius:8px;border:1px solid #d9d3c8;background:#f6f3ee;cursor:pointer}
+button.main{background:#c4552b;color:#fff;border-color:#c4552b}
+#layers{display:flex;flex-direction:column;gap:4px}
+.layer{display:flex;align-items:center;gap:5px;padding:5px 6px;border:1px solid #e4dfd6;border-radius:8px;cursor:pointer}
+.layer.on{border-color:#c4552b;background:#fdf3ee}.layer .nm{flex:1;outline:none;min-width:0;overflow:hidden;white-space:nowrap}
+.layer i{font-style:normal;cursor:pointer;color:#7a7266;padding:0 2px}.layer.motifs .nm{color:#8a8275}
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#status{padding:8px 14px;color:#7a7266;min-height:34px}
+#wrap{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:0 14px 14px}
+svg#cv{background:#fff;box-shadow:0 1px 6px #0002;touch-action:none;max-width:100%;max-height:100%;aspect-ratio:1;height:100%}
+input[type=color]{width:34px;height:26px;padding:0;border:1px solid #d9d3c8;border-radius:6px;background:none}
+input[type=range]{flex:1}
+</style></head><body>
+<div id="side">
+ <h3>Tool</h3>
+ <div class="tabs" id="tools"><div class="tab on" data-t="pen" title="Freehand pen">Pen</div><div class="tab" data-t="line">Line</div><div class="tab" data-t="rect">Rect</div><div class="tab" data-t="ellipse">Ellipse</div><div class="tab" data-t="erase" title="Click a stroke of the active layer to delete it">Erase</div></div>
+ <div class="row"><b>Colour</b><input type="color" id="colour" value="#3e4a3d"><label><input type="checkbox" id="fill"> fill</label></div>
+ <div class="row"><b>Width</b><input type="range" id="width" min="1" max="60" value="6"><span id="widthv">6</span></div>
+ <div class="row"><b>Opacity</b><input type="range" id="opacity" min="0.1" max="1" step="0.05" value="1"></div>
+ <div class="row"><button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button></div>
+ <h3>Layers <span style="text-transform:none;letter-spacing:0">(top first)</span></h3>
+ <div id="layers"></div>
+ <div class="row"><button id="addlayer">+ Layer</button></div>
+ <div class="row"><b>Ground</b><input type="color" id="bg" value="#f6f1e7"><label><input type="checkbox" id="bgon" checked> on</label></div>
+ <div class="row"><label><input type="checkbox" id="fade" checked> fade the repeats</label></div>
+ <button class="main" id="save" title="SVG (strokes and motifs stay vectors) + PNG + the drawing, in composed_patterns/drawn">Save SVG + PNG</button>
+</div>
+<div id="main"><div id="status">Draw on the tile: a stroke that crosses an edge comes back on the opposite side, so the pattern stays seamless.</div>
+<div id="wrap"><svg id="cv" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-500 -500 2000 2000"></svg></div></div>
+<script>
+const T=1000,NS='http://www.w3.org/2000/svg',$=s=>document.querySelector(s);
+const id=new URLSearchParams(location.search).get('id')||'';
+const KEY='pc2draw_'+id;
+let state={layers:[{name:'Under the motifs',kind:'draw',visible:true,paths:[]},{name:'Motifs',kind:'motifs',visible:true},{name:'Layer 1',kind:'draw',visible:true,paths:[]}],bg:'#f6f1e7',bgOn:true};
+let active=2,tool='pen',hist=[],future=[],drawing=null;
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.layers)state=s;}catch(e){}
+active=state.layers.findIndex((l,i)=>l.kind==='draw'&&i>state.layers.findIndex(x=>x.kind==='motifs'));if(active<0)active=state.layers.findIndex(l=>l.kind==='draw');
+$('#bg').value=state.bg;$('#bgon').checked=state.bgOn;
+const status=t=>$('#status').textContent=t;
+function keep(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+function snapshot(){hist.push(JSON.stringify(state));if(hist.length>60)hist.shift();future=[];}
+function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.append(e);return e;}
+const SHIFTS=[];for(const dx of [-T,0,T])for(const dy of [-T,0,T])SHIFTS.push([dx,dy]);
+function pathEl(p,parent){return el('path',{d:p.d,fill:p.fill||'none',stroke:p.stroke||'none','stroke-width':p.width,'stroke-linecap':'round','stroke-linejoin':'round',opacity:p.opacity},parent);}
+function render(){const cv=$('#cv');cv.innerHTML='';
+ if(state.bgOn)el('rect',{x:-T,y:-T,width:3*T,height:3*T,fill:state.bg},cv);
+ state.layers.forEach((l,i)=>{if(!l.visible)return;const g=el('g',{},cv);
+  if(l.kind==='motifs'){SHIFTS.forEach(([dx,dy])=>el('image',{href:'/drawtile/'+id,x:dx,y:dy,width:T,height:T,preserveAspectRatio:'none'},g));return;}
+  const inner=el('g',{id:'L'+i},g);l.paths.forEach(p=>pathEl(p,inner));
+  if(i===active&&drawing&&drawing.d)pathEl(drawing,inner);
+  SHIFTS.forEach(([dx,dy])=>{if(dx||dy)el('use',{href:'#L'+i,transform:`translate(${dx} ${dy})`},g);});});
+ if($('#fade').checked)el('path',{d:`M${-T} ${-T}H${2*T}V${2*T}H${-T}Z M0 0V${T}H${T}V0Z`,fill:'#fff','fill-opacity':0.55,'fill-rule':'evenodd','pointer-events':'none'},cv);
+ el('rect',{x:0,y:0,width:T,height:T,fill:'none',stroke:'#c4552b','stroke-width':2,'stroke-dasharray':'8 6','pointer-events':'none'},cv);}
+function renderLayers(){const box=$('#layers');box.innerHTML='';
+ state.layers.map((l,i)=>[l,i]).reverse().forEach(([l,i])=>{const d=document.createElement('div');d.className='layer'+(i===active?' on':'')+(l.kind==='motifs'?' motifs':'');
+  d.innerHTML=`<i class="eye" title="Show / hide">${l.visible?'&#128065;':'&#8212;'}</i><span class="nm" ${l.kind==='draw'?'contenteditable':''}></span><i class="up" title="Up">&#8593;</i><i class="dn" title="Down">&#8595;</i>`+(l.kind==='draw'?'<i class="del" title="Delete this layer">&#215;</i>':'');
+  d.querySelector('.nm').textContent=l.name+(l.kind==='draw'?'':' (composed)');
+  d.onclick=()=>{if(l.kind==='draw'){active=i;renderLayers();}};
+  d.querySelector('.nm').onblur=e=>{if(l.kind==='draw'){l.name=e.target.textContent.trim()||l.name;keep();}};
+  d.querySelector('.eye').onclick=e=>{e.stopPropagation();snapshot();l.visible=!l.visible;changed();};
+  d.querySelector('.up').onclick=e=>{e.stopPropagation();move(i,1);};d.querySelector('.dn').onclick=e=>{e.stopPropagation();move(i,-1);};
+  const del=d.querySelector('.del');if(del)del.onclick=e=>{e.stopPropagation();if(state.layers.filter(x=>x.kind==='draw').length<=1)return;
+   snapshot();state.layers.splice(i,1);if(active>=state.layers.length||state.layers[active].kind!=='draw')active=state.layers.findIndex(x=>x.kind==='draw');changed();};
+  box.append(d);});}
+function move(i,dir){const j=i+dir;if(j<0||j>=state.layers.length)return;snapshot();
+ [state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];if(active===i)active=j;else if(active===j)active=i;changed();}
+function changed(){keep();render();renderLayers();}
+function pt(e){const m=$('#cv').getScreenCTM().inverse();const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m);return [p.x,p.y];}
+const r1=v=>Math.round(v*10)/10;
+function smooth(ps){if(ps.length<3)return `M${r1(ps[0][0])} ${r1(ps[0][1])}L${r1(ps.at(-1)[0])} ${r1(ps.at(-1)[1])}`;
+ let d=`M${r1(ps[0][0])} ${r1(ps[0][1])}`;for(let i=1;i<ps.length-1;i++){const [x,y]=ps[i],[nx,ny]=ps[i+1];d+=`Q${r1(x)} ${r1(y)} ${r1((x+nx)/2)} ${r1((y+ny)/2)}`;}
+ const [lx,ly]=ps.at(-1);return d+`L${r1(lx)} ${r1(ly)}`;}
+function shapeD(a,b){const [x0,y0]=a,[x1,y1]=b;
+ if(tool==='line')return `M${r1(x0)} ${r1(y0)}L${r1(x1)} ${r1(y1)}`;
+ if(tool==='rect')return `M${r1(x0)} ${r1(y0)}H${r1(x1)}V${r1(y1)}H${r1(x0)}Z`;
+ const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=Math.max(Math.abs(x1-x0)/2,0.5),ry=Math.max(Math.abs(y1-y0)/2,0.5);
+ return `M${r1(cx-rx)} ${r1(cy)}A${r1(rx)} ${r1(ry)} 0 1 0 ${r1(cx+rx)} ${r1(cy)}A${r1(rx)} ${r1(ry)} 0 1 0 ${r1(cx-rx)} ${r1(cy)}Z`;}
+function style(){const c=$('#colour').value,f=$('#fill').checked;
+ return {stroke:(f&&tool!=='line'&&tool!=='pen')?null:c,fill:(f&&tool!=='line')?c:null,width:+$('#width').value,opacity:+$('#opacity').value};}
+const cv=$('#cv');
+cv.addEventListener('pointerdown',e=>{if(active<0)return;const p=pt(e);
+ const sx=Math.floor(p[0]/T)*T,sy=Math.floor(p[1]/T)*T,q=[p[0]-sx,p[1]-sy];
+ if(tool==='erase'){const l=state.layers[active];const g=document.getElementById('L'+active);if(!g)return;
+  const paths=[...g.querySelectorAll('path')];
+  for(let k=paths.length-1;k>=0;k--){const pe=paths[k];const dp=new DOMPoint(q[0],q[1]);
+   if(pe.isPointInStroke(dp)||pe.isPointInFill(dp)){snapshot();l.paths.splice(k,1);changed();status('Stroke deleted.');return;}}
+  status('Nothing of the active layer here.');return;}
+ cv.setPointerCapture(e.pointerId);drawing=Object.assign({pts:[q],start:q,shift:[sx,sy]},style());});
+cv.addEventListener('pointermove',e=>{if(!drawing)return;const p=pt(e);const q=[p[0]-drawing.shift[0],p[1]-drawing.shift[1]];
+ if(tool==='pen'){const l=drawing.pts.at(-1);if(Math.hypot(q[0]-l[0],q[1]-l[1])<2.5)return;drawing.pts.push(q);drawing.d=smooth(drawing.pts)+(drawing.fill?'Z':'');}
+ else drawing.d=shapeD(drawing.start,q);render();});
+cv.addEventListener('pointerup',()=>{if(!drawing)return;const d=drawing;drawing=null;
+ if(d.d){snapshot();state.layers[active].paths.push({d:d.d,stroke:d.stroke,fill:d.fill,width:d.width,opacity:d.opacity});changed();}else render();});
+document.querySelectorAll('#tools .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tool=t.dataset.t;});
+$('#width').oninput=()=>$('#widthv').textContent=$('#width').value;
+function undo(){if(!hist.length)return;future.push(JSON.stringify(state));state=JSON.parse(hist.pop());if(active>=state.layers.length)active=state.layers.findIndex(x=>x.kind==='draw');changed();}
+function redo(){if(!future.length)return;hist.push(JSON.stringify(state));state=JSON.parse(future.pop());changed();}
+$('#undo').onclick=undo;$('#redo').onclick=redo;
+document.addEventListener('keydown',e=>{if(e.target.isContentEditable)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();}});
+$('#addlayer').onclick=()=>{snapshot();const n=state.layers.filter(x=>x.kind==='draw').length+1;state.layers.splice(active+1,0,{name:'Layer '+n,kind:'draw',visible:true,paths:[]});active=active+1;changed();};
+$('#bg').oninput=()=>{state.bg=$('#bg').value;keep();render();};$('#bgon').onchange=()=>{state.bgOn=$('#bgon').checked;keep();render();};
+$('#fade').onchange=render;
+$('#save').onclick=async()=>{const b=$('#save');b.disabled=true;b.textContent='Saving...';
+ try{const r=await fetch('/api/draw_save',{method:'POST',body:JSON.stringify({id,background:state.bgOn?state.bg:null,layers:state.layers})});const d=await r.json();
+  status(d.error||('Saved: '+d.path+' (+ PNG and the drawing as JSON)'));}catch(err){status(err.message);}
+ b.disabled=false;b.textContent='Save SVG + PNG';};
+if(!id)status('Open Draw from a pattern in PatternComposer 2 (the Draw button in its Backgrounds window).');
+changed();
+</script></body></html>

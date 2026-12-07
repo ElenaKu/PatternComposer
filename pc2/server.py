@@ -28,6 +28,7 @@ from .structure import MORRIS_WAVE
 
 
 PAGE = (Path(__file__).with_name('page.html')).read_text(encoding='utf-8')
+DRAW_PAGE = (Path(__file__).with_name('draw.html')).read_text(encoding='utf-8')
 
 
 # The browser closed the connection (page reloaded, request cancelled, images
@@ -302,7 +303,13 @@ ROUTES = {
                                 else c.list_marks()),
     '/api/export_marks': lambda c, d: c.export_marks(
         int(d.get('index', 0)), hex_colors(d) if d.get('backgrounds') else None),
-    '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'])),
+    '/api/reference': lambda c, d: c.set_reference(str(d['picture'])),
+    '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
+    '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
+                                                            d.get('layers'))),
+    '/api/edit': lambda c, d: dict(url=c.edit(str(d['id']))),
+    '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'], d.get('pieces'))),
+    '/api/collection_next': lambda c, d: c.collection_next(str(d['id']), str(d['piece'])),
 }
 
 
@@ -358,6 +365,13 @@ def make_handler(visitors):
                         '@FOLDERPATH@', html_escape(root)).replace(
                         '@FOLDER@', html_escape(Path(root).name or root)),
                         'text/html; charset=utf-8')
+                elif self.path.split('?')[0] == '/draw' and not visitors.site:
+                    self.send(DRAW_PAGE.replace('@VERSION@', VERSION), 'text/html; charset=utf-8')
+                elif self.path.startswith('/drawtile/') and not visitors.site:
+                    key = self.path.split('/')[-1].split('?')[0]
+                    with composer.lock:
+                        tile = composer.drawing_tile(key)
+                    self.send(tile, 'image/png')
                 elif self.path.startswith('/download/') and visitors.site:
                     path = composer.downloads.get(self.path.split('/')[2])
                     if not path or not path.exists():
@@ -419,6 +433,10 @@ def make_handler(visitors):
                         answer = upload_motifs(composer, data.get('files', [])[:MAX_MOTIFS])
                     elif self.path.startswith('/api/auto') and visitors.site:
                         raise ValueError('Auto is not on the website yet.')
+                    elif self.path == '/api/draw_save' and visitors.site:
+                        raise ValueError('Drawing is not on the website yet.')
+                    elif self.path == '/api/edit' and visitors.site:
+                        raise ValueError('The editor is not on the website yet.')
                     elif self.path in ROUTES:
                         answer = ROUTES[self.path](composer, data)
                     else:

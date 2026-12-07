@@ -43,6 +43,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import PatternComposer as pc
+from pc2 import recolor
 
 HOST, PORT = '127.0.0.1', 8769
 SCHEME_DIR = Path(__file__).resolve().parent / 'schemes'
@@ -92,24 +93,36 @@ def palette_name(spec):
     return spec or 'original'
 
 
+def shares_render(m, px=120):
+    """The motif in its own colours, small: for its colour shares."""
+    x0, y0, x1, y1 = m.bbox
+    w, h = max(x1 - x0, 1e-6), max(y1 - y0, 1e-6)
+    k = px / max(w, h)
+    return pc.render_rgba(
+        f'<svg xmlns="{pc.SVG_NS}" xmlns:xlink="{pc.XLINK_NS}" width="{max(1, round(w * k))}" '
+        f'height="{max(1, round(h * k))}" viewBox="{x0:g} {y0:g} {w:g} {h:g}">'
+        f'<defs>{m.defs_markup or ""}</defs>{m.body_markup}</svg>')
+
+
 def palette_of(spec, background, motifs, remap=None):
     """Palette spec = built-in name or {'name', 'bg', 'colors'}; remap = {original: new}.
 
-    Motif colours go to palette colours by lightness rank, so the drawing keeps
-    its light-to-dark structure.
+    Motif colours go to the palette by hue families (patterncomposer.recolor):
+    every family one palette colour by its role and paint share, its shades
+    lighter and darker steps of that colour, kept apart from the background.
     """
+    colors, bg = [], None
     if isinstance(spec, dict):
         colors = [c for c in (pc.normalize_color(x) for x in spec.get('colors', [])) if c]
-        if colors:
-            all_colors = sorted({c for m in motifs for c in m.colors})
-            mapping = pc.palette_mapping(all_colors, colors)
-            bg = pc.normalize_color(spec.get('bg') or '') or '#f6f1e7'
-        else:
-            _, bg, mapping = pc.choose_palettes(['original'], motifs, spec.get('bg') or None)[0]
+        bg = pc.normalize_color(spec.get('bg') or '') or '#f6f1e7'
+    elif spec in pc.PALETTES:
+        bg, colors = pc.PALETTES[spec]
+    if colors:
+        all_colors = sorted({c for m in motifs for c in m.colors})
+        shares = recolor.colour_shares(motifs, shares_render, pc.normalize_color)
+        mapping = recolor.family_mapping(all_colors, shares, colors, background or bg)
     else:
-        choice = (pc.choose_palettes([spec or 'original'], motifs, background or None)
-                  or pc.choose_palettes(['original'], motifs, background or None))
-        _, bg, mapping = choice[0]
+        _, bg, mapping = pc.choose_palettes(['original'], motifs, background or None)[0]
     mapping = dict(mapping)
     for src, dst in (remap or {}).items():
         src, dst = pc.normalize_color(src), pc.normalize_color(dst)
@@ -440,22 +453,10 @@ def extract_palette(body):
     if ',' in data:
         data = data.split(',', 1)[1]
     image = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
-    image.thumbnail((240, 240))
     n = max(3, min(10, int(body.get('count', 6))))
-    quant = image.quantize(colors=n + 6, method=Image.Quantize.MEDIANCUT)
-    pal = quant.getpalette()
-    groups = []
-    for count, index in sorted(quant.getcolors(), reverse=True):
-        rgb = tuple(pal[index * 3:index * 3 + 3])
-        for g in groups:
-            if sum((a - b) ** 2 for a, b in zip(g['rgb'], rgb)) < 30 ** 2:
-                g['count'] += count
-                break
-        else:
-            groups.append({'rgb': rgb, 'count': count})
-    groups.sort(key=lambda g: -g['count'])
-    hexes = ['#%02x%02x%02x' % g['rgb'] for g in groups[:n + 1]]
-    return {'bg': hexes[0], 'colors': hexes[1:] or hexes}
+    found = recolor.image_palette(image, n + 1)
+    hexes = [f['hex'] for f in found]
+    return {'bg': hexes[0], 'colors': hexes[1:] or hexes, 'found': found}
 
 
 # --------------------------------------------------------------------------
@@ -751,6 +752,20 @@ def save_scheme(body):
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
+def incoming(body):
+    """A pattern handed over by PatternComposer (Edit): its placements, once."""
+    data = STATE.pop('incoming', None)
+    if not data:
+        return {'placements': []}
+    ids = {str(Path(m.path)): m.index for m in STATE['motifs'] if getattr(m, 'path', None)}
+    out = []
+    for p in data['placements']:
+        index = ids.get(str(Path(p['path'])))
+        if index is not None:
+            out.append({k: v for k, v in p.items() if k != 'path'} | {'id': index})
+    return {'placements': out, 'missing': len(data['placements']) - len(out)}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -784,7 +799,8 @@ class Handler(BaseHTTPRequestHandler):
                    '/api/colors': colors, '/api/colorways': colorways,
                    '/api/extract': extract_palette, '/api/suggest_bg': suggest_background, '/api/save_palette': save_palette,
                    '/api/shape': add_shape,
-                   '/api/auto': auto, '/api/save': save, '/api/save_scheme': save_scheme}
+                   '/api/auto': auto, '/api/save': save, '/api/save_scheme': save_scheme,
+                   '/api/incoming': incoming}
         if self.path not in actions:
             return self.send(404, {'error': 'unknown action'})
         try:
@@ -1141,6 +1157,9 @@ async function load(){
     P=[];sel=-1;hist=[];future=[];autoLayouts=[];renderLayers();syncBlockUi();
     renderMotifs(); renderSchemes(); renderColour(); await loadMarkup(); applyScheme();
     status(`${motifs.length} motifs loaded. Pick a scheme, then drag motifs to adjust.`);
+    const inc=await api('/api/incoming',{});
+    if(inc.placements.length){snapshot();block.on=false;syncBlockUi();P=inc.placements;sel=-1;render();
+      status(`Pattern from PatternComposer: ${P.length} motifs. Drag, turn and scale them, then save.`+(inc.missing?` (${inc.missing} motifs not found here)`:''));}
   }catch(e){status(e.message)}
 }
 async function loadMarkup(){
@@ -1443,8 +1462,20 @@ function showDraft(colors,name,bg){
     <button id="draftUse" class="primary">Use</button></div>`;
   $('draftUse').onclick=()=>usePalette(draftPal);
 }
+function showFound(found){   // palette from a picture: a strip, width = share, click a colour to remove it
+  const draw=()=>{const total=found.reduce((a,f)=>a+f.share,0)||1;
+    $('draft').innerHTML=`<div class="strip" style="display:flex;height:34px;border-radius:6px;overflow:hidden;margin-top:6px">${found.map((f,i)=>
+      `<div data-i="${i}" title="${f.hex} \u00b7 ${Math.max(1,Math.round(f.share/total*100))}% \u00b7 ${f.role} (click to remove)" style="flex:${Math.max(f.share,0.05)};background:${f.hex};cursor:pointer;display:flex;align-items:flex-end;justify-content:center;font-size:9px;color:${lum(f.hex)>0.5?'#0008':'#fff9'}">${f.role==='background'?'bg':f.role==='accent'?'acc':''}</div>`).join('')}</div>
+      <div class="row" style="margin-top:6px"><span class="muted">${found.length} colours, roles from their shares</span><button id="draftUse" class="primary">Use</button></div>`;
+    $('draft').querySelectorAll('.strip div').forEach(d=>d.onclick=()=>{if(found.length<=2)return;found.splice(+d.dataset.i,1);
+      if(!found.some(f=>f.role==='background'))found[0].role='background';draw();});
+    $('draftUse').onclick=()=>{draftPal={name:'from_image',bg:found.find(f=>f.role==='background').hex,
+      colors:found.filter(f=>f.role!=='background').map(f=>f.hex)};usePalette(draftPal);};};
+  draw();
+}
 async function extract(dataUrl){
-  try{const j=await api('/api/extract',{image:dataUrl,count:+$('exN').value});showDraft(j.colors,'from_image',j.bg)}catch(e){status(e.message)}
+  try{const j=await api('/api/extract',{image:dataUrl,count:+$('exN').value});
+    if(j.found)showFound(j.found);else showDraft(j.colors,'from_image',j.bg)}catch(e){status(e.message)}
 }
 function parseText(t){
   try{const j=JSON.parse(t);const hx=j?.collection?.palette?.allHexCodes||j.allHexCodes||j.colors;

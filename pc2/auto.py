@@ -7,7 +7,7 @@ from .config import LAYOUTS, OUTPUT_DIR
 from .creative_fabrica import find_inkscape, numbered_folder
 
 
-AUTO_SKIP = ('border', 'medallion')       # Auto: allover patterns only
+AUTO_SKIP = ('border', 'medallion', 'reference')       # Auto: allover patterns only
 AUTO_SETS = 5                             # Auto "Best sets": how many sets
 AUTO_POOL = 40                            # ... chosen among this many motifs
 
