@@ -751,6 +751,20 @@ def save_scheme(body):
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
+def incoming(body):
+    """A pattern handed over by PatternComposer (Edit): its placements, once."""
+    data = STATE.pop('incoming', None)
+    if not data:
+        return {'placements': []}
+    ids = {str(Path(m.path)): m.index for m in STATE['motifs'] if getattr(m, 'path', None)}
+    out = []
+    for p in data['placements']:
+        index = ids.get(str(Path(p['path'])))
+        if index is not None:
+            out.append({k: v for k, v in p.items() if k != 'path'} | {'id': index})
+    return {'placements': out, 'missing': len(data['placements']) - len(out)}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -784,7 +798,8 @@ class Handler(BaseHTTPRequestHandler):
                    '/api/colors': colors, '/api/colorways': colorways,
                    '/api/extract': extract_palette, '/api/suggest_bg': suggest_background, '/api/save_palette': save_palette,
                    '/api/shape': add_shape,
-                   '/api/auto': auto, '/api/save': save, '/api/save_scheme': save_scheme}
+                   '/api/auto': auto, '/api/save': save, '/api/save_scheme': save_scheme,
+                   '/api/incoming': incoming}
         if self.path not in actions:
             return self.send(404, {'error': 'unknown action'})
         try:
@@ -1141,6 +1156,9 @@ async function load(){
     P=[];sel=-1;hist=[];future=[];autoLayouts=[];renderLayers();syncBlockUi();
     renderMotifs(); renderSchemes(); renderColour(); await loadMarkup(); applyScheme();
     status(`${motifs.length} motifs loaded. Pick a scheme, then drag motifs to adjust.`);
+    const inc=await api('/api/incoming',{});
+    if(inc.placements.length){snapshot();block.on=false;syncBlockUi();P=inc.placements;sel=-1;render();
+      status(`Pattern from PatternComposer: ${P.length} motifs. Drag, turn and scale them, then save.`+(inc.missing?` (${inc.missing} motifs not found here)`:''));}
   }catch(e){status(e.message)}
 }
 async function loadMarkup(){

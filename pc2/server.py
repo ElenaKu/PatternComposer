@@ -302,6 +302,7 @@ ROUTES = {
                                 else c.list_marks()),
     '/api/export_marks': lambda c, d: c.export_marks(
         int(d.get('index', 0)), hex_colors(d) if d.get('backgrounds') else None),
+    '/api/edit': lambda c, d: dict(url=c.edit(str(d['id']))),
     '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'])),
 }
 
@@ -419,6 +420,8 @@ def make_handler(visitors):
                         answer = upload_motifs(composer, data.get('files', [])[:MAX_MOTIFS])
                     elif self.path.startswith('/api/auto') and visitors.site:
                         raise ValueError('Auto is not on the website yet.')
+                    elif self.path == '/api/edit' and visitors.site:
+                        raise ValueError('The editor is not on the website yet.')
                     elif self.path in ROUTES:
                         answer = ROUTES[self.path](composer, data)
                     else:

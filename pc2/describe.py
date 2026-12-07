@@ -101,6 +101,15 @@ def _placement(result):
         if math_.get('mirror'):
             line += f"; every other {math_['mirror']} mirrored"
         return line + f"; motif size {math_['size']:.2f}"
+    if rule == 'blocks':
+        lattice = {'halfdrop': 'half drop', 'brick': 'half brick', 'grid': 'straight grid'}
+        alternate = {'none': 'all alike', 'mirror': 'all mirrored',
+                     'columns': 'every other column mirrored', 'rows': 'every other row mirrored',
+                     'checker': 'mirrored in a checker'}
+        return (f"Blocks: one bouquet of {math_['copies']} motifs (radius {math_['radius']:.2f}"
+                f" of the tile) repeated {math_['blocks']} times on a "
+                f"{lattice[math_['lattice']]}, {alternate[math_['alternate']]}; small motifs "
+                'in the gaps between the blocks')
     if rule == 'framework':
         return (f"Framework: {math_['kind']}, {math_['m']} across; one motif in each of "
                 f"{math_['cells']} cells" + (f", {math_['accents']} accents on the crossings"

@@ -101,9 +101,16 @@ Principles:
 
 ## From Pattern UI
 
-- [ ] Block layouts in automatic mode: one block (bouquet) repeated as half drop,
+- [x] Block layouts in automatic mode: one block (bouquet) repeated as half drop,
       brick or grid (PR #46).
-- [ ] Edit step: the Pattern UI editor opened on a chosen result (PR #46, #47).
+      Done in main: layout Blocks (Repeat group). The bouquet is a dense scatter in a
+      disc (radius 0.245 of the tile), 2 x 2 per tile, all alike / all mirrored / every
+      other column, row or checker mirrored; the best of each lattice by score. On 4
+      crane motifs: scores 77-79.
+- [x] Edit step: the Pattern UI editor opened on a chosen result (PR #46, #47).
+      Done in main: Edit button on an opened result starts the Pattern UI editor
+      (port 8769 or the next free one) with the result placed in it. SVG motifs only,
+      not on the website.
 
 ## Collection and companions
 

@@ -29,7 +29,8 @@ from .layout import assign_roles
 from .marks import MarksMixin
 from .mosaic import score_mosaic, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
-from .placed import build_border, build_medallion, build_placement
+from .placed import (BLOCK_LATTICES, build_blocks, build_border, build_medallion,
+                     build_placement)
 from .render import png_bytes, render_result
 from .repeats import build_diagonal, build_grid
 from .scatter import build_fractal, build_ladder, build_scatter
@@ -107,6 +108,11 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
         self.by_index[index].size = size
         self.write_settings()
         return size
+
+    def edit(self, key):
+        """Edit step: open the Pattern UI editor on a result; returns its address."""
+        from .edit import hand_over
+        return hand_over(self.results[key], self.by_index, self.root)
 
     def fit(self, indices):
         """The Fit table: the selected motifs' pair scores, or with one motif
@@ -234,6 +240,10 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin):
                 scored.append(run(build_diagonal(motifs, scale, density,
                                                  0.5 if columns else drop, c,
                                                  mirror if columns else None)))
+        elif style_name == 'blocks':
+            # one bouquet repeated: the best of every lattice, mirror variants drawn
+            kinds([(name, lambda rng, n=name: build_blocks(roles, rng, n, scale, rotation))
+                   for name in BLOCK_LATTICES], CANDIDATES // 4)
         elif style_name == 'mirror':
             kinds([('mirror repeat', grid('mirror')),
                    ('mirror scatter', scatter('dense', 'mirror'))], CANDIDATES // 4)
