@@ -81,7 +81,15 @@ TILINGS = {
     'square': (2.0, 2.0, 0.5),          # square kaleidoscope (p4m), 8 reflections
     'hexagon': (1.0, SQRT3, 0.72),      # hexagon kaleidoscope (p6m), 12 reflections
     'triangle': (3.0, SQRT3, 0.42),     # triangle kaleidoscope (p3m1), 6 reflections
+    # without mirrors: turns and glides only, so no kaleidoscope look
+    'p2': (1.0, 1.0, 0.70),             # half-turns
+    'p4': (1.0, 1.0, 0.90),             # quarter-turns about the cell centre and corners
+    'p3': (1.0, SQRT3, 0.72),           # third-turns on a hexagonal lattice
+    'p6': (1.0, SQRT3, 0.72),           # sixth-turns on a hexagonal lattice
+    'pg': (1.0, 1.0, 0.70),             # a glide: shifted half a cell and flipped
+    'pgg': (1.0, 1.0, 0.90),            # two crossing glides + half-turns
 }
+MIRROR_FREE = ('p2', 'p4', 'p3', 'p6', 'pg', 'pgg')
 # Symmetry layouts: whole motifs (never cut) repeated by turns / mirrors.
 # name: hero and medium size factor (more copies -> smaller motifs)
 SYMMETRIES = {

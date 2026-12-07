@@ -115,6 +115,12 @@ def png_bytes(image, **options):
 
 
 def render_result(result, motifs_by_index, width):
+    if result.get('vector_ground'):     # a drawn companion (pc2/companions.py)
+        from .companions import render_ground
+        ground = render_ground(result['vector_ground'], result['ground_hex'], width)
+        if not result.get('items'):
+            return ground
+        return render_tile(result['items'], motifs_by_index, ground, width)
     if result.get('geo'):
         ground = render_geo(result['geo'], width)
         if not result.get('items'):

@@ -18,7 +18,7 @@ from .colorways import ColorwaysMixin
 from .drawing import DrawingMixin
 from .colour import rgb_to_lab
 from . import config
-from .config import (CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
+from .config import (MIRROR_FREE, CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
     MOTIF_SIZES, OUTPUT_DIR, PREVIEW_PX, RADIAL, RESULTS, SETTINGS_FILE, SPACING_RANGE,
     TILINGS, WALLPAPER, WALLPAPER_SHOWN)
 from .creative_fabrica import luminance
@@ -33,7 +33,7 @@ from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIEC
 from .improve import improvable, improve
 from .layout import assign_roles
 from .marks import MarksMixin
-from .mosaic import score_mosaic, tile_mask
+from .mosaic import score_mosaic, sliver_share, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
 from .placed import (BLOCK_LATTICES, build_blocks, build_border, build_medallion,
                      build_placement)
@@ -206,16 +206,39 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
                 layout = build_scatter(roles, 'dense', new_rng(), None, scale, rotation)
                 sources.append((score_layout(layout, self.by_index)[0], layout))
             sources.sort(key=lambda c: -c[0])
+            # mirror-free tilings cut motifs at their seams: an airier source leaves
+            # room to lay every seam in the ground
+            airy = []
+            for _ in range(CANDIDATES // 4):
+                layout = build_scatter(roles, 'airy', new_rng(), None, scale, rotation)
+                airy.append((score_layout(layout, self.by_index)[0], layout))
+            airy.sort(key=lambda c: -c[0])
+            owns = {}
+            own = lambda layout: owns.setdefault(id(layout), sliver_share(layout.occupied))
             groups = []
-            for name in TILINGS:
+            angles = (0,) if rotation == 'off' else (0, 0, 15, 30, 45, 60, 75)
+            for name in TILINGS:        # mirror and mirror-free tilings: the score picks
                 group = []
-                for _ in range(16):
-                    layout = random.choice(sources[:4])[1]
+                free = name in MIRROR_FREE
+                for n in range(16):
+                    layout = random.choice((airy if free else sources)[:4])[1]
                     tiling = dict(name=name, ox=random.random(), oy=random.random(),
-                                  angle=0 if rotation == 'off' else
-                                  random.choice((0, 0, 15, 30, 45, 60, 75)))
-                    score, detail = score_mosaic(tile_mask(layout.occupied, tiling))
-                    group.append((score, detail, layout.items, tiling, name,
+                                  angle=random.choice(angles))
+                    if free:            # the piece whose seams cut the least paint
+                        tries = [dict(tiling, ox=random.random(), oy=random.random())
+                                 for _ in range(12)]
+                        tiling = min(tries, key=lambda t: tile_mask(
+                            layout.occupied, t, seams=True)[1])
+                    if n % 2:           # two pieces dealt by the orbits of the group
+                        second = self.second_piece(layout, tiling, angles)
+                        if second:
+                            tiling['pieces'] = [(tiling['ox'], tiling['oy'],
+                                                 tiling['angle']), second]
+                    mask, seam, top = tile_mask(layout.occupied, tiling, seams=True)
+                    score, detail = score_mosaic(mask, seam, top, 0.3 if free else 0.5,
+                                                 own(layout))
+                    label = name + (' · 2 pieces' if tiling.get('pieces') else '')
+                    group.append((score, detail, layout.items, tiling, label,
                                   dict(note=layout.note)))
                 groups.append(sorted(group, key=lambda c: -c[0]))
             best_of_each(groups)
@@ -531,6 +554,19 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         return dict(results=output, warning=warning, collection=collection_key,
                     palette=['#%02x%02x%02x' % tuple(palette[n])
                              for n in ('light', 'tint', 'main', 'dark', 'accent')])
+
+    def second_piece(self, layout, tiling, angles, tries=8):
+        """Another piece of the same scatter (so the colours match) with the same
+        density as the first, or None."""
+        first = tile_mask(layout.occupied, tiling).mean()
+        best = None
+        for _ in range(tries):
+            piece = (random.random(), random.random(), random.choice(angles))
+            other = dict(tiling, ox=piece[0], oy=piece[1], angle=piece[2])
+            gap = abs(tile_mask(layout.occupied, other).mean() - first)
+            if best is None or gap < best[0]:
+                best = (gap, piece)
+        return best[1] if best[0] < 0.06 else None
 
     def coordinate(self, slot, kind, motifs, palette, scale, rotation):
         """One coordinate of a collection: drawn shapes or the motifs themselves."""

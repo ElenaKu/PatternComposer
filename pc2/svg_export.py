@@ -277,7 +277,10 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
         body.append(f'<image width="{width}" height="{height}" '
                     f'xlink:href="{data_uri(image)}"/>')
     else:
-        if result.get('geo'):           # a drawn ground with motifs on it
+        if result.get('vector_ground'):     # a drawn companion
+            from .companions import ground_body
+            body.append(ground_body(result['vector_ground'], result['ground_hex'], tile))
+        elif result.get('geo'):         # a drawn ground with motifs on it
             body.append(svg_geo(result['geo'], tile))
         elif result['background'] is None:
             pass                        # motifs only: transparent

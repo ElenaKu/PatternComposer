@@ -1,0 +1,355 @@
+"""Companions matched to the hero: simple patterns picked from the motifs.
+
+Rule: contrast in shape, kinship in colour and scale.
+
+  family      from the measurements of the large motifs (analytics.measure):
+              round -> straight lines, long / directed -> dots and rings,
+              lacy -> solid areas, solid / heavy -> fine lines and speckle,
+              angular -> waves, arcs, soft spots
+  colours     the hero pattern's own colours, in its proportions (a colour with
+              30 % of the paint in the hero gets 30 % in the stripes)
+  scale       the repeat step is 0.618 or 0.382 of the large motif's size
+  hand        lines wobble a little and change width (periodic on the tile, so
+              still seamless); everything is SVG paths, so still vector
+
+The ground is drawn as SVG in tile units (T x T) inside a group that is
+repeated nine times and clipped to the tile.
+"""
+
+import io
+import math
+import random
+
+import numpy as np
+from PIL import Image
+
+from .colour import lch_to_rgb
+from .analytics import measure
+
+T = 1000.0
+GOLDEN = 0.618
+# family -> the trait that asks for it (shown under the companion)
+FAMILIES = {
+    'stripes': 'round', 'check': 'round', 'herringbone': 'round',
+    'dots': 'long', 'scales': 'long', 'rings': 'long',
+    'rhombuses': 'lacy', 'wide stripes': 'lacy', 'plain stripes': 'lacy',
+    'hatching': 'solid', 'thin grid': 'solid', 'speckle': 'solid',
+    'waves': 'angular', 'arcs': 'angular', 'soft spots': 'angular',
+    'motif dots': 'any',
+}
+TRAIT_TEXT = {'round': 'round motif -> straight lines', 'long': 'long, directed motif -> '
+              'dots and rings', 'lacy': 'lacy, thin motif -> solid colour areas',
+              'solid': 'solid, heavy motif -> fine lines and speckle',
+              'angular': 'angular motif -> waves, arcs, soft spots',
+              'any': 'an element of the motif itself instead of a dot'}
+
+
+def lab_to_rgb(lab):
+    L, a, b = lab
+    return lch_to_rgb(L, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360)
+
+
+def hexc(rgb):
+    return '#%02x%02x%02x' % tuple(int(v) for v in rgb)
+
+
+def traits(motifs):
+    """Strength 0..1 of every trait, from the large motifs' measurements."""
+    stats = [measure(m) for m in motifs]
+    mean = lambda k: float(np.mean([s[k] for s in stats]))
+    roundness, elong, lacy, fill = mean('roundness'), mean('elongation'), mean('lacy'), \
+        mean('fill')
+    return dict(round=roundness * (1 - elong), long=elong,
+                lacy=min(1.0, lacy * 2.5), solid=max(0.0, (fill - 0.35) * 2) * (1 - lacy),
+                angular=1 - roundness)
+
+
+def hero_colours(result, by_index, limit=4):
+    """[(rgb, share)] of the hero pattern's paint, largest first."""
+    found = []
+    for it in result['items']:
+        m = by_index[it['motif']]
+        for lab, share in measure(m)['palette']:
+            w = share * it.get('area', it['size'] ** 2)
+            for f in found:
+                if np.linalg.norm(np.array(f[0]) - lab) < 14:
+                    f[1] += w
+                    break
+            else:
+                found.append([list(lab), w])
+    found.sort(key=lambda f: -f[1])
+    found = found[:limit]
+    total = sum(f[1] for f in found) or 1
+    return [(lab_to_rgb(f[0]), f[1] / total) for f in found]
+
+
+def pick_families(motifs, count=3):
+    """[(family, trait)]: the fitting families, best first, one per trait at most
+    once the strongest trait has given two."""
+    t = traits(motifs)
+    order = sorted(t, key=lambda k: -t[k])
+    picks = []
+    first = [f for f, k in FAMILIES.items() if k == order[0]]
+    picks += [(f, order[0]) for f in first[:2]]
+    second = [f for f, k in FAMILIES.items() if k == order[1]]
+    picks.append((second[0], order[1]))
+    return picks[:count], t
+
+
+# --------------------------------------------------------------------------
+# drawing (all in tile units, periodic on the tile)
+# --------------------------------------------------------------------------
+class Pen:
+    """Hand-drawn lines: a periodic wobble of the centre line and of the width."""
+
+    def __init__(self, rng, wobble=1.0):
+        self.a = 4.0 * wobble
+        self.ph = [rng.uniform(0, 2 * math.pi) for _ in range(4)]
+
+    def off(self, x, y):
+        k = 2 * math.pi / T
+        return (self.a * math.sin(k * (3 * x + 2 * y) + self.ph[0])
+                + 0.6 * self.a * math.sin(k * (7 * y - 5 * x) + self.ph[1]),
+                self.a * math.sin(k * (2 * x - 3 * y) + self.ph[2])
+                + 0.6 * self.a * math.sin(k * (5 * x + 7 * y) + self.ph[3]))
+
+    def line(self, pts, width, colour, steps=None):
+        """A line through pts as a filled outline of varying width."""
+        dense = []
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            n = steps or max(2, int(math.hypot(x1 - x0, y1 - y0) / 12))
+            dense += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(n)]
+        dense.append(pts[-1])
+        moved = [(x + self.off(x, y)[0], y + self.off(x, y)[1]) for x, y in dense]
+        left, right = [], []
+        for i, (x, y) in enumerate(moved):
+            ax, ay = moved[max(0, i - 1)]
+            bx, by = moved[min(len(moved) - 1, i + 1)]
+            dx, dy = bx - ax, by - ay
+            d = math.hypot(dx, dy) or 1
+            nx, ny = -dy / d, dx / d
+            w = width / 2 * (1 + 0.22 * math.sin(2 * math.pi * (x + y) / T * 4 + self.ph[1]))
+            left.append((x + nx * w, y + ny * w))
+            right.append((x - nx * w, y - ny * w))
+        ring = left + right[::-1]
+        return (f'<path d="M{" L".join(f"{x:.1f} {y:.1f}" for x, y in ring)}Z" '
+                f'fill="{colour}"/>')
+
+    def shape(self, pts, colour):
+        """A filled polygon with wobbly edges."""
+        dense = []
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+            n = max(2, int(math.hypot(x1 - x0, y1 - y0) / 12))
+            dense += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(n)]
+        moved = [(x + self.off(x, y)[0], y + self.off(x, y)[1]) for x, y in dense]
+        return (f'<path d="M{" L".join(f"{x:.1f} {y:.1f}" for x, y in moved)}Z" '
+                f'fill="{colour}"/>')
+
+    def circle(self, cx, cy, r, colour, ring=None):
+        n = max(16, int(r))
+        pts = [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n))
+               for i in range(n)]
+        if ring:
+            return self.line(pts + pts[:1], ring, colour)
+        return self.shape(pts, colour)
+
+
+def bands(shares, period):
+    """Band widths for one period, in proportion to the colour shares."""
+    return [s * period for s in shares]
+
+
+def draw_family(family, colours, shares, step, rng, ground):
+    """SVG markup (tile units) of one family. colours: hex, largest share first."""
+    pen = Pen(rng)
+    m = max(2, int(round(T / step)))
+    s = T / m
+    if family not in ('stripes', 'wide stripes', 'plain stripes'):
+        colours = [x for x in colours if x != ground] or colours
+    c = colours + colours[:1] * 4
+    out = []
+    if family in ('stripes', 'wide stripes'):
+        widths = bands(shares, s * (3 if family == 'wide stripes' else 2))
+        period = sum(widths)
+        reps = int(round(T / period))
+        x = 0.0
+        for _ in range(reps):
+            for w, col in zip(widths, c):
+                if col != ground:
+                    if family == 'stripes':
+                        out.append(pen.line([(x + w / 2, -20), (x + w / 2, T + 20)], w * 0.86, col))
+                    else:
+                        out.append(pen.shape([(x, -20), (x + w, -20), (x + w, T + 20),
+                                              (x, T + 20)], col))
+                x += w * T / (period * reps)
+    elif family == 'check':
+        for k in range(m):
+            for col, w in ((c[0], s * 0.22), (c[1], s * 0.08)):
+                x = k * s + (s / 2 if col == c[1] else 0)
+                out.append(pen.line([(x, -20), (x, T + 20)], w, col).replace(
+                    '/>', ' fill-opacity="0.45"/>'))
+                out.append(pen.line([(-20, x), (T + 20, x)], w, col).replace(
+                    '/>', ' fill-opacity="0.45"/>'))
+    elif family == 'herringbone':
+        h = s / 2
+        for col_i in range(m * 2):
+            x0 = col_i * s / 2
+            for r in range(m * 2):
+                y = r * h
+                d = 1 if col_i % 2 else -1
+                out.append(pen.line([(x0 + 0.08 * s, y + (h if d > 0 else 0)),
+                                     (x0 + 0.42 * s, y + (0 if d > 0 else h))],
+                                    s * 0.09, c[r % 2]))
+    elif family in ('dots', 'soft spots'):
+        r = s * (0.17 if family == 'dots' else 0.26)
+        for i in range(m):
+            for j in range(m):
+                cx, cy = (i + 0.5) * s, (j + 0.5 + 0.5 * (i % 2)) * s
+                col = c[(i + j) % max(1, min(3, len(colours)))]
+                if family == 'soft spots':
+                    k = rng.uniform(0.8, 1.15)
+                    out.append(pen.circle(cx, cy % T, r * k, col).replace(
+                        '/>', ' fill-opacity="0.7"/>'))
+                else:
+                    out.append(pen.circle(cx, cy % T, r, col))
+    elif family == 'rings':
+        for i in range(m):
+            for j in range(m):
+                cx, cy = (i + 0.5) * s, (j + 0.5 * (i % 2)) * s
+                out.append(pen.circle(cx, cy % T, s * 0.3, c[(i + j) % 2], ring=s * 0.06))
+    elif family == 'scales':
+        for j in range(m * 2 + 1):
+            for i in range(m + 1):
+                cx = (i + 0.5 * (j % 2)) * s
+                cy = j * s / 2
+                pts = [(cx + s / 2 * math.cos(math.pi * t / 16),
+                        cy + s / 2 * math.sin(math.pi * t / 16)) for t in range(17)]
+                out.append(pen.line(pts, s * 0.07, c[j % 2]))
+    elif family == 'rhombuses':
+        for i in range(m):
+            for j in range(m):
+                cx, cy = (i + 0.5) * s, (j + 0.5) * s
+                h = s * 0.41
+                pts = [(cx, cy - h), (cx + h, cy), (cx, cy + h), (cx - h, cy)]
+                out.append(pen.shape(pts, c[(i + 2 * j) % 3]))
+    elif family == 'plain stripes':     # even horizontal bands: ground and one colour
+        for k in range(m):
+            y = k * s
+            out.append(pen.shape([(-20, y), (T + 20, y), (T + 20, y + s / 2),
+                                  (-20, y + s / 2)], c[1] if c[0] == ground else c[0]))
+    elif family == 'hatching':
+        gap = s / 2
+        n = int(round(2 * T / gap))
+        for k in range(-n, n):
+            x = k * T / int(round(T / gap))
+            out.append(pen.line([(x, -20), (x + T + 40, T + 20)], s * 0.035, c[0]))
+    elif family == 'thin grid':
+        for k in range(m):
+            out.append(pen.line([(k * s, -20), (k * s, T + 20)], s * 0.03, c[0]))
+            out.append(pen.line([(-20, k * s), (T + 20, k * s)], s * 0.03, c[0]))
+    elif family == 'speckle':
+        count = int(m * m * 6)
+        for _ in range(count):
+            out.append(pen.circle(rng.uniform(0, T), rng.uniform(0, T),
+                                  s * rng.uniform(0.025, 0.05), c[rng.randrange(min(3, len(colours)))]))
+    elif family == 'waves':
+        for j in range(m):
+            y0 = (j + 0.5) * s
+            pts = [(x, y0 + s * 0.18 * math.sin(2 * math.pi * x / T * m)) for x in
+                   np.linspace(-20, T + 20, 4 * m * 6)]
+            out.append(pen.line(pts, s * 0.08, c[j % 3]))
+    elif family == 'arcs':
+        for i in range(m):
+            for j in range(m):
+                x0, y0 = i * s, j * s
+                turn = rng.random() < 0.5
+                for cx, cy, a0 in (((x0, y0, 0), (x0 + s, y0 + s, 180)) if turn else
+                                   ((x0 + s, y0, 90), (x0, y0 + s, 270))):
+                    pts = [(cx + s / 2 * math.cos(math.radians(a0 + t * 90 / 12)),
+                            cy + s / 2 * math.sin(math.radians(a0 + t * 90 / 12)))
+                           for t in range(13)]
+                    out.append(pen.line(pts, s * 0.07, c[0]))
+    return '\n'.join(out)
+
+
+def ground_svg(markup, ground, px=None):
+    """A whole SVG document of a ground (nine copies, clipped to the tile)."""
+    size = f' width="{px}" height="{px}"' if px else ''
+    uses = ''.join(f'<use xlink:href="#cg" transform="translate({dx} {dy})"/>'
+                   for dx in (-T, 0, T) for dy in (-T, 0, T) if dx or dy)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/'
+            f'xlink"{size} viewBox="0 0 {T:g} {T:g}"><defs><clipPath id="ct"><rect width="'
+            f'{T:g}" height="{T:g}"/></clipPath></defs><g clip-path="url(#ct)"><rect width="'
+            f'{T:g}" height="{T:g}" fill="{ground}"/><g id="cg">{markup}</g>{uses}</g></svg>')
+
+
+def ground_body(markup, ground, tile):
+    """The ground inside another SVG (tile px units), for Save SVG."""
+    k = tile / T
+    uses = ''.join(f'<use xlink:href="#pc_cg" transform="translate({dx} {dy})"/>'
+                   for dx in (-T, 0, T) for dy in (-T, 0, T) if dx or dy)
+    return (f'<g transform="scale({k:g})"><rect width="{T:g}" height="{T:g}" '
+            f'fill="{ground}"/><g id="pc_cg">{markup}</g>{uses}</g>')
+
+
+def render_ground(markup, ground, width):
+    import resvg_py
+    svg = ground_svg(markup, ground, width)
+    try:
+        data = resvg_py.svg_to_bytes(svg_string=svg)
+    except TypeError:
+        data = resvg_py.svg_to_bytes(svg)
+    return Image.open(io.BytesIO(bytes(data))).convert('RGB')
+
+
+def motif_element(motif, colour, step):
+    """Items: the motif's silhouette on a half-drop lattice instead of a dot."""
+    from .layout import Layout
+    from .structure import equal_size
+    layout = Layout('grid')
+    m = max(2, int(round(1 / step)))
+    for c in range(m):
+        for r in range(m):
+            y = (r + 0.5 + 0.5 * (c % 2)) / m
+            layout.add(motif, 'filler', (c + 0.5) / m, y % 1.0,
+                       equal_size(motif, 0.5 / m, 0.72 / m), 0, (c + r) % 2 == 1, 0)
+            layout.items[-1]['tint'] = list(colour)
+    return layout.items
+
+
+def companions(result, by_index, motifs, ground, rng=None):
+    """[(family, rule text, result fields)]: three drawn companions of a hero
+    result and one made of a motif's silhouette."""
+    rng = rng or random.Random()
+    sizes = sorted((it['size'] for it in result['items']), reverse=True)
+    big = sizes[:max(1, len(sizes) // 4)]
+    hero_size = float(np.median(big))
+    large = [by_index[i] for i in dict.fromkeys(
+        it['motif'] for it in result['items'] if it['size'] >= big[-1])]
+    large = [by_index.get(getattr(m, 'source', m.index), m) for m in large] or motifs
+    families, t = pick_families(large)
+    colours = hero_colours(result, by_index)
+    ground_hex = hexc(ground)
+    out = []
+    for n, (family, trait) in enumerate(families):
+        ratio = GOLDEN if n % 2 == 0 else GOLDEN ** 2
+        step = max(0.06, min(0.5, hero_size * ratio)) * T
+        hexes = [hexc(rgb) for rgb, _ in colours]
+        shares = [share for _, share in colours]
+        if family in ('stripes', 'wide stripes', 'plain stripes'):
+            hexes, shares = [ground_hex] + hexes, [max(0.2, shares[0])] + shares
+            shares = [v / sum(shares) for v in shares]
+        markup = draw_family(family, hexes, shares, step, rng, ground_hex)
+        rule = (f"{family}: {TRAIT_TEXT[trait]} ({trait} {t[trait]:.2f}); colours in the "
+                f"hero's shares " + ', '.join(f'{h} {round(100 * v)}%'
+                                             for h, v in zip(hexes, shares))
+                + f"; step {step / T:.3f} = {ratio:.3f} x large motif {hero_size:.3f}")
+        out.append((family, rule, dict(items=[], vector_ground=markup, ground_hex=ground_hex)))
+    simple = min(large, key=lambda m: (measure(m)['roundness'] > 0.85, m.complexity))
+    step = max(0.08, min(0.5, hero_size * GOLDEN))
+    colour = colours[0][0] if colours else (90, 90, 90)
+    items = motif_element(simple, colour, step)
+    out.append(('motif element', f"motif element: {TRAIT_TEXT['any']} ({simple.name}); "
+                f"colour {hexc(colour)}, the hero's largest; step {step:.3f} = 0.618 x large "
+                f"motif {hero_size:.3f}", dict(items=items)))
+    return out

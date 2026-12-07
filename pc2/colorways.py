@@ -17,6 +17,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from .backgrounds import pick_backgrounds
+from .hero_collection import collection_palette
 from .recolor import family_mapping, image_palette, pixel_shares, shifted
 
 PRESETS = {                             # name: (background, motif colours)
@@ -189,4 +191,34 @@ class ColorwaysMixin:
                 bg, colors = e['bg'], e['colors']
                 mapping = family_mapping(colours, shares, colors, bg)
             cards.append(self.colorway(key, e['name'], mapping, bg))
+        return dict(variants=cards)
+
+    def companions(self, key):
+        """Companions of a result: simple patterns picked from its large motifs
+        (contrast in shape, kinship in colour and scale); one card each, the rule
+        that picked it shown under it."""
+        from .companions import companions
+        base = self.results[key]
+        motifs = [self.by_index[i] for i in base.get('motifs') or
+                  dict.fromkeys(it['motif'] for it in base['items'])]
+        if not base['items']:
+            raise ValueError('Companions follow the motifs of a pattern; this one has none.')
+        ground = base['background'] if base.get('background') is not None else \
+            collection_palette(motifs, pick_backgrounds(motifs))['light']
+        cards = []
+        for family, rule, fields in companions(base, self.by_index, motifs, tuple(ground)):
+            result = dict(base, **fields, background=tuple(ground), colorway=
+                          'companion_' + family.replace(' ', '_'), companion=rule,
+                          base=key, tiling=None, mesh=None, strokes=None, geo=None)
+            if not fields.get('vector_ground'):
+                result.pop('vector_ground', None)
+            for k in ('preview', 'file_name', 'suggested', 'variant_keys', 'colorway_turn',
+                      'defects', 'reference'):
+                result.pop(k, None)
+            self.preview(result)
+            self.counter += 1
+            new_key = f'{key}-cp{self.counter}'
+            self.results[new_key] = result
+            cards.append(dict(id=new_key, label=family, hex='#%02x%02x%02x' % tuple(int(v) for v in ground), colorway=True,
+                              rule=rule))
         return dict(variants=cards)
