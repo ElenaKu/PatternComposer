@@ -183,9 +183,15 @@ Colorways (confirmed, to be built):
 
 Composition from a reference pattern (Elena wants it):
 
-- [ ] The user loads any pattern they like; the program measures its structure
+- [x] The user loads any pattern they like; the program measures its structure
       (rhythm, density, share of large and small elements) and composes a pattern with
       the same logic from the user's own motifs.
+      Done in main: layout Reference (Structure group) with Load picture. pc2/reference.py
+      finds the background colour, the drawn elements, paint share, three size groups
+      (k-means on the log size) with their shares, spacing irregularity (nearest-neighbour
+      distances; below 0.2 a grid), one direction or turned, the widest gap; these become
+      the layout's numbers and candidates lose up to 30 points for being unlike the
+      picture. The measurements are shown under every result.
 
 Defect check and automatic repair (Elena wants it):
 

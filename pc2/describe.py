@@ -138,8 +138,9 @@ def _placement(result):
 def _score(result):
     detail = result.get('detail') or {}
     weights = MOSAIC_WEIGHTS if result.get('tiling') else WEIGHTS
-    lost = sorted(((weights.get(k, 0) * v, k) for k, v in detail.items()), reverse=True)
-    lost = [f'{name} {points:.1f}' for points, name in lost if points >= 0.5][:4]
+    lost = sorted(((weights.get(k, 1 if k == 'unlike' else 0) * v, k)
+                   for k, v in detail.items()), reverse=True)
+    lost = [f'{"unlike the reference" if name == "unlike" else name} {points:.1f}' for points, name in lost if points >= 0.5][:4]
     text = f"Score {result['score']:.0f} = 100" + ''.join(f' - {part}' for part in lost)
     if result.get('improved') is not None and round(result['improved']) < round(result['score']):
         text += f" (improved from {result['improved']:.0f})"
@@ -166,4 +167,5 @@ def describe(result, motifs_by_index):
         _angles(items),
         _placement(result),
         _score(result),
-    ] + ([describe_defects(result['defects'])] if result.get('defects') else [])
+    ] + ([result['reference']] if result.get('reference') else []) \
+      + ([describe_defects(result['defects'])] if result.get('defects') else [])

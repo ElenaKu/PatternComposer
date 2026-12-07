@@ -60,7 +60,7 @@ LAYOUTS = {
     'brick': 'Half brick', 'mirror': 'Mirror', 'diagonal': 'Diagonal',
     'columns': 'Columns', 'blocks': 'Blocks', 'symmetry': 'Symmetry',
     'mosaic': 'Mosaic', 'stripe': 'Stripe', 'lattice': 'Lattice',
-    'trailing': 'Trailing', 'morris': 'Morris', 'botanical': 'Botanical', 'border': 'Border', 'medallion': 'Medallion',
+    'trailing': 'Trailing', 'morris': 'Morris', 'reference': 'Reference', 'botanical': 'Botanical', 'border': 'Border', 'medallion': 'Medallion',
 }
 SQRT3 = math.sqrt(3.0)
 # golden ratio: the size step of the Fractal layout

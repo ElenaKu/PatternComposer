@@ -23,6 +23,8 @@ from .config import (CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
 from .creative_fabrica import luminance
 from .defects import defect_layout, defect_mode, repair
 from .describe import describe
+from .reference import (LIKENESS_POINTS, analyse, describe_reference, load_picture,
+                        reference_style, unlikeness)
 from .exports import ExportsMixin
 from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIECE_LABELS,
                               SLOT_KINDS, collection_palette, geo_spec, melts,
@@ -116,6 +118,15 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin):
         """Edit step: open the Pattern UI editor on a result; returns its address."""
         from .edit import hand_over
         return hand_over(self.results[key], self.by_index, self.root)
+
+    def set_reference(self, picture):
+        """Measure a reference pattern picture (data URL) for the Reference layout."""
+        stats = analyse(load_picture(picture))
+        style, kind, rotation = reference_style(stats)
+        text = describe_reference(stats, style, kind, rotation)
+        self.reference = dict(stats=stats, style=style, kind=kind, rotation=rotation,
+                              text=text)
+        return dict(text=text)
 
     def fit(self, indices):
         """The Fit table: the selected motifs' pair scores, or with one motif
@@ -247,6 +258,22 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin):
             # one bouquet repeated: the best of every lattice, mirror variants drawn
             kinds([(name, lambda rng, n=name: build_blocks(roles, rng, n, scale, rotation))
                    for name in BLOCK_LATTICES], CANDIDATES // 4)
+        elif style_name == 'reference':
+            # the logic of a loaded pattern picture: its numbers as a style, and
+            # candidates lose points for being unlike it
+            ref = getattr(self, 'reference', None)
+            if not ref:
+                raise ValueError('Load a reference pattern first (Picture, under the layouts).')
+            config.STYLES['reference'] = ref['style']
+            rot = 'off' if rotation == 'off' else ref['rotation']
+            make = (grid() if ref['kind'] == 'grid'
+                    else scatter('reference', rot=rot))
+            for c in sorted((run(make(new_rng())) for _ in range(CANDIDATES)),
+                            key=lambda c: -c[0]):
+                unlike = LIKENESS_POINTS * unlikeness(c[5]['layout'], ref['stats'])
+                scored.append((c[0] - unlike, dict(c[1], unlike=round(unlike, 1))) + c[2:4]
+                              + (c[4], dict(c[5], reference=ref['text'])))
+            scored.sort(key=lambda c: -c[0])
         elif style_name == 'mirror':
             kinds([('mirror repeat', grid('mirror')),
                    ('mirror scatter', scatter('dense', 'mirror'))], CANDIDATES // 4)
@@ -305,8 +332,11 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin):
                 seconds={'free': 0.8, 'fill': 0.3}.get(mode, 0))
             if what:
                 fixed.append(f'{what} {score:.0f}->{value:.0f}')
-                score, detail = value, score_layout(
+                unlike = detail.get('unlike', 0)        # Reference: kept
+                score, detail = value - unlike, score_layout(
                     defect_layout(new_items, self.by_index, layout), self.by_index)[1]
+                if unlike:
+                    detail['unlike'] = unlike
             scored[rank] = (score, detail, new_items, tiling, kind, dict(extra, defects=defects))
         if fixed:
             print(f'  defects fixed: {"; ".join(fixed)} ({time.time() - started:.1f}s)')
@@ -337,7 +367,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin):
                           if strokes else None, motifs=used,
                           mesh=random.getrandbits(31) if bg == 'mesh' else None,
                           math=extra.get('math'), improved=extra.get('improved'),
-                          defects=extra.get('defects'))
+                          defects=extra.get('defects'), reference=extra.get('reference'))
             self.preview(result)
             self.results[key] = result
             kind_label = KIND_LABELS.get(kind, kind)

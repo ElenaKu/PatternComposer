@@ -279,7 +279,10 @@ def defect_mode(layout, tiling=None):
         return None
     if layout.region is not None or layout.repeat != 'xy':
         return None                     # Border, Medallion single: placed designs
-    if improvable(layout):
+    if improvable(layout) or (
+            layout.style == 'reference' and (layout.math or {}).get('rule') == 'scatter'
+            and layout.symmetry is None and layout.strokes is None
+            and not any(it.get('tucked') for it in layout.items)):
         return 'free'
     if layout.strokes is None and not any(it.get('tucked') for it in layout.items) \
             and layout.symmetry is None:
