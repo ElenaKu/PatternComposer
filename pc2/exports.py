@@ -255,6 +255,8 @@ Creative Fabrica / Adobe Stock sets."""
             bg = result['background']
             result['file_name'] = base['stem_name'] + (
                 '_%02x%02x%02x' % tuple(bg) if bg else '_transparent')
+            if result.get('colorway'):          # a colorway: its name too
+                result['file_name'] += '_' + re.sub(r'[^\w]+', '', result['colorway'])
         return result['file_name']
 
     def save_svg(self, key, scale=1.0):

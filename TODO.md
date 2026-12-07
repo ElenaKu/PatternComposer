@@ -127,11 +127,15 @@ Principles:
 
 ## Recolouring (later, after composition)
 
-- [ ] Better colours in Pattern UI: motif colours split into as many groups as the
+- [x] Better colours in Pattern UI: motif colours split into as many groups as the
       palette has colours, shades kept as lighter and darker steps instead of 4 flat
       colours (PR #49).
-- [ ] Palette from a reference picture: 5-7 colours with their shares, shown as a strip
+      Done in main: pc2/recolor.py (OKLab groups, lightness rank, shades as steps, kept
+      apart from the background), used by the editor and by Colorways.
+- [x] Palette from a reference picture: 5-7 colours with their shares, shown as a strip
       where one click removes a colour (PR #49).
+      Done in main: in the editor (From image) and in PatternComposer 2 (From picture in
+      the Backgrounds window: a strip, width = share, a click leaves a colour out).
 
 ## Website
 
@@ -162,12 +166,20 @@ motifs by itself; their strength is production work on a finished pattern.
 
 Colorways (confirmed, to be built):
 
-- [ ] Several colorways of the current pattern with the composition unchanged.
-- [ ] The colorways shown side by side so the user picks by eye, with as few settings
+- [x] Several colorways of the current pattern with the composition unchanged.
+      Done in main: Colorways button in the Backgrounds window of an opened pattern.
+      Every click adds six: presets (terracotta, sage, navy, nordic, blush, noir) and
+      colour-wheel harmonies (complement, triads, muted, night). SVG motifs stay vectors.
+      Picture: todo-dec7/colorways.png.
+- [x] The colorways shown side by side so the user picks by eye, with as few settings
       as possible.
-- [ ] Export of all chosen colorways in one go.
-- [ ] One colour mechanism, not two: check how colorways fit with My colours and with
+      Done: cards next to the backgrounds, x removes one; no settings.
+- [x] Export of all chosen colorways in one go.
+      Done: Save all saves every card left (PNG + SVG), file names end in the colorway.
+- [x] One colour mechanism, not two: check how colorways fit with My colours and with
       the palette from a reference picture (section Recolouring).
+      Done: one module (pc2/recolor.py) for the editor, Colorways and From picture; the
+      colorways are cards in the same window as the My colours backgrounds.
 
 Composition from a reference pattern (Elena wants it):
 
