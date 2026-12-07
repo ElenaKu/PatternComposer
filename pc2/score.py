@@ -14,7 +14,7 @@ from .torus import free_distance, torus_delta, wrap_blur
 WEIGHTS = dict(holes=22, tracking=18, density=18, twins=10, colour=8,
                hero_spread=8, hero_rows=6, coverage=6, hierarchy=4, repeats=10, balance=6,
                harmony=4, proportion=4)
-MOSAIC_WEIGHTS = dict(slivers=40, holes=25, density=20, coverage=15)
+MOSAIC_WEIGHTS = dict(slivers=40, holes=25, density=20, coverage=15, seam=20, repeats=6)
 
 
 def score_layout(layout, motifs_by_index):

@@ -77,8 +77,22 @@ def _placement(result):
         return (f'Symmetry: {SYMMETRY_TEXT[kind]}; large by best of 60 spots, medium into '
                 'the widest gaps, small into the holes, each with all its copies')
     if style == 'mosaic' and kind:
-        return (f'Kaleidoscope ({kind}): a piece of a Dense scatter mirrored over the plane, '
-                f"turned {(result.get('tiling') or {}).get('angle', 0)}°")
+        tiling = result.get('tiling') or {}
+        name = tiling.get('name', kind)
+        pieces = len(tiling.get('pieces') or [0])
+        how = MOSAIC_TEXT.get(name)
+        text = (f'Mosaic ({name}): a piece of a Dense scatter {how}' if how else
+                f'Kaleidoscope ({name}): a piece of a Dense scatter mirrored over the plane')
+        text += f", turned {tiling.get('angle', 0)}°"
+        if pieces > 1:
+            text += (f'; {pieces} pieces of the same scatter with the same density, '
+                     'dealt to the cell copies by the group element that makes them, '
+                     'so the tile stays exactly periodic')
+        seam = (result.get('detail') or {}).get('seam')
+        if name in MOSAIC_TEXT or pieces > 1:
+            text += (f'; seams through paint {round(50 * (seam or 0))}% '
+                     '(a cut motif shows at a seam; picked so seams run in the ground)')
+        return text
     if style in SCATTER_STYLES:
         hole = STYLES.get(style, STYLES['dense'])['hole'] * 0.75
         return ('Placement: large by best of 60 random spots (farthest from the others); '
@@ -133,6 +147,14 @@ def _placement(result):
     if style == 'medallion':
         return f'Medallion: radial symmetry about the centre ({KIND_LABELS.get(kind, kind)})'
     return 'Placement: ordered lattice, positions set by the repeat'
+
+
+MOSAIC_TEXT = {
+    'p2': 'turned by half-turns, no mirror', 'p4': 'turned by quarter-turns, no mirror',
+    'p3': 'turned by third-turns on a hexagonal lattice, no mirror',
+    'p6': 'turned by sixth-turns on a hexagonal lattice, no mirror',
+    'pg': 'repeated by a glide (shifted half a cell and flipped), no mirror line',
+    'pgg': 'repeated by two crossing glides and half-turns, no mirror line'}
 
 
 def _score(result):

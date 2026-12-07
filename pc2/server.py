@@ -308,6 +308,7 @@ ROUTES = {
     '/api/reference': lambda c, d: c.set_reference(str(d['picture'])),
     '/api/colorway_settings': lambda c, d: c.colorway_settings(
         d.get('entries'), keep=not getattr(c, 'site', False), reset=bool(d.get('reset'))),
+    '/api/companions': lambda c, d: c.companions(str(d['id'])),
     '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
                                                             d.get('layers'))),

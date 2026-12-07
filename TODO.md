@@ -267,13 +267,20 @@ Suggested order: 1, 3, 5, then 6, 4, 2 (2 is the largest piece of work).
 
 1. Symmetries without mirrors
 
-- [ ] Mosaic tilings built from rotations and glides only: p2, p3, p4, p6, pg, pgg.
+- [x] Mosaic tilings built from rotations and glides only: p2, p3, p4, p6, pg, pgg.
       No mirror axis, so no kaleidoscope look; the result reads as drawn, not reflected.
-- [ ] Seams: without a mirror the two sides of a cut do not match by themselves. Take
+      Done: fold_turns() in pc2/mosaic.py.
+- [x] Seams: without a mirror the two sides of a cut do not match by themselves. Take
       the piece from a seamless source so that the edges meet, or blend a narrow band
       along the seam; measure the seam visibility and show it under the result.
-- [ ] Mosaic tries mirror and mirror-free tilings in one Compose and the score picks;
-      no new setting.
+      Done: an airy source and the best of 12 piece positions so seams run in the
+      ground; "seams through paint N %" under the result, score term seam (20).
+      Typical 10-35 %; cut motifs still show at some seams (no blending yet).
+- [x] Mosaic tries mirror and mirror-free tilings in one Compose and the score picks;
+      no new setting. Done: 10 tilings x 16 candidates; on the cranes p4 85 and p3 72
+      next to hexagon 86 (/mnt/project-files/todo-dec7b/mosaic_mirror_free.png). Also
+      fixed: slivers now count only the pieces the cut makes (it was 1.5 = -60 for
+      every mosaic, scores were ~30, now 80-90).
 
 2. Warped lattice
 
@@ -289,14 +296,18 @@ Suggested order: 1, 3, 5, then 6, 4, 2 (2 is the largest piece of work).
 
 3. Several sources in one symmetry
 
-- [ ] Neighbouring cells take different pieces of the source (or of different sources)
+- [x] Neighbouring cells take different pieces of the source (or of different sources)
       while the symmetry stays the same, so the eye stops finding one repeated piece.
-- [ ] Rule for which cell gets which piece: by the orbits of the group, so the result
-      is still exactly periodic and seamless.
-- [ ] Pieces chosen so that they match in density and colour (use measure() from
-      pc2/analytics.py) and meet cleanly at the cell borders.
-- [ ] Score rule: the share of the tile covered by the most frequent piece, as the
+- [x] Rule for which cell gets which piece: by the orbits of the group, so the result
+      is still exactly periodic and seamless. Done: fold() also returns which group
+      element made each copy; copy % pieces picks the piece; half of the candidates
+      try 2 pieces (label "· 2 pieces").
+- [x] Pieces chosen so that they match in density and colour (use measure() from
+      pc2/analytics.py) and meet cleanly at the cell borders. Done: pieces of the same
+      scatter (same colours), coverage within 0.06; borders are scored by the seam term.
+- [x] Score rule: the share of the tile covered by the most frequent piece, as the
       "repeats" rule does for motifs.
+      Done: score term repeats (6 points at one piece, 0 at an even split).
 
 4. Scale hierarchy (mosaic inside a mosaic)
 
@@ -337,25 +348,36 @@ companions"); what is missing is the choice by the motif and the tie to the hero
 
 Rule: contrast in shape, kinship in colour and scale.
 
-- [ ] Pick the family from the motif measurements (measure() in pc2/analytics.py):
+- [x] Pick the family from the motif measurements (measure() in pc2/analytics.py):
       round motif -> straight lines (stripes, check, herringbone);
       long, directed motif -> dots, scales, rings;
       lacy, thin motif -> solid geometry with large colour areas;
       solid, heavy motif -> light hatching, thin grid, fine speckle;
       angular motif -> waves, arcs, soft spots.
       With several motifs, the measurements of the large ones decide.
-- [ ] Missing simple families added: herringbone, rings, hatching, thin grid, speckle,
-      arcs, rhombuses, plain stripes.
-- [ ] Proportions from the hero: stripe widths and colour areas follow the colour
+      Done (pc2/companions.py, button Companions in the Backgrounds window): the
+      motifs of the largest quarter of the hero's items decide; cranes -> angular 0.90
+      (waves, arcs) + lacy 0.43 (rhombuses); round flower test set -> round 0.61
+      (stripes, check) + solid (hatching).
+- [x] Missing simple families added: herringbone, rings, hatching, thin grid, speckle,
+      arcs, rhombuses, plain stripes. Done: 15 families drawn as vector paths
+      (/mnt/project-files/todo-dec7b/companion_families.png).
+- [x] Proportions from the hero: stripe widths and colour areas follow the colour
       shares of the hero pattern (30 % terracotta in the hero -> 30 % in the stripes).
-- [ ] Element from the motif: a petal or leaf taken out of the SVG instead of the
-      round dot; a rhombus or scale shaped by the motif silhouette.
-- [ ] Hand-drawn unevenness: slight wobble of the lines and varying width, so the
-      geometry suits drawn motifs. Still seamless, still vector.
-- [ ] Scale from the hero: the companion step is 0.618 or 0.382 of the hero motif size.
-- [ ] No choice for the user: the program shows two or three fitting families, already
+      Done: paint of every item x its motif's palette, close colours merged, top 4;
+      stripe widths follow the shares, the rule lists them (#221d29 29 %...).
+- [x] Element from the motif: a petal or leaf taken out of the SVG instead of the
+      round dot; a rhombus or scale shaped by the motif silhouette. Done as the 4th
+      card: the silhouette of the simplest non-round large motif on a half drop, in
+      the hero's largest colour (a single petal cut out of an SVG: not yet).
+- [x] Hand-drawn unevenness: slight wobble of the lines and varying width, so the
+      geometry suits drawn motifs. Still seamless, still vector. Done: wobble and
+      width change are sums of sines with whole periods per tile; 2x2 repeats checked.
+- [x] Scale from the hero: the companion step is 0.618 or 0.382 of the hero motif size.
+- [x] No choice for the user: the program shows two or three fitting families, already
       in the hero's colours and proportions; the rule that picked each one is shown
-      under it.
+      under it. Done: 3 drawn families + the motif element; the rule is the card's
+      tooltip and the status line.
 - [ ] Check on the cranes and on a round flower set; Elena says which pairs are good.
 
 ## Paid launch (dictated 7 Dec, prices are a draft)
