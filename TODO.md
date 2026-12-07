@@ -194,7 +194,8 @@ Elena's example: she wants to draw the background by hand under a composed patte
       example a hand-drawn background); show, hide and reorder a layer.
 - [ ] Drawing with the standard drawing tools in seamless mode: a stroke that crosses
       the tile edge continues on the opposite side, so whatever is drawn stays seamless.
-- [ ] Open question: are the drawn strokes vector (kept in the SVG) or raster (brush)?
+- Decided 7 Dec: the drawing is vector. Strokes are stored as SVG paths and go into
+  the exported SVG; Elena's aim is vectors.
 - [ ] Open question: how this stays within the principle of a small interface (a
       separate Draw step or tab rather than tools on the main page).
 
