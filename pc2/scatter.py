@@ -7,7 +7,7 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from .config import (FILLER_LIMIT, FRACTAL_LEVELS, GOLDEN, GRID, MAX_HIDDEN, R2,
+from .config import (FILLER_LIMIT, FRACTAL_LEVELS, GOLDEN, GRID, KALEIDO, MAX_HIDDEN, R2,
     SYMMETRY_SIZE, TIP_SHARE)
 from .layout import Layout, motif_orbit, orbit, pick_angle
 from .torus import free_distance, torus_delta, torus_dist, wrap_index
@@ -36,6 +36,8 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
     if symmetry:
         style['hero'] *= SYMMETRY_SIZE[symmetry]
         style['medium'] *= SYMMETRY_SIZE[symmetry]
+        if symmetry in KALEIDO:         # small cells: the small motifs shrink too
+            style['filler'] *= 1 / KALEIDO[symmetry][1] ** 0.5
     plain = symmetry is None and region is None and not centre and not any(
         m.tuck for pool in roles.values() for m in pool)
     rules = {k: rng.choice(v) for k, v in SCATTER_RULES.items()} if plain else None
@@ -92,6 +94,23 @@ def build_scatter(roles, style_name, rng, symmetry=None, scale=1.0, rotation='au
                 todo -= 1
                 break
             size *= 0.9
+    if symmetry in KALEIDO and hero_free and todo:
+        # a rosette: the first large motif close round a turn centre, pointing
+        # away from it, so its copies meet there (a mosaic of whole motifs)
+        n = KALEIDO[symmetry][1]
+        motif = next(source)
+        size = style['hero'] * jitter()
+        for r in np.linspace(0.3, 0.9, 13) * size:
+            theta = rng.randrange(0, 360, 15)
+            c, s_ = math.cos(math.radians(theta)), math.sin(math.radians(theta))
+            angle = 0 if motif.fixed or rotation == 'off' else \
+                round(math.degrees(math.atan2(-c, -s_))) % 360
+            x, y = (0.5 + r * n * c) / n, (0.5 + r * n * s_) / n
+            points = motif_orbit(motif, symmetry, x, y, angle, False, size, rotation)
+            if layout.orbit_fits(motif, round(size * GRID), points, margin_px):
+                layout.add_orbit(motif, 'hero', points, size, margin_px)
+                todo -= 1
+                break
     if rules and rules['heroes'] == 'golden':
         golden_heroes(layout, source, todo, style, rng, rotation, margin_px, jitter)
         todo = 0

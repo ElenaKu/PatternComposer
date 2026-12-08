@@ -135,6 +135,17 @@ WALLPAPER = {
     'p4g': _P4 + [_then(r, _MA) for r in _P4],
 }
 WALLPAPER_SIZE = {1: 1.0, 2: 1.0, 4: 0.8, 8: 0.62}
+# Mosaic of whole motifs (Elena, 8 Dec: the mosaic must not cut motifs): a mirror
+# group on a lattice of n x n cells per tile, every motif placed whole with all its
+# mirrored / turned copies, packed so that the copies meet into rosettes.
+# name -> (wallpaper group, cells per tile side)
+KALEIDO = {'kaleidoscope 8': ('p4m', 2), 'mirror 4': ('pmm', 2), 'diamond': ('cmm', 2),
+           'pinwheel': ('p4g', 2), 'turns 4': ('p4', 2), 'kaleidoscope 8 large': ('p4m', 1)}
+KALEIDO_TEXT = {'p4m': 'quarter-turns and mirrors: eight copies meet in a rosette',
+                'pmm': 'mirrors both ways: four copies meet at every crossing',
+                'cmm': 'mirrors both ways with every other cell shifted: diamonds',
+                'p4g': 'quarter-turns with mirrors between them: a woven pinwheel',
+                'p4': 'quarter-turns: four copies wheel round every centre'}
 WALLPAPER_TEXT = {
     'p1': 'shifts only', 'p2': 'half-turns', 'pm': 'mirrors in one direction',
     'pg': 'glide mirrors (mirror + half a step)', 'cm': 'mirrors, every other row shifted',
@@ -149,6 +160,8 @@ RADIAL = {'radial6': (6, False), 'mandala6': (6, True), 'mandala8': (8, True)}
 # size factor of every symmetry (Symmetry style ones above + the others)
 SYMMETRY_SIZE = dict(SYMMETRIES, twoway=1.0, radial6=0.62, mandala6=0.50, mandala8=0.42)
 SYMMETRY_SIZE.update({k: WALLPAPER_SIZE[len(v)] for k, v in WALLPAPER.items()})
+SYMMETRY_SIZE.update({k: WALLPAPER_SIZE[len(WALLPAPER[g])] / n ** 0.5
+                      for k, (g, n) in KALEIDO.items()})
 KIND_LABELS = {'radial6': 'radial 6', 'mandala6': 'mandala 6', 'mandala8': 'mandala 8',
                'halfdrop': 'half drop', 'brick': 'half brick'}
 ROLE_ORDER = {'filler': 0, 'medium': 1, 'hero': 2}

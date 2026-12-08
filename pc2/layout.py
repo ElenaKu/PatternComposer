@@ -7,7 +7,7 @@ import numpy as np
 from scipy import ndimage
 
 from . import config
-from .config import GRID, MAX_HIDDEN, RADIAL, ROLE_ORDER, STYLES, WALLPAPER
+from .config import GRID, KALEIDO, MAX_HIDDEN, RADIAL, ROLE_ORDER, STYLES, WALLPAPER
 from .torus import wrap_index
 
 
@@ -68,7 +68,17 @@ def orbit(symmetry, x, y, angle, flip, size):
     """All copies of one placement under the layout symmetry (whole motifs)."""
     points = [(x, y, angle, flip)]
     dx, dy = x - 0.5, y - 0.5
-    if symmetry in WALLPAPER:
+    if symmetry in KALEIDO:             # the group in one cell, the cell n x n times
+        group, n = KALEIDO[symmetry]
+        cx, cy = math.floor(x * n) % n, math.floor(y * n) % n
+        lx, ly = x * n - math.floor(x * n) - 0.5, y * n - math.floor(y * n) - 0.5
+        points = []
+        for op in WALLPAPER[group]:
+            u, v, a, f = op(lx, ly, angle, flip)
+            for i in range(n):
+                for j in range(n):
+                    points.append((((i + 0.5 + u) / n) % 1.0, ((j + 0.5 + v) / n) % 1.0, a, f))
+    elif symmetry in WALLPAPER:
         points = []
         for op in WALLPAPER[symmetry]:
             u, v, a, f = op(dx, dy, angle, flip)

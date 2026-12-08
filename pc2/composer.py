@@ -22,7 +22,7 @@ from .colour import rgb_to_lab
 from . import config
 from .config import (MIRROR_FREE, CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
     MOTIF_SIZES, OUTPUT_DIR, PREVIEW_PX, RADIAL, RESULTS, SETTINGS_FILE, SPACING_RANGE,
-    TILINGS, WALLPAPER, WALLPAPER_SHOWN)
+    TILINGS, WALLPAPER, WALLPAPER_SHOWN, KALEIDO)
 from .adobe_stock import lab_to_rgb_safe
 from .creative_fabrica import luminance
 from .describe import describe
@@ -269,54 +269,11 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
             return lambda rng: build_grid(roles, rng, scale, rotation, kind)
 
         if style_name == 'mosaic':
-            sources = []
-            for _ in range(CANDIDATES // 2):
-                layout = build_scatter(roles, 'dense', new_rng(), None, scale, rotation)
-                sources.append((score_layout(layout, self.by_index)[0], layout))
-            sources.sort(key=lambda c: -c[0])
-            # mirror-free tilings cut motifs at their seams: an airier source leaves
-            # room to lay every seam in the ground
-            airy = []
-            for _ in range(CANDIDATES // 4):
-                layout = build_scatter(roles, 'airy', new_rng(), None, scale, rotation)
-                airy.append((score_layout(layout, self.by_index)[0], layout))
-            airy.sort(key=lambda c: -c[0])
-            owns = {}
-            own = lambda layout: owns.setdefault(id(layout), sliver_share(layout.occupied))
-            groups = []
-            angles = (0,) if rotation == 'off' else (0, 0, 15, 30, 45, 60, 75)
-            for name in TILINGS:        # mirror and mirror-free tilings: the score picks
-                group = []
-                free = name in MIRROR_FREE
-                for n in range(16):
-                    layout = random.choice((airy if free else sources)[:4])[1]
-                    tiling = dict(name=name, ox=random.random(), oy=random.random(),
-                                  angle=random.choice(angles))
-                    if free:            # the piece whose seams cut the least paint
-                        tries = [dict(tiling, ox=random.random(), oy=random.random())
-                                 for _ in range(12)]
-                        tiling = min(tries, key=lambda t: tile_mask(
-                            layout.occupied, t, seams=True)[1])
-                    if n % 2:           # two pieces dealt by the orbits of the group
-                        second = self.second_piece(layout, tiling, angles)
-                        if second:
-                            tiling['pieces'] = [(tiling['ox'], tiling['oy'],
-                                                 tiling['angle']), second]
-                    mask, seam, top = tile_mask(layout.occupied, tiling, seams=True)
-                    score, detail = score_mosaic(mask, seam, top, 0.3 if free else 0.5,
-                                                 own(layout))
-                    label = name + (' · 2 pieces' if tiling.get('pieces') else '')
-                    group.append((score, detail, layout.items, tiling, label,
-                                  dict(note=layout.note)))
-                groups.append(sorted(group, key=lambda c: -c[0]))
-            groups.append(self.nested(sources, angles, own))
-            groups.append(self.hybrids(roles, sources, airy, angles, scale, rotation, own))
-            best_of_each(groups)
-            # the mosaic under motifs is another kind of print: always one of the six
-            hybrid = groups[-1][0]
-            if hybrid not in scored[:RESULTS]:
-                scored.remove(hybrid)
-                scored.insert(RESULTS - 1, hybrid)
+            # whole motifs only (Elena, 8 Dec: no cut motifs): mirror groups on a
+            # lattice of small cells, every motif with all its copies, packed close
+            # so the copies meet into rosettes (Mosaic from a picture still cuts it)
+            kinds([(name, scatter('dense', name))
+                   for name in KALEIDO], max(4, CANDIDATES // len(KALEIDO)))
         elif style_name == 'symmetry':
             # wallpaper groups: WALLPAPER_SHOWN of them per Compose, More the next ones
             names = list(WALLPAPER)
