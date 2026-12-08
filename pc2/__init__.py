@@ -13,6 +13,7 @@
   placed            Border, placement, Medallion
   score             quality score (the design rules)
   improve           Improve: polishing the shown scatters
+  polish            Improve + defect repair of the shown results, in worker processes
   analytics         Fit: motif measurements, pair scores, best sets
   motif_report      Analysis page: every motif in numbers, its companions and why
   backgrounds       backgrounds from the motif palette, mesh gradients
