@@ -91,6 +91,10 @@ Output (click a result, then "Save PNG"):
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
 
+Editing by hand: "Edit" on an opened pattern opens a page where a motif is clicked
+and then dragged, turned, resized, mirrored, replaced or deleted; the tile stays
+seamless, Save puts the change back into the pattern and its backgrounds.
+
 Debugging: "motif analysis" in the top line of the page opens a page with every
 motif of the folder measured (outline straight / curved, line thickness, symmetry,
 weight, colours) and the companions that go with it, with the numbers behind them.

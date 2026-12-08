@@ -27,7 +27,9 @@
   adobe_stock       Adobe Stock set
   composer          Composer: candidates -> score -> best six
   exports, marks, auto   the rest of Composer: saving, My collection, Auto
+  editor            Editor page: move, turn, resize, mirror, replace, delete a motif
   server            web server, website mode (--site), command line
   page.html         the browser page
   analysis.html     the Analysis page
+  editor.html       the Editor page
 """

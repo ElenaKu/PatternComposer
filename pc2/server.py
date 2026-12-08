@@ -24,6 +24,7 @@ from .backgrounds import suggest_backgrounds
 from .jobs import job_status, start_job
 from .composer import Composer
 from .swatches import palettes as swatch_palettes
+from . import editor
 from .config import DENSITY_RANGE, DROP_RANGE, PORT, ROTATIONS
 from .motif_report import analysis
 from .motifs import fit
@@ -36,6 +37,7 @@ PAGE = (Path(__file__).with_name('page.html')).read_text(encoding='utf-8')
 DRAW_PAGE = (Path(__file__).with_name('draw.html')).read_text(encoding='utf-8')
 COLORWAYS_PAGE = (Path(__file__).with_name('colorways.html')).read_text(encoding='utf-8')
 ANALYSIS_PAGE = (Path(__file__).with_name('analysis.html')).read_text(encoding='utf-8')
+EDITOR_PAGE = (Path(__file__).with_name('editor.html')).read_text(encoding='utf-8')
 
 
 # The browser closed the connection (page reloaded, request cancelled, images
@@ -320,7 +322,8 @@ ROUTES = {
     '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
                                                             d.get('layers'))),
-    '/api/edit': lambda c, d: dict(url=c.edit(str(d['id']))),
+    '/api/editor': lambda c, d: editor.load(c, str(d['id'])),
+    '/api/editor_save': lambda c, d: editor.save(c, str(d['id']), d.get('items', [])[:2000]),
     '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'], d.get('pieces'))),
     '/api/collection_next': lambda c, d: c.collection_next(str(d['id']), str(d['piece'])),
 }
@@ -394,6 +397,13 @@ def make_handler(visitors):
                         'text/html; charset=utf-8')
                 elif self.path.split('?')[0] == '/colorways':
                     self.send(COLORWAYS_PAGE, 'text/html; charset=utf-8')
+                elif self.path.split('?')[0] == '/editor':
+                    self.send(EDITOR_PAGE.replace('@VERSION@', VERSION),
+                              'text/html; charset=utf-8')
+                elif self.path.startswith('/motifimg/'):
+                    # no lock, like a thumbnail
+                    self.send(editor.motif_png(composer.by_index[int(self.path.split('/')[-1])]),
+                              'image/png')
                 elif self.path.split('?')[0] == '/analysis':
                     self.send(ANALYSIS_PAGE.replace('@VERSION@', VERSION),
                               'text/html; charset=utf-8')
@@ -485,8 +495,6 @@ def make_handler(visitors):
                         raise ValueError('Auto is not on the website yet.')
                     elif self.path == '/api/draw_save' and visitors.site:
                         raise ValueError('Drawing is not on the website yet.')
-                    elif self.path == '/api/edit' and visitors.site:
-                        raise ValueError('The editor is not on the website yet.')
                     elif self.path in ROUTES:
                         answer = ROUTES[self.path](composer, data)
                     else:
