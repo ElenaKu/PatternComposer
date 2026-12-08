@@ -233,7 +233,7 @@ def offer_download(composer, answer):
 
 
 DOWNLOADS = ('/api/save', '/api/save_svg', '/api/creative_fabrica', '/api/adobe_stock',
-             '/api/export_marks', '/api/save_collection')
+             '/api/export_marks', '/api/save_collection', '/api/export_collection')
 
 
 def hex_colors(data):
@@ -308,6 +308,8 @@ ROUTES = {
     '/api/save_svg': lambda c, d: dict(path=c.save_svg(d['id'], export_scale(d))),
     '/api/mark': lambda c, d: c.toggle_mark(str(d['id'])),
     '/api/unmark': lambda c, d: c.unmark(str(d['id'])),
+    '/api/marks_backgrounds': lambda c, d: c.marks_backgrounds(
+        [str(i) for i in d['ids']], d.get('colors') or ()),
     '/api/marks': lambda c, d: (dict(count=len(c.marks)) if d.get('count_only')
                                 else c.list_marks()),
     '/api/export_marks': lambda c, d: c.export_marks(
@@ -341,6 +343,8 @@ JOBS = {
     '/api/creative_fabrica': lambda c, d: lambda job: dict(
         path=c.creative_fabrica(str_ids(d), job)),
     '/api/adobe_stock': lambda c, d: lambda job: c.adobe_stock(str_ids(d), job),
+    '/api/export_collection': lambda c, d: lambda job: c.export_collection(
+        d['roles'], d.get('colors') or (), job),
 }
 
 
