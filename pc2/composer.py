@@ -16,6 +16,7 @@ from .backgrounds import pick_backgrounds, suggest_backgrounds
 from .botanical import build_botanical
 from .colorways import ColorwaysMixin
 from .drawing import DrawingMixin
+from .editing import EditorMixin
 from .colour import rgb_to_lab
 from . import config
 from .config import (MIRROR_FREE, CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
@@ -56,7 +57,8 @@ def role_letters(roles):
     return role_of
 
 
-class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin):
+class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin,
+               EditorMixin):
     def __init__(self, root):
         self.root = root
         self.motifs = scan_folder(root)
@@ -125,11 +127,6 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         self.by_index[index].size = size
         self.write_settings()
         return size
-
-    def edit(self, key):
-        """Edit step: open the Pattern UI editor on a result; returns its address."""
-        from .edit import hand_over
-        return hand_over(self.results[key], self.by_index, self.root)
 
     def set_reference(self, picture):
         """Measure a reference pattern picture (data URL) for the Reference layout."""
