@@ -116,16 +116,6 @@ def png_bytes(image, **options):
 
 
 def render_result(result, motifs_by_index, width):
-    if result.get('disc'):              # a hyperbolic kaleidoscope: one round picture
-        from .warp import disc_image
-        tile = render_result(dict(result, disc=None), motifs_by_index, min(width, 1600))
-        bg = tuple(result['background']) if result.get('background') else (250, 248, 244)
-        return disc_image(tile, width, result['disc']['p'], result['disc']['q'],
-                          background=bg)
-    if result.get('warp'):              # a formula laid over the finished tile
-        from .warp import warp_image
-        return warp_image(render_result(dict(result, warp=None), motifs_by_index, width),
-                          result['warp'])
     if result.get('vector_ground'):     # a drawn companion (pc2/companions.py)
         from .companions import render_ground
         ground = render_ground(result['vector_ground'], result['ground_hex'], width)

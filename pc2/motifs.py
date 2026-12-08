@@ -378,6 +378,7 @@ class Motif:
     def load(self):
         if self.loaded:
             return
+        self.stats = None               # a recoloured twin is measured afresh
         if self.path.suffix.lower() == '.svg':
             image = render_svg(self.path, MASTER_PX, layer=self.layer, ink=self.ink)
         else:

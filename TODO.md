@@ -284,23 +284,8 @@ Suggested order: 1, 3, 5, then 6, 4, 2 (2 is the largest piece of work).
 
 2. Warped lattice
 
-- [x] A conformal map applied on top of a finished mosaic: log-polar spiral, Droste
-      (picture inside itself), wave deformation. Pure formulas, no AI models.
-      Done: button Warp in the Backgrounds window (pc2/warp.py): wave, log-spiral
-      (turn k ln(r/R)) and Droste (ring repeated inwards, x0.42) on any result.
-- [x] Keep the tile seamless after the warp: only maps that are periodic on the tile,
-      or a warp built on the torus (pc2/torus.py).
-      Done: the wave has whole periods per tile; spiral and Droste act inside a disc
-      and are 0 at its edge (2x2 repeat checked).
-- [x] Hyperbolic tiling (Poincare disc, Escher's Circle Limit) as a single picture,
-      not a repeat: a separate export, marked as not seamless.
-      Done: 4th Warp card, {6,4} kaleidoscope (reflections into a pi/6, pi/4, pi/2
-      triangle), repeat none, file name _warp_disc.
-- [ ] SVG output: warp the path points (curves subdivided first), so vectors stay
-      vectors.
-      Not yet: a warped result is saved as one image inside the SVG.
-- [x] The formula and its numbers shown under the result.
-      Done: on every Warp card (tooltip) and in the status line.
+Removed 8 Dec: Elena did not like Warp (wave, spiral, Droste, hyperbolic disc, PR #76);
+the button and pc2/warp.py are gone. Not to be offered again unless she asks.
 
 3. Several sources in one symmetry
 
@@ -407,6 +392,9 @@ Rule: contrast in shape, kinship in colour and scale.
       in the hero's colours and proportions; the rule that picked each one is shown
       under it. Done: 3 drawn families + the motif element; the rule is the card's
       tooltip and the status line.
+- [x] Companions follow the background and the colorway (Elena, 8 Dec): the button
+      makes companions for every ticked background and colorway card, in its ground
+      and its colours; colours that would not show on the ground are left out.
 - [ ] Check on the cranes and on a round flower set; Elena says which pairs are good.
 
 ## Paid launch (dictated 7 Dec, prices are a draft)
