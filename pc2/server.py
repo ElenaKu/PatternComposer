@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+from .advice import advise
 from .backgrounds import suggest_backgrounds
 from .jobs import job_status, start_job
 from .composer import Composer
@@ -319,13 +320,14 @@ ROUTES = {
     '/api/edit': lambda c, d: dict(url=c.edit(str(d['id']))),
     '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'], d.get('pieces'))),
     '/api/collection_next': lambda c, d: c.collection_next(str(d['id']), str(d['piece'])),
+    '/api/advice': advise,
 }
 
 
 # exports that take the composer's lock themselves, only while they read or change
 # its state: the page stays usable while the files are drawn
 UNLOCKED = {'/api/save', '/api/save_svg', '/api/export_marks', '/api/auto_export',
-            '/api/save_collection'}
+            '/api/save_collection', '/api/advice'}
 
 # exports that run in the background (pc2/jobs.py): the answer is a job, the page
 # asks /api/job until it is finished
