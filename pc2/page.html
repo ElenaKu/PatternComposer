@@ -107,6 +107,16 @@ button:disabled{opacity:.45;cursor:default}
 #minebar,#varbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;background:#fff;padding:8px;border-radius:12px;box-shadow:0 2px 14px #0005}
 #advice{display:none;position:relative;margin:0 0 14px;padding:12px 34px 12px 14px;background:#fff;border:1px solid #e2dccf;border-left:4px solid #c2552d;border-radius:8px;white-space:pre-wrap;font-size:13px;max-width:900px}
 #advice.on{display:block}#advx{position:absolute;right:10px;top:6px;cursor:pointer;color:#7a7266;font-size:18px}#advt .small{color:#a39b8e;font-size:11px}
+
+/* website, variant A: motifs left, the chosen pattern large in the middle with the six results under it, layouts and settings right */
+body.site #side{width:260px;min-width:260px}body.site .thumbs{grid-template-columns:repeat(3,1fr)}
+body.site #right{width:360px;min-width:360px;background:#fff;border-left:1px solid #ddd8cf;overflow:auto}body.site #bar{border-bottom:0}
+body.site #main{display:flex;flex-direction:column;padding:14px 16px}
+#big{display:none}body.site #big.on{display:block;flex:1;min-height:240px;border-radius:10px;background-color:#fff;background-size:25% auto;box-shadow:0 1px 4px #0002;cursor:pointer;position:relative;margin-bottom:12px}
+#big.rx{background-repeat:repeat-x;background-position:center}#big.r0{background-size:contain;background-repeat:no-repeat;background-position:center}
+#big span{position:absolute;left:10px;top:10px;background:#fffd;border-radius:6px;padding:2px 8px;font-size:12px}#big i{position:absolute;right:10px;bottom:10px;background:#fffd;border-radius:6px;padding:2px 8px;font-size:12px;font-style:normal;color:#7a7266}
+body.site #cards:not(.board){grid-template-columns:repeat(6,1fr);gap:10px;flex:none}body.site #cards:not(.board) .info{display:none}
+body.site #cards:not(.board) .card span{display:none}body.site #cards:not(.board) .card.sel{outline:3px solid #c2552d;outline-offset:2px}
 </style></head><body>
 <div id="side"><div id="bar">
 <div style="font-size:11px;color:#a39b8e;margin:-4px 0 6px">PatternComposer 2 · @VERSION@ · <span id="mathsw" title="Show or hide the math lines under every result">math: on</span> · <span id="analysis" title="Motif analysis: a separate page with every motif of the folder measured (shape, weight, colours) and the companions that go with it, with the numbers they are picked by">motif analysis</span></div>
@@ -407,6 +417,20 @@ $('#adv').onclick=async()=>{if(!opened)return;const b=$('#adv'),box=$('#advice')
   if(d.error){t.textContent=d.error;return;}
   t.textContent=d.advice;const m=document.createElement('div');m.className='small';m.textContent='Gemini \u00b7 '+d.model;t.append(m);return;}};
 if(SITE){$('#edit').style.display='none';$('#draw').style.display='none';}
+if(SITE){document.body.classList.add('site');   // variant A
+ const right=document.createElement('div');right.id='right';right.append($('#bar'));document.body.append(right);
+ const big=document.createElement('div');big.id='big';big.innerHTML='<span></span><i>Click: backgrounds, colorways, downloads</i>';$('#cards').before(big);
+ let shown=null;
+ const pick=card=>{shown=card;$('#cards').querySelectorAll('.card.sel').forEach(c=>c.classList.remove('sel'));card.classList.add('sel');
+  big.className='on'+(card.classList.contains('rx')?' rx':'')+(card.classList.contains('r0')?' r0':'');
+  big.style.backgroundImage=card.style.backgroundImage;const l=card.querySelector('span');big.querySelector('span').textContent=l?l.textContent:'';};
+ // a result under the big one: a click shows it big; a click on the big one opens it
+ $('#cards').addEventListener('click',e=>{if($('#cards').classList.contains('board'))return;const card=e.target.closest('.card');
+  if(!card||e.target.closest('.star'))return;e.stopPropagation();pick(card);},true);
+ big.onclick=()=>{if(shown&&shown.onclick)shown.onclick();};
+ new MutationObserver(()=>{const first=$('#cards').querySelector('.card');
+  if(!first||$('#cards').classList.contains('board')){big.className='';shown=null;return;}
+  if(!shown||!$('#cards').contains(shown))pick(first);}).observe($('#cards'),{childList:true});}
 $('#draw').onclick=()=>{if(opened)window.open('/draw?id='+encodeURIComponent(opened.id),'_blank');};
 $('#edit').onclick=()=>{if(opened)window.open('/edit?id='+encodeURIComponent(opened.id),'_blank');};
 // the editor saved: show the new state of that pattern (its card and its backgrounds)
