@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 
-from .analytics import compatibility, partners
+from .analytics import compatibility, pair_score, partners
 from .auto import AutoMixin
 from .backgrounds import pick_backgrounds, suggest_backgrounds
 from .botanical import build_botanical
@@ -33,7 +33,7 @@ from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIEC
                               motif_coordinate)
 from .hybrid import HYBRID_TILINGS, build_skeleton
 from .improve import improvable, improve
-from .layout import assign_roles
+from .layout import assign_roles, role_rank
 from .marks import MarksMixin
 from .mosaic import score_mosaic, sliver_share, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
@@ -46,6 +46,15 @@ from .score import score_layout
 from .strokes import stroke_color
 from .structure import (LATTICES, MORRIS_WAVE, build_lattice, build_morris, build_stripe,
     build_trailing)
+
+
+def role_letters(roles):
+    """Which role each motif got (L large / M medium / S small), shown on its tile."""
+    role_of = {}
+    for role, letter in (('filler', 'S'), ('medium', 'M'), ('hero', 'L')):
+        for m in roles.get(role, []):
+            role_of[m.index] = letter
+    return role_of
 
 
 class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin):
@@ -199,10 +208,15 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
                 motifs.append(motif)
             except Exception as error:
                 print(f'  skipped {motif.path.name}: {error}')
+        if style_name == 'collection' and not indices:
+            motifs = self.auto_collection_motifs()
         if not motifs:
             raise ValueError('No usable motifs selected.')
         if style_name == 'collection':
-            return self.collection(motifs, scale, rotation, bg)
+            answer = self.collection(motifs, scale, rotation, bg)
+            if not indices:             # picked by the program: show which ones
+                answer['picked'] = [m.index for m in motifs]
+            return answer
         if style_name not in LAYOUTS:
             raise ValueError(f'unknown layout: {style_name}')
         roles = assign_roles(motifs)
@@ -465,12 +479,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
             if misfits:
                 warning = ('Does not fit the others well (Fit shows why): '
                            + ', '.join(f"{m['name']} ({m['score']:.0f})" for m in misfits))
-        # which role each selected motif got (L large / M medium / S small), shown on its tile
-        role_of = {}
-        for role, letter in (('filler', 'S'), ('medium', 'M'), ('hero', 'L')):
-            for m in roles.get(role, []):
-                role_of[m.index] = letter
-        return dict(results=output, warning=warning, roles=role_of)
+        return dict(results=output, warning=warning, roles=role_letters(roles))
 
     def preview(self, result):
         """The on-screen preview of a result (PNG bytes, kept in the result)."""
@@ -516,6 +525,50 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         result.pop('file_name', None)
         self.preview(result)
         return dict(id=key, ink=ink)
+
+    def auto_collection_motifs(self):
+        """Collection with nothing selected: the program picks the motifs from the
+        whole folder by their roles. One large motif (L) leads, a new one each
+        press; then 1 more large, 2 medium (M) and 2 small (S) that go best with it
+        (Fit pair score, plus a bonus for a word shared in the file names, e.g. the
+        same theme). Variants of one drawing (_v01 / _v02) count once."""
+        pool, seen = [], set()
+        for m in self.motifs:
+            if m.layer:
+                continue
+            stem = re.sub(r'_v\d+(_seed_\d+)?$', '', m.name)
+            if stem in seen:
+                continue
+            try:
+                m.load()
+            except Exception as error:
+                print(f'  skipped {m.path.name}: {error}')
+                continue
+            seen.add(stem)
+            pool.append(m)
+        if len(pool) < 3:
+            return pool
+        roles = assign_roles(pool)
+        large = role_rank(roles['hero'])
+        medium = [m for m in roles['medium'] if m not in large]
+        small = [m for m in roles['filler'] if m not in large and m not in medium]
+        lead = large[self.collection_count % len(large)]
+
+        def words(m):
+            return {w for w in re.split(r'[^a-z]+', m.name.lower()) if len(w) >= 4}
+        counts = {}
+        for m in pool:
+            for w in words(m):
+                counts[w] = counts.get(w, 0) + 1
+        theme = {w for w in words(lead) if counts[w] <= len(pool) / 2}
+
+        def fit(m):
+            return pair_score(lead, m)[0] + (15 if words(m) & theme else 0)
+        chosen = [lead]
+        for group, count in ((large, 1), (medium, 2), (small, 2)):
+            chosen += sorted((m for m in group if m not in chosen), key=fit, reverse=True)[:count]
+        print('  collection picked: ' + ', '.join(m.name for m in chosen))
+        return chosen
 
     def collection(self, motifs, scale=1.0, rotation='auto', bg='flat'):
         """One coordinated collection: a hero print with all the motifs, a tossed
@@ -608,6 +661,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
             warning = ('Some pieces keep marked motifs upright but cannot hide their ends'
                        ' (lattice, half drop and trailing layouts never do).')
         return dict(results=output, warning=warning, collection=collection_key,
+                    roles=role_letters(roles),
                     palette=['#%02x%02x%02x' % tuple(palette[n])
                              for n in ('light', 'tint', 'main', 'dark', 'accent')])
 
@@ -676,7 +730,7 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         """One coordinate of a collection: drawn shapes or the motifs themselves."""
         base = dict(score=0.0, detail={}, strokes=None, repeat='xy', tiling=None, mesh=None)
         if kind == 'tossed':            # the simplest motif alone, small, tossed sparsely
-            simple = min(motifs, key=lambda m: m.complexity)
+            simple = role_rank(motifs)[-1]
             alone = {'hero': [simple], 'medium': [simple], 'filler': [simple]}
             options = []
             for _ in range(12):
