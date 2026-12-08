@@ -184,10 +184,12 @@ def call(model, key, body):
         return None, (504, 'no answer in time')
 
 
-def ask_gemini(key, text, pictures, sleep=time.sleep):
+def ask_gemini(key, text, pictures, sleep=time.sleep, log=None):
     """The answer text of Gemini (raises ValueError with a readable reason).
     A busy model (503 high demand, 429 limit, 5xx) is tried again after a pause,
-    then the next model; a model the key cannot use (404) is skipped at once."""
+    then the next model; a model the key cannot use (404) is skipped at once.
+    log: a list that gets one line per request (shown in the page's debug box)."""
+    log = [] if log is None else log
     global working_model
     parts = [dict(text=text)] + [dict(inline_data=dict(mime_type='image/jpeg',
                                                        data=jpeg_b64(p))) for p in pictures]
@@ -199,7 +201,13 @@ def ask_gemini(key, text, pictures, sleep=time.sleep):
     started, busy, missing = time.monotonic(), [], []
     for model in models:
         for attempt in range(len(WAITS) + 1):
+            sent = time.monotonic()
             answer, failure = call(model, key, body)
+            line = (f'{time.strftime("%H:%M:%S")}  {model}  try {attempt + 1}  -> '
+                    + ('200 OK' if answer is not None else f'{failure[0]} {failure[1][:160]}')
+                    + f'  ({time.monotonic() - sent:.1f}s)')
+            log.append(line)
+            print('  Gemini:', line)
             if answer is not None:
                 break
             code, message = failure
@@ -218,6 +226,7 @@ def ask_gemini(key, text, pictures, sleep=time.sleep):
             if code == 429:
                 busy.append(f'{model} ({code})')
                 break
+            log.append(f'          wait {WAITS[attempt]}s, then try {model} again')
             sleep(WAITS[attempt])
         if answer is None:
             if time.monotonic() - started > BUDGET:
@@ -256,12 +265,18 @@ def advise(composer, data):
         if key_id not in composer.results:
             raise ValueError('Open a pattern first.')
         facts, pictures = gather(composer, key_id, [str(v) for v in data.get('variants', [])][:6])
+    log = [f'{len(pictures)} pictures, prompt {len(facts)} characters; models in order: '
+           + ', '.join(([os.environ['GEMINI_MODEL']] if os.environ.get('GEMINI_MODEL') else [])
+                       + list(MODELS))]
     try:
-        reply, model = ask_gemini(key, PROMPT.format(facts=facts, language=LANGUAGE), pictures)
+        reply, model = ask_gemini(key, PROMPT.format(facts=facts, language=LANGUAGE), pictures,
+                                  log=log)
+    except ValueError as error:
+        return dict(error=str(error), log=log)
     except KeyError as error:           # the key was refused: ask for another one
         if getattr(composer, 'site', False):
             composer.gemini_key = ''
         elif not os.environ.get('GEMINI_API_KEY'):
             forget_key()
-        return dict(need_key=True, error=f'Gemini did not accept the key: {error}')
-    return dict(advice=reply, model=model)
+        return dict(need_key=True, error=f'Gemini did not accept the key: {error}', log=log)
+    return dict(advice=reply, model=model, log=log)
