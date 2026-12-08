@@ -375,20 +375,23 @@ $('#saveall').onclick=async()=>{const b=$('#saveall'),list=chosen();if(!list.len
   list.forEach(v=>{const x=$('#vargrid .card[data-id="'+v.id+'"] button');if(x){x.disabled=true;x.textContent='Saved';}});}
  catch(err){$('#varstatus').textContent=err.message;}
  b.disabled=false;b.textContent='Save all';};
-$('#cf').onclick=async()=>{const b=$('#cf'),ids=chosen().filter(v=>v.hex).map(v=>v.id);
+// long exports run in the background: the page stays usable, the button shows the progress
+async function runJob(api,body,b,label){b.disabled=true;b.textContent=label+'...';
+ try{let d=await post(api,body);while(!d.error&&!d.finished){b.textContent=label+' '+d.done+' / '+d.total+'...';
+   await new Promise(r=>setTimeout(r,1500));d=await post('/api/job',{id:d.job});}return d;}
+ catch(err){return {error:err.message};}
+ finally{b.disabled=false;b.textContent=label;}}
+const jobDone=t=>{$('#varstatus').textContent=t;status(t);};
+$('#cf').onclick=async()=>{const ids=chosen().filter(v=>v.hex).map(v=>v.id);
  if(!ids.length){$('#varstatus').textContent='No ticked backgrounds: tick some, or add colours to My colours.';return;}
- b.disabled=true;b.textContent='Preparing '+ids.length+'...';$('#varstatus').textContent='Making the Creative Fabrica pack: an SVG and a 5000 px PNG for each of '+ids.length+' backgrounds and a transparent one, this takes a while...';
- try{const r=await fetch('/api/creative_fabrica',{method:'POST',body:JSON.stringify({ids})});const data=await r.json();
-  $('#varstatus').textContent=data.error||('Creative Fabrica pack (2 previews + ZIP): '+data.path);}
- catch(err){$('#varstatus').textContent=err.message;}
- b.disabled=false;b.textContent='Creative Fabrica';};
-$('#as').onclick=async()=>{const b=$('#as'),ids=chosen().filter(v=>v.hex).map(v=>v.id);
+ $('#varstatus').textContent='Making the Creative Fabrica pack in the background ('+ids.length+' backgrounds + a transparent one): you can go on working meanwhile.';
+ const d=await runJob('/api/creative_fabrica',{ids},$('#cf'),'Creative Fabrica');
+ jobDone(d.error||('Creative Fabrica pack (2 previews + ZIP): '+d.path));};
+$('#as').onclick=async()=>{const ids=chosen().filter(v=>v.hex).map(v=>v.id);
  if(!ids.length){$('#varstatus').textContent='No ticked backgrounds: tick some, or add colours to My colours.';return;}
- b.disabled=true;b.textContent='Preparing...';$('#varstatus').textContent='Making the Adobe Stock set from '+Math.min(3,ids.length)+' backgrounds...';
- try{const r=await fetch('/api/adobe_stock',{method:'POST',body:JSON.stringify({ids})});const d=await r.json();
-  $('#varstatus').textContent=d.error||('Adobe Stock set (EPS + JPEG, title and keywords in adobe_stock.csv): '+d.path+' | '+d.title+(d.note?' | '+d.note:'')+(d.ai?' | Tick "Created using generative AI tools" when uploading':''));}
- catch(err){$('#varstatus').textContent=err.message;}
- b.disabled=false;b.textContent='Adobe Stock';};
+ $('#varstatus').textContent='Making the Adobe Stock set from '+Math.min(3,ids.length)+' backgrounds in the background: you can go on working meanwhile.';
+ const d=await runJob('/api/adobe_stock',{ids},$('#as'),'Adobe Stock');
+ jobDone(d.error||('Adobe Stock set (EPS + JPEG, title and keywords in adobe_stock.csv): '+d.path+' | '+d.title+(d.note?' | '+d.note:'')+(d.ai?' | Tick "Created using generative AI tools" when uploading':'')));};
 let zscale=1;document.querySelectorAll('#zscale span').forEach(e=>e.onclick=()=>{zscale=+e.dataset.v;
  document.querySelectorAll('#zscale span').forEach(x=>x.classList.toggle('on',x===e));});
 function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabled=true;b.textContent='Saving...';

@@ -117,22 +117,24 @@ class MarksMixin:
         no background, a 5000 px transparent PNG (300 dpi) + SVG (+ EPS when
         Inkscape is installed), numbered pattern_001... in
         composed_patterns/my_collections/collection_NNN."""
-        if not self.marks:
-            raise ValueError('My collection is empty: star some patterns first.')
-        if index == 0 or self.export_folder is None:
-            out = self.root / OUTPUT_DIR / 'my_collections'
-            out.mkdir(parents=True, exist_ok=True)
-            self.export_folder = numbered_folder(out, 'collection')
-            self.export_inkscape = find_inkscape()
-        folder, inkscape = self.export_folder, self.export_inkscape
-        mark = self.marks[index]
-        result = self.results[self.mark_result(mark)]
-        name = f'pattern_{index + 1:03d}'
+        with self.lock:
+            if not self.marks:
+                raise ValueError('My collection is empty: star some patterns first.')
+            if index == 0 or self.export_folder is None:
+                out = self.root / OUTPUT_DIR / 'my_collections'
+                out.mkdir(parents=True, exist_ok=True)
+                self.export_folder = numbered_folder(out, 'collection')
+                self.export_inkscape = find_inkscape()
+            folder, inkscape = self.export_folder, self.export_inkscape
+            mark = self.marks[index]
+            result = self.results[self.mark_result(mark)]
+            name = f'pattern_{index + 1:03d}'
+            tiles = [(result, name)]
+            if colors is not None:          # and on every background
+                tiles += [(variant, f'{name}_{hex_}') for hex_, variant
+                          in self.on_backgrounds(self.mark_result(mark), colors)]
         started = time.time()
-        self.write_tile(result, folder, name, inkscape)
-        if colors is not None:          # and on every background
-            for hex_, variant in self.on_backgrounds(self.mark_result(mark), colors):
-                self.write_tile(variant, folder, f'{name}_{hex_}', inkscape)
+        self.write_tiles(tiles, folder, inkscape)
         print(f'  My collection {index + 1}/{len(self.marks)}: {folder / name}'
               f' ({time.time() - started:.0f}s)')
         done = index + 1 >= len(self.marks)

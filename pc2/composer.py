@@ -57,7 +57,8 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         self.counter = 0
         self.collections = {}
         self.collection_count = 0
-        self.lock = threading.Lock()
+        # reentrant: long exports take it themselves, only while they change state
+        self.lock = threading.RLock()
         self.settings_path = root / OUTPUT_DIR / SETTINGS_FILE
         try:
             saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
