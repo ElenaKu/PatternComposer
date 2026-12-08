@@ -57,7 +57,8 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         self.counter = 0
         self.collections = {}
         self.collection_count = 0
-        self.lock = threading.Lock()
+        # reentrant: long exports take it themselves, only while they change state
+        self.lock = threading.RLock()
         self.settings_path = root / OUTPUT_DIR / SETTINGS_FILE
         try:
             saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
@@ -468,7 +469,9 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
 
     def preview(self, result):
         """The on-screen preview of a result (PNG bytes, kept in the result)."""
-        result['preview'] = png_bytes(render_result(result, self.by_index, PREVIEW_PX))
+        # level 3: the same pixels, half the time of the default 6, ~7 % larger
+        result['preview'] = png_bytes(render_result(result, self.by_index, PREVIEW_PX),
+                                      compress_level=3)
 
     def layer_motif(self, motif, layer, ink=None):
         """The motif drawn with only one of its SVG layers ('outlines' / 'fills'),

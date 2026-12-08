@@ -127,19 +127,21 @@ class AutoMixin:
     def auto_export(self, group_id, index, colors):
         """Pattern number index of the group (0 makes the folder) without
         background and on every background: composed_patterns/auto/<group>_NNN."""
-        group = self.auto_group(group_id)
-        if index == 0 or group.get('folder') is None:
-            out = self.root / OUTPUT_DIR / 'auto'
-            out.mkdir(parents=True, exist_ok=True)
-            stem = re.sub(r'[^\w-]+', '_', group['stem']).strip('_')[:40] or 'group'
-            group['folder'] = numbered_folder(out, stem.lower())
-            group['inkscape'] = find_inkscape()
-        folder, inkscape = group['folder'], group['inkscape']
-        key = group['results'][index]['id']
-        name = f'pattern_{index + 1:03d}'
-        self.write_tile(self.results[key], folder, name, inkscape)
-        for hex_, variant in self.on_backgrounds(key, colors):
-            self.write_tile(variant, folder, f'{name}_{hex_}', inkscape)
+        with self.lock:
+            group = self.auto_group(group_id)
+            if index == 0 or group.get('folder') is None:
+                out = self.root / OUTPUT_DIR / 'auto'
+                out.mkdir(parents=True, exist_ok=True)
+                stem = re.sub(r'[^\w-]+', '_', group['stem']).strip('_')[:40] or 'group'
+                group['folder'] = numbered_folder(out, stem.lower())
+                group['inkscape'] = find_inkscape()
+            folder, inkscape = group['folder'], group['inkscape']
+            key = group['results'][index]['id']
+            name = f'pattern_{index + 1:03d}'
+            tiles = [(self.results[key], name)]
+            tiles += [(variant, f'{name}_{hex_}') for hex_, variant
+                      in self.on_backgrounds(key, colors)]
+        self.write_tiles(tiles, folder, inkscape)
         print(f'  Auto export {index + 1}/{len(group["results"])}: {folder / name}')
         return dict(path=str(folder), done=index + 1 >= len(group['results']),
                     total=len(group['results']))

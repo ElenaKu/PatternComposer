@@ -477,7 +477,7 @@ class Motif:
     def px(self, size_px):
         """Grid size this motif is really drawn at: layout builders ask for a
         size, the motif's own size factor scales it."""
-        return int(np.clip(round(size_px * self.size), 3, MAX_MOTIF_PX))
+        return int(min(max(round(size_px * self.size), 3), MAX_MOTIF_PX))   # np.clip, faster
 
     def mask(self, size_px, angle, flip, margin_px=0):
         """Boolean silhouette on the layout grid (cached). size_px: the size the

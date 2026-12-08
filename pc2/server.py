@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from .backgrounds import suggest_backgrounds
+from .jobs import job_status, start_job
 from .composer import Composer
 from .swatches import palettes as swatch_palettes
 from .config import DENSITY_RANGE, DROP_RANGE, PORT, ROTATIONS
@@ -79,7 +80,7 @@ MAX_MOTIF_BYTES = 8 << 20   # one uploaded motif
 COOKIE = 'pc2'
 # one calculation at a time for everyone: the layout code keeps a few settings
 # (spacing) in module globals
-COMPUTE = threading.Lock()
+COMPUTE = threading.RLock()
 
 
 LAST_FOLDER_FILE = Path.home() / '.patterncomposer2.json'
@@ -299,8 +300,6 @@ ROUTES = {
     '/api/ink': lambda c, d: c.set_ink(str(d['id']), str(d.get('ink', '')).lower()),
     '/api/save': lambda c, d: dict(path=c.save(d['id'], export_scale(d))),
     '/api/save_svg': lambda c, d: dict(path=c.save_svg(d['id'], export_scale(d))),
-    '/api/creative_fabrica': lambda c, d: dict(path=c.creative_fabrica(str_ids(d))),
-    '/api/adobe_stock': lambda c, d: c.adobe_stock(str_ids(d)),
     '/api/mark': lambda c, d: c.toggle_mark(str(d['id'])),
     '/api/unmark': lambda c, d: c.unmark(str(d['id'])),
     '/api/marks': lambda c, d: (dict(count=len(c.marks)) if d.get('count_only')
@@ -320,6 +319,20 @@ ROUTES = {
     '/api/edit': lambda c, d: dict(url=c.edit(str(d['id']))),
     '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'], d.get('pieces'))),
     '/api/collection_next': lambda c, d: c.collection_next(str(d['id']), str(d['piece'])),
+}
+
+
+# exports that take the composer's lock themselves, only while they read or change
+# its state: the page stays usable while the files are drawn
+UNLOCKED = {'/api/save', '/api/save_svg', '/api/export_marks', '/api/auto_export',
+            '/api/save_collection'}
+
+# exports that run in the background (pc2/jobs.py): the answer is a job, the page
+# asks /api/job until it is finished
+JOBS = {
+    '/api/creative_fabrica': lambda c, d: lambda job: dict(
+        path=c.creative_fabrica(str_ids(d), job)),
+    '/api/adobe_stock': lambda c, d: lambda job: c.adobe_stock(str_ids(d), job),
 }
 
 
@@ -443,6 +456,19 @@ def make_handler(visitors):
                     if self.path == '/api/auto_stop' and getattr(composer, 'auto', None):
                         composer.auto['stop'] = True
                     self.send(composer.auto_status())
+                    return
+                if self.path == '/api/job':
+                    self.send(job_status(composer, data.get('id')))
+                    return
+                if self.path in JOBS:
+                    finish = (lambda answer: offer_download(composer, answer)) \
+                        if visitors.site else None
+                    self.saving = False
+                    self.send(start_job(composer, self.path.split('/')[-1],
+                                        JOBS[self.path](composer, data), finish))
+                    return
+                if self.path in UNLOCKED:
+                    self.send(ROUTES[self.path](composer, data))
                     return
                 with composer.lock:
                     if self.path == '/api/upload' and visitors.site:
