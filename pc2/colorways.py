@@ -223,25 +223,3 @@ class ColorwaysMixin:
                               rule=rule))
         return dict(variants=cards)
 
-    def warps(self, key):
-        """The result with formulas laid over it: three seamless warps (wave,
-        log-spiral, Droste) and a hyperbolic disc (one picture, not seamless)."""
-        from .warp import DISC, WARPS, formula
-        base = self.results[key]
-        cards = []
-        plans = [dict(warp=dict(kind=k, params=dict(p))) for k, p in WARPS.items()]
-        plans.append(dict(disc=dict(DISC), repeat='none'))
-        for plan in plans:
-            kind = plan['warp']['kind'] if 'warp' in plan else 'disc'
-            info = plan.get('warp') or dict(kind='disc', params=plan['disc'])
-            result = dict(base, **plan, colorway='warp_' + kind, base=key, companion=None)
-            for k in ('preview', 'file_name', 'suggested', 'variant_keys', 'colorway_turn',
-                      '_draw_tile'):
-                result.pop(k, None)
-            self.preview(result)
-            self.counter += 1
-            new_key = f'{key}-wp{self.counter}'
-            self.results[new_key] = result
-            cards.append(dict(id=new_key, label=kind, hex='', colorway=True,
-                              rule=formula(info), repeat=result.get('repeat', 'xy')))
-        return dict(variants=cards)

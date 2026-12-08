@@ -23,7 +23,7 @@ import random
 import numpy as np
 from PIL import Image
 
-from .colour import lch_to_rgb
+from .colour import lch_to_rgb, rgb_to_lab
 from .analytics import measure
 
 T = 1000.0
@@ -154,6 +154,13 @@ class Pen:
         return self.shape(pts, colour)
 
 
+def near(a, b, limit=20):
+    """Two hex colours too close to tell apart on each other (CIE Lab distance)."""
+    la, lb = (rgb_to_lab(np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], float))
+              for h in (a, b))
+    return float(np.linalg.norm(la - lb)) < limit
+
+
 def bands(shares, period):
     """Band widths for one period, in proportion to the colour shares."""
     return [s * period for s in shares]
@@ -165,7 +172,7 @@ def draw_family(family, colours, shares, step, rng, ground):
     m = max(2, int(round(T / step)))
     s = T / m
     if family not in ('stripes', 'wide stripes', 'plain stripes'):
-        colours = [x for x in colours if x != ground] or colours
+        colours = [x for x in colours if not near(x, ground)] or colours
     c = colours + colours[:1] * 4
     out = []
     if family in ('stripes', 'wide stripes'):
@@ -347,9 +354,10 @@ def companions(result, by_index, motifs, ground, rng=None):
         out.append((family, rule, dict(items=[], vector_ground=markup, ground_hex=ground_hex)))
     simple = min(large, key=lambda m: (measure(m)['roundness'] > 0.85, m.complexity))
     step = max(0.08, min(0.5, hero_size * GOLDEN))
-    colour = colours[0][0] if colours else (90, 90, 90)
+    far = [rgb for rgb, _ in colours if not near(hexc(rgb), ground_hex)]
+    colour = far[0] if far else (colours[0][0] if colours else (90, 90, 90))
     items = motif_element(simple, colour, step)
     out.append(('motif element', f"motif element: {TRAIT_TEXT['any']} ({simple.name}); "
-                f"colour {hexc(colour)}, the hero's largest; step {step:.3f} = 0.618 x large "
+                f"colour {hexc(colour)}, the hero's largest that shows on the ground; step {step:.3f} = 0.618 x large "
                 f"motif {hero_size:.3f}", dict(items=items)))
     return out

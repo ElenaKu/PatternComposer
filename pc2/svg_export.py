@@ -266,12 +266,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
     scale: see scale_plan (the tile repeated n x n, or a larger print)."""
     defs, body, vector = [], [], [0, 0]
     width = height = tile
-    if result.get('warp') or result.get('disc'):    # warped: one image
-        image = render_result(result, motifs_by_index, min(tile, 2048))
-        width, height = image.size
-        body.append(f'<image width="{width}" height="{height}" '
-                    f'xlink:href="{data_uri(image)}"/>')
-    elif result.get('geo') and not result.get('items'):
+    if result.get('geo') and not result.get('items'):
         body.append(svg_geo(result['geo'], tile))
     elif result.get('tiling'):
         # mosaic: mirrored pieces of a sampled source, kept as one image
