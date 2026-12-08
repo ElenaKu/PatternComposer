@@ -14,8 +14,9 @@ import time
 import numpy as np
 
 from .config import GRID, ROLE_ORDER
+from .layout import _WIDE
 from .score import score_layout
-from .torus import free_distance, wrap_blur
+from .torus import free_distance, wrap_blur, wrap_index
 
 
 IMPROVE_SECONDS = 0.6       # per shown layout
@@ -43,22 +44,35 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
     grow = layout.params.get('grow') or 1.0          # Packed: drawn larger than placed
     margin_px = max(1, round(layout.params['margin'] * GRID))
 
+    # every layout tried keeps how many motifs (and margins) cover each cell and
+    # where each motif lies, so taking one motif away is a subtraction instead
+    # of drawing all the others again
     def empty():
         fresh = copy.copy(layout)
         fresh.items = []
         fresh.occupied = np.zeros((GRID, GRID), bool)
         fresh.blocked = np.zeros((GRID, GRID), bool)
         fresh.owner = np.full((GRID, GRID), -1, int)
+        fresh.counts = (np.zeros((GRID, GRID), np.int16), np.zeros((GRID, GRID), np.int16))
+        fresh.feet = []
         return fresh
 
     def put(lay, it, check=True):
         motif = motifs_by_index[it['motif']]
         size = it['size'] / motif.size
-        if check and not lay.fits(motif.mask(max(3, round(size * GRID)), it['angle'],
-                                             it['flip']), it['x'], it['y']):
+        size_px = max(3, round(size * GRID))
+        mask = motif.mask(size_px, it['angle'], it['flip'])
+        if check and not lay.fits(mask, it['x'], it['y']):
             return False
         lay.add(motif, it['role'], it['x'], it['y'], size, it['angle'], it['flip'],
                 margin_px, z=it['z'])
+        wide = _WIDE[(id(motif), motif.px(size_px), it['angle'], it['flip'], margin_px,
+                      False)][1]
+        foot = (wrap_index(mask, it['x'] * GRID, it['y'] * GRID), mask,
+                wrap_index(wide, it['x'] * GRID, it['y'] * GRID), wide)
+        lay.counts[0][foot[0]] += mask
+        lay.counts[1][foot[2]] += wide
+        lay.feet.append(foot)
         return True
 
     def build(items):
@@ -67,8 +81,25 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
             put(lay, it, False)
         return lay
 
+    def without(lay, gone=()):
+        """lay with the motifs number gone taken away (the others keep their order)."""
+        fresh = copy.copy(lay)
+        occupied, blocked = lay.counts[0].copy(), lay.counts[1].copy()
+        owner = lay.owner.copy()
+        for k in sorted(gone, reverse=True):
+            index, mask, wide_index, wide = lay.feet[k]
+            occupied[index] -= mask
+            blocked[wide_index] -= wide
+            owner[owner == k] = -1
+            owner[owner > k] -= 1
+        fresh.counts = (occupied, blocked)
+        fresh.occupied, fresh.blocked, fresh.owner = occupied > 0, blocked > 0, owner
+        fresh.items = [it for i, it in enumerate(lay.items) if i not in gone]
+        fresh.feet = [f for i, f in enumerate(lay.feet) if i not in gone]
+        return fresh
+
     def placed(rest, cand, base=None):
-        base = base or build(rest)
+        base = base or without(current, (k,))
         return (rest + [cand], base) if put(base, cand) else (None, None)
 
     items = [dict(it, size=it['size'] / grow) for it in layout.items]
@@ -92,7 +123,7 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
             new, lay = placed(rest, dict(it, x=(it['x'] + rng.gauss(0, step)) % 1.0,
                                          y=(it['y'] + rng.gauss(0, step)) % 1.0))
         elif move == 'gap' and it['role'] != 'hero':
-            base = build(rest)
+            base = without(current, (k,))
             room = free_distance(base.blocked)
             y, x = np.unravel_index(np.argmax(room), room.shape)
             new, lay = placed(rest, dict(it, x=(x + 0.5) / GRID, y=(y + 0.5) / GRID), base)
@@ -102,7 +133,7 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
             at = lambda i: blur[int(i['y'] * GRID) % GRID, int(i['x'] * GRID) % GRID]
             k = rng.choices(range(len(items)), [at(i) ** 3 + 1e-9 for i in items])[0]
             it, rest = items[k], items[:k] + items[k + 1:]
-            base = build(rest)
+            base = without(current, (k,))
             blur = wrap_blur(base.occupied.astype(np.float64))
             ys, xs = np.nonzero(~base.blocked)
             if len(ys):
@@ -120,7 +151,7 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
             other = items[j]
             if j != k and other['motif'] != it['motif'] and other['role'] == it['role']:
                 rest = [x for i, x in enumerate(items) if i not in (j, k)]
-                base = build(rest)
+                base = without(current, (j, k))
                 a = dict(it, x=other['x'], y=other['y'])
                 b = dict(other, x=it['x'], y=it['y'])
                 if put(base, a) and put(base, b):
@@ -137,7 +168,7 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
                         angle=rng.choice([i['angle'] for i in items
                                           if i['motif'] == motif.index] or [0]),
                         z=float(ROLE_ORDER['filler'] * 10))
-            base = build(items)
+            base = without(current)
             for _ in range(3):
                 if put(base, cand):
                     new, lay = items + [cand], base
@@ -145,7 +176,7 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
                 cand['size'] *= 0.85
         elif move == 'remove' and it['role'] != 'hero' \
                 and len(items) > max(4, 0.7 * start_count):
-            new, lay = rest, build(rest)
+            new, lay = rest, without(current, (k,))
         if new is None:
             continue
         value = score_layout(lay, motifs_by_index)[0]
@@ -158,6 +189,7 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
     now, items, current = best
     if current is layout or now <= score:
         return layout, score, None, 0
-    for it in current.items:
-        it['size'] *= grow
+    current = copy.copy(current)
+    del current.counts, current.feet
+    current.items = [dict(it, size=it['size'] * grow) for it in current.items]
     return current, now, score_layout(current, motifs_by_index)[1], kept

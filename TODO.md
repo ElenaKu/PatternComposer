@@ -183,6 +183,12 @@ Principles:
       and the whole score written twice and kept the same. Cheaper first steps: change
       one motif on the grid instead of rebuilding it; build the 40 candidates in the
       workers too (1.4 s -> about 0.3 s).
+      Done 8 Dec (the cheaper steps; the port itself is still open): Improve keeps a
+      count of motifs and margins on every grid cell, so taking a motif away is a
+      subtraction (scored moves 105 -> 157 a second, the same scores as a full rebuild,
+      checked on 18 layouts); the 40 free-scatter candidates are built and scored in
+      the polishing workers. On 4 cores: candidates 1.6-2.0 s -> 0.5-0.9 s, Dense /
+      Airy / Packed / Tossed Compose 3.3-4.7 s -> 2.2-3.4 s.
 - [ ] Hosting, and sign-in if needed.
       Ready: site/Dockerfile for Hugging Face Spaces (free, 2 CPU, 16 GB), steps in
       SITE.md. Waiting for Elena to create the Space. No sign-in yet.
