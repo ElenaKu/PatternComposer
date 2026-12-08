@@ -469,7 +469,9 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
 
     def preview(self, result):
         """The on-screen preview of a result (PNG bytes, kept in the result)."""
-        result['preview'] = png_bytes(render_result(result, self.by_index, PREVIEW_PX))
+        # level 3: the same pixels, half the time of the default 6, ~7 % larger
+        result['preview'] = png_bytes(render_result(result, self.by_index, PREVIEW_PX),
+                                      compress_level=3)
 
     def layer_motif(self, motif, layer, ink=None):
         """The motif drawn with only one of its SVG layers ('outlines' / 'fills'),

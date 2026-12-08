@@ -2,6 +2,8 @@
 """
 
 import io
+import threading
+from collections import OrderedDict
 
 from PIL import Image, ImageChops, ImageOps
 
@@ -26,30 +28,25 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=
     if strokes:
         render_strokes(canvas, strokes, stroke_rgb or (0, 0, 0))
     placed = []
-    hires = {}                          # (motif, size) -> drawn at that size
     for item in items:
         motif = motifs_by_index[item['motif']]
         target = item['size'] * tile_px
         image = None
         if target > max(motif.master.size):
             # larger than the master (the saved 4096 px tile): draw it at that size
-            key = (item['motif'], round(target))
-            if key not in hires:
-                hires[key] = motif.hires(round(target))
-            image = hires[key]
+            image = hires_image(motif, round(target))
         if image is None:
             source = motif.small if target <= SMALL_PX else motif.master
             k = target / max(source.size)
-            image = source.resize((max(1, round(source.width * k)),
-                                   max(1, round(source.height * k))), Image.LANCZOS)
-        if item.get('tint'):            # a one-colour silhouette
-            flat = Image.new('RGBA', image.size, tuple(item['tint']) + (255,))
-            flat.putalpha(image.getchannel('A'))
-            image = flat
-        if item['flip']:
-            image = ImageOps.mirror(image)
-        if item['angle']:
-            image = image.rotate(item['angle'], resample=Image.BICUBIC, expand=True)
+            size = (max(1, round(source.width * k)), max(1, round(source.height * k)))
+            if target <= SMALL_PX:      # previews: the whole turned copy is remembered
+                image = _SCALED.get((id(source), size, tuple(item.get('tint') or ()),
+                                     bool(item['flip']), item['angle']),
+                                    lambda: turned(scaled(source, size), item), source)
+            else:
+                image = turned(scaled(source, size), item)
+        else:
+            image = turned(image, item)
         x0 = round(item['x'] * tile_px - image.width / 2)
         y0 = round(item['y'] * tile_px - image.height / 2)
         placed.append((image, x0, y0))
@@ -93,6 +90,73 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=
                 if x < tile_px and y < tile_px and x + image.width > 0 and y + image.height > 0:
                     put(canvas, image, x, y)
     return canvas
+
+
+class ImageCache:
+    """The last images made (least recently used go first, within a size budget).
+    A key names its source picture by id() and the entry keeps that picture, so
+    the id cannot be reused meanwhile: a reloaded or recoloured motif never gets
+    an old drawing. Safe from several threads: one is made at a time per key."""
+
+    def __init__(self, budget):
+        self.budget = budget            # bytes
+        self.used = 0
+        self.items = OrderedDict()      # key -> (image, bytes, pin)
+        self.lock = threading.Lock()
+        self.making = {}                # key -> lock while it is being made
+
+    def get(self, key, make, pin=None):
+        with self.lock:
+            if key in self.items:
+                self.items.move_to_end(key)
+                return self.items[key][0]
+            busy = self.making.setdefault(key, threading.Lock())
+        with busy:
+            with self.lock:
+                if key in self.items:
+                    return self.items[key][0]
+            image = make()
+            size = image.width * image.height * 4 if image is not None else 0
+            with self.lock:
+                self.making.pop(key, None)
+                if size <= self.budget // 4:
+                    self.items[key] = (image, size, pin)
+                    self.used += size
+                    while self.used > self.budget:
+                        _, (_, gone, _) = self.items.popitem(last=False)
+                        self.used -= gone
+            return image
+
+
+# a motif drawn at its full printed size (5000 px tiles: every background of a
+# pack has the same motifs) and the scaled copies of the previews
+_HIRES = ImageCache(320 << 20)
+_SCALED = ImageCache(64 << 20)
+
+
+def hires_image(motif, longest):
+    return _HIRES.get((id(motif.master), longest), lambda: motif.hires(longest),
+                      motif.master)
+
+
+def scaled(source, size):
+    """source.resize(size, LANCZOS), remembered (the same motif at the same size
+    comes back in every candidate, background and colorway)."""
+    return _SCALED.get((id(source), size), lambda: source.resize(size, Image.LANCZOS),
+                       source)
+
+
+def turned(image, item):
+    """A motif image tinted, mirrored and turned as the item says."""
+    if item.get('tint'):            # a one-colour silhouette
+        flat = Image.new('RGBA', image.size, tuple(item['tint']) + (255,))
+        flat.putalpha(image.getchannel('A'))
+        image = flat
+    if item['flip']:
+        image = ImageOps.mirror(image)
+    if item['angle']:
+        image = image.rotate(item['angle'], resample=Image.BICUBIC, expand=True)
+    return image
 
 
 def put(canvas, image, x, y):

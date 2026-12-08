@@ -106,17 +106,38 @@ def tiling_size(name, width):
     return width, max(1, round(width * period_y / period_x))
 
 
+_FOLDED = {}                    # small grids (scoring candidates): fold() once
+
+
+def folded(name, inner, width, height, row0, row1):
+    """The fundamental-cell coordinates of output rows row0..row1 (see fold):
+    they depend on the tiling only, not on where the piece is cut, so the small
+    grids every candidate is scored on are folded once. Read only."""
+    key = (name, inner, width, height, row0, row1)
+    if key in _FOLDED:
+        return _FOLDED[key]
+    period_x, period_y, _ = TILINGS[name]
+    u = ((np.arange(width, dtype=np.float32) + 0.5) / width * period_x)[None, :]
+    v = ((np.arange(row0, row1, dtype=np.float32) + 0.5) / height * period_y)[:, None]
+    fx, fy, copy = fold(name, u + 0 * v, v + 0 * u)
+    if inner:                           # mosaic inside a mosaic: the cell holds a
+        k = INNER_SCALE                 # finer tiling of another type
+        gx, gy, inner_copy = fold(inner, fx / k, fy / k)
+        fx, fy, copy = gx * k, gy * k, copy * 64 + inner_copy
+    if width * (row1 - row0) <= 400 * 400:
+        if len(_FOLDED) > 200:
+            _FOLDED.clear()
+        for a in (fx, fy, copy):
+            a.flags.writeable = False
+        _FOLDED[key] = (fx, fy, copy)
+    return fx, fy, copy
+
+
 def tiling_coords(tiling, width, height, row0, row1, pieces_too=False):
     """Source coordinates (in source tile units) for output rows row0..row1."""
     period_x, period_y, unit = TILINGS[tiling['name']]
     unit = tiling.get('unit', unit)     # a picture piece has its own size
-    u = ((np.arange(width, dtype=np.float32) + 0.5) / width * period_x)[None, :]
-    v = ((np.arange(row0, row1, dtype=np.float32) + 0.5) / height * period_y)[:, None]
-    fx, fy, copy = fold(tiling['name'], u + 0 * v, v + 0 * u)
-    if tiling.get('inner'):             # mosaic inside a mosaic: the cell holds a
-        k = INNER_SCALE                 # finer tiling of another type
-        gx, gy, inner_copy = fold(tiling['inner'], fx / k, fy / k)
-        fx, fy, copy = gx * k, gy * k, copy * 64 + inner_copy
+    fx, fy, copy = folded(tiling['name'], tiling.get('inner'), width, height, row0, row1)
     # pieces: copies of the cell dealt round several pieces of the source by the
     # group element that made them (the orbit), so the tile stays periodic
     pieces = tiling.get('pieces') or [(tiling['ox'], tiling['oy'], tiling['angle'])]
