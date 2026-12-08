@@ -81,6 +81,10 @@ Principles:
       Not changed in main: with the branch formula the leaves become the large motifs
       and a crane is still a filler (Dense 4 cranes: best score 80 -> 75). Needs the
       good / bad sets from Elena.
+      8 Dec: roles now come from the native scale (how big the motif is drawn on its
+      own canvas, plus the number of SVG shapes) when the motifs differ in it by 1.6x
+      or more; otherwise complexity as before. Romantic Serenade (74 motifs): 24 of 24
+      scenes are heroes (complexity: 13). Cranes not re-checked yet.
 - [x] Warn about a motif that does not fit the others (PR #45).
       Done in main: Compose warns when a motif has a mean pair score below 45.
 - [ ] Tune the weights on a few motif sets Elena calls good and a few she calls bad.

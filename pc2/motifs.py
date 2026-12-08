@@ -415,6 +415,15 @@ class Motif:
             raise ValueError('image is empty')
         self.crop = box                 # the drawn part, in render (SVG) / file (PNG) px
         self.render_size = image.size
+        # native scale: how big the motif was drawn on its own canvas (side of the
+        # drawn box / side of the canvas). Every motif is later stretched to
+        # MASTER_PX, so this is the only trace of "a big scene" vs "a small sprig"
+        # when the motifs of a set come from canvases of one size.
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        self.native = math.sqrt(bw * bh / float(image.size[0] * image.size[1]))
+        self.paths = None               # SVG only: how many shapes it is drawn with
+        if self.path.suffix.lower() == '.svg':
+            self.paths = self.path.read_text(encoding='utf-8', errors='replace').count('<path')
         image = fit(image.crop(box), MASTER_PX)
         if not self.vector:
             image = defringe(image)
