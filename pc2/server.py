@@ -22,6 +22,7 @@ import numpy as np
 
 from .backgrounds import suggest_backgrounds
 from .composer import Composer
+from .swatches import palettes as swatch_palettes
 from .config import DENSITY_RANGE, DROP_RANGE, PORT, ROTATIONS
 from .motifs import fit
 from .render import EXPORT_SCALES, png_bytes
@@ -310,6 +311,8 @@ ROUTES = {
     '/api/colorway_settings': lambda c, d: c.colorway_settings(
         d.get('entries'), keep=not getattr(c, 'site', False), reset=bool(d.get('reset'))),
     '/api/mosaic_picture': lambda c, d: c.set_mosaic_picture(d.get('picture')),
+    '/api/colorway_from_picture': lambda c, d: dict(palettes=swatch_palettes(
+        d['picture'], d.get('name') or 'picture')),
     '/api/companions': lambda c, d: c.companions(str(d['id'])),
     '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),

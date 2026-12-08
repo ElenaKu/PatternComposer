@@ -174,6 +174,12 @@ Colorways (confirmed, to be built):
 - [x] The colorways shown side by side so the user picks by eye, with as few settings
       as possible.
       Done: cards next to the backgrounds, x removes one; no settings.
+- [x] Colorway palettes from a picture of swatches (Elena, 8 Dec: "из jpeg такого
+      color.adobe.com/explore?q=Luxury"). Done: "+ From picture" on the Colorway settings
+      page (pc2/swatches.py): every strip of 3-10 flat colour blocks becomes a palette,
+      left to right; the ground is the lightest end, or the darkest when calmer. A photo
+      gives one palette of its main colours. Tested on generated screenshots and a
+      single-palette JPEG; the Adobe site itself is not reachable from the cloud.
 - [x] Export of all chosen colorways in one go.
       Done: Save all saves every card left (PNG + SVG), file names end in the colorway.
 - [x] One colour mechanism, not two: check how colorways fit with My colours and with

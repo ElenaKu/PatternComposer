@@ -17,7 +17,7 @@ button{font:inherit;padding:6px 11px;border-radius:8px;border:1px solid #d9d3c8;
 <h1>Colorway settings</h1>
 <p>The Colorways button goes down this list, six at a time. Tick what it should use, change the order with &#8593; &#8595;. In a palette the framed colour is the background, the others replace the motif colours (light to dark). Changes are saved at once.</p>
 <div id="list"></div>
-<div id="bar"><button id="add">+ New palette</button><button id="reset">Back to the standard list</button><span id="msg"></span></div>
+<div id="bar"><button id="add">+ New palette</button><button id="pic" title="Palettes from a picture of colour swatches, for example a screenshot or JPEG from Adobe Color (color.adobe.com/explore): every strip of colour blocks becomes one palette. A photo gives one palette of its main colours.">+ From picture</button><input type="file" id="picfile" accept="image/*" style="display:none"><button id="reset">Back to the standard list</button><span id="msg"></span></div>
 </div>
 <script>
 const $=s=>document.querySelector(s);
@@ -44,6 +44,15 @@ function render(){const list=$('#list');list.innerHTML='';
   if(e.kind!=='harmony'){const del=document.createElement('i');del.innerHTML='&#215;';del.title='Delete this palette';del.onclick=()=>{entries.splice(i,1);render();save();};row.append(del);}
   list.append(row);});}
 $('#add').onclick=()=>{entries.unshift({name:'my palette',kind:'palette',on:true,bg:'#f6f1e7',colors:['#2f3e34','#6b8a6e','#d9a46c']});render();save();};
+$('#pic').onclick=()=>$('#picfile').click();
+$('#picfile').onchange=()=>{const f=$('#picfile').files[0];if(!f)return;const rd=new FileReader();
+ rd.onload=async()=>{$('#picfile').value='';$('#msg').textContent='Reading the colours...';
+  try{const name=f.name.replace(/\.[^.]+$/,'').replace(/[^\w +-]/g,' ').trim().slice(0,24)||'picture';
+   const d=await fetch('/api/colorway_from_picture',{method:'POST',body:JSON.stringify({picture:rd.result,name})}).then(r=>r.json());
+   if(d.error)throw new Error(d.error);
+   entries.unshift(...d.palettes.map(p=>({name:p.name,kind:'palette',on:true,bg:p.bg,colors:p.colors})));render();await api({entries});
+   $('#msg').textContent=d.palettes[0].photo?'No swatch strips found: one palette from the main colours of the picture.':'Added '+d.palettes.length+' palette'+(d.palettes.length>1?'s':'')+' from the picture (the framed colour is the background: the lightest, or the darkest when it is calmer).';}
+  catch(e){$('#msg').textContent=e.message;}};rd.readAsDataURL(f);};
 $('#reset').onclick=async()=>{const d=await api({reset:true});entries=d.entries;render();$('#msg').textContent='The standard list is back.';};
 api({}).then(d=>{entries=d.entries;render();}).catch(e=>$('#msg').textContent=e.message);
 </script></body></html>
