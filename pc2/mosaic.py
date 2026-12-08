@@ -190,7 +190,8 @@ def seam_paint(mask, sx, sy, step):
     for axis in (0, 1):
         dx = np.abs(np.diff(sx, axis=axis, append=np.take(sx, [0], axis=axis)))
         dy = np.abs(np.diff(sy, axis=axis, append=np.take(sy, [0], axis=axis)))
-        dx, dy = np.minimum(dx % 1.0, 1 - dx % 1.0), np.minimum(dy % 1.0, 1 - dy % 1.0)
+        dx, dy = dx % 1.0, dy % 1.0
+        dx, dy = np.minimum(dx, 1 - dx), np.minimum(dy, 1 - dy)
         jump = np.hypot(dx, dy) > 4 * step
         other = np.roll(mask, -1, axis=axis)
         cut += int(jump.sum())
