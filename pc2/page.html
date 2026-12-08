@@ -10,6 +10,7 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .t.on{border-color:#c2552d;background-color:#fbe9e1}
 .mode{position:absolute;right:2px;top:2px;min-width:22px;padding:0 4px;border-radius:6px;background:#fffc;color:#b5ad9f;font-size:12px;line-height:18px;text-align:center;opacity:0}
 .t:hover .mode,.mode.set{opacity:1}.mode.set{background:#26221d;color:#fff}
+.mrole{position:absolute;left:2px;top:2px;min-width:16px;padding:0 4px;border-radius:6px;background:#c2552d;color:#fff;font-size:11px;font-weight:bold;line-height:17px;text-align:center}.mrole.M{background:#d9915f}.mrole.S{background:#b5ad9f}
 .msize{position:absolute;left:2px;bottom:2px;padding:0 4px;border-radius:6px;background:#fffc;color:#7a7266;font-size:11px;line-height:17px;opacity:0;user-select:none}
 .t:hover .msize,.msize.set{opacity:1}.msize.set{background:#c2552d;color:#fff}
 .msize i{display:none;font-style:normal;font-weight:bold;padding:0 4px;cursor:pointer}.t:hover .msize i{display:inline}.msize i:hover{background:#0002;border-radius:4px}.msize b{font-weight:normal}
@@ -118,7 +119,7 @@ button:disabled{opacity:.45;cursor:default}
 <div id="suggs"></div>
 <div class="row" data-k="rotation"><b>Rotation</b><div class="opt on" data-v="auto">Auto</div><div class="opt" data-v="off">Off</div><div class="opt" data-v="tilt">Tilt</div><div class="opt" data-v="free">Free</div></div>
 <div class="row" data-k="layer" id="layerrow" style="display:none" title="Motifs drawn in layers (outlines, fills, background): the pattern with all layers, only the outlines (line art) or only the fills"><b>Layers</b><div class="opt on" data-v="">All</div><div class="opt" data-v="outlines">Lines</div><div class="opt" data-v="fills">Fills</div></div>
-<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
+<p class="hint">Corner badge on a motif: &#8635; turns freely &middot; &#8593; upright only &middot; &#8593;&#9662; upright, bottom end hidden under another motif &middot; &#8593;&#9652; upright, top end hidden &middot; top-left letter after Compose: the motif's role, L large (main) &middot; M medium &middot; S small &middot; bottom badge (100%): this motif's own size, &minus; smaller, + bigger, or scroll</p>
 <button id="go" disabled>Compose</button> <button id="autoopen" title="Auto: every layout by itself, the best of each, for the selected motifs, for every motif of the folder, or for the best motif sets of the folder. Results in groups you can export on your backgrounds">Auto</button> <button id="fit" title="Fit: how well the selected motifs go together, and the best sets. One motif picked: its best partners">Fit</button> <span id="count">0 motifs selected</span><span id="mybtn" title="My collection: the patterns you starred. Open to see them, remove some, or export them all at once"><i>&#9733;</i> My collection <b>0</b></span></div>
 <label id="upl" title="Your motifs stay on the server for 3 hours after your last visit, then they are deleted"><b>+ Upload motifs</b><br>SVG or PNG, up to 40, or drop them here<input type="file" id="uplf" multiple accept=".svg,.png,image/svg+xml,image/png" hidden></label><div id="gallery"></div></div>
 <div id="main"><p id="status">Pick motifs on the left, choose a layout, press Compose.</p><div id="coll"><span id="chips"></span><button id="savecoll">Save collection</button></div><div id="cards"></div></div>
@@ -156,6 +157,10 @@ const $=s=>document.querySelector(s),status=(t,warn)=>{$('#status').textContent=
 const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u2191','bottom':'\u2191\u25be','top':'\u2191\u25b4'},
  MODE_TIP={'':'Turns freely (click: upright only)','upright':'Upright only (click: hide bottom end)','bottom':'Upright, bottom end hidden under another motif (click: hide top end)','top':'Upright, top end hidden under another motif (click: turns freely)'};
 function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
+const ROLE_TITLE={L:'large (main motif of the print)',M:'medium',S:'small (fills the gaps)'};
+function showRoles(roles){document.querySelectorAll('.mrole').forEach(e=>e.remove());if(!roles)return;
+ for(const id in roles){const t=document.querySelector('.t[data-id="'+id+'"]');if(!t)continue;const e=document.createElement('span');
+  e.className='mrole '+roles[id];e.textContent=roles[id];e.title='Role in the last Compose: '+ROLE_TITLE[roles[id]];t.append(e);}}
 function refresh(){$('#layerrow').style.display=[...picked].some(i=>layered.has(i))?'':'none';if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size&&!(style=='mosaic'&&mosPic);
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
 // thumbnails load when they scroll into view: a large folder does not fill the
@@ -238,7 +243,7 @@ $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring 
   const cell=document.createElement('div');cell.className='cell';const info=document.createElement('div');info.className='info';
   c.info.forEach(line=>{const p=document.createElement('div');p.textContent=line;info.append(p);});
   cell.append(d,info);$('#cards').append(cell);});
- if(data.warning)status(data.warning,true);
+ showRoles(data.roles);if(data.warning)status(data.warning,true);
  else if(collection)status('Collection: hero + coordinates in one palette. \u21bb gives the next variant of a coordinate, \u2713 leaves it out. Click a piece to see its repeat. More gives another collection.');
  else status('Best '+data.results.length+' layouts, motifs only. Click one to see it on all backgrounds and save.');refresh();};
 function pieceTools(d,c){if(c.piece==='hero')return;d.dataset.piece=c.piece;
