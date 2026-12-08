@@ -258,10 +258,25 @@ Asked 8 Dec, next in the queue:
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:
       pick the hero, the companions, a geometric companion, then "Export as collection".
-- [ ] Creative Fabrica pack with many patterns: the first preview (cover) shows only the
-      first 6 patterns in its 3 x 2 grid, the second one shows small pictures of all of
-      them (Elena, 8 Dec, with 30 patterns selected). To ask: should the cover grid grow
-      with the number of patterns?
+- [x] Creative Fabrica pack with many patterns: the first preview (cover) showed only the
+      first 6 patterns in its 3 x 2 grid (Elena, 8 Dec, with 30 patterns selected). She
+      wants pages like page one for all of them: 30 patterns = 5 pages, six close up on
+      each.
+      Done: cover pages preview_1 ... preview_N with six patterns each, in order, then
+      the contents page as the last preview. A last page that is not full repeats its
+      own patterns; a pack with fewer than six keeps its single cover as before.
+- [ ] Rhombus blocks, a new block layout (Elena, 8 Dec): a rhombus densely filled with
+      the selected motifs, and the pattern built from such rhombuses touching each
+      other. The motifs must be picked and placed so that together they form the
+      rhombus (its outline reads from the motifs themselves). Ideas from the call:
+      alternate two differently filled rhombuses or mirrored copies; the rhombus grid
+      is a half drop, so it is seamless by itself.
+      Decided against (same call): stretching an SVG motif into a rhombus shape - it
+      distorts the motif ("crooked mirrors").
+- [ ] Mockups (Elena, 8 Dec: needed, a large piece of work): a pillow, wallpaper in an
+      interior, fabric on a roll, wrapping paper - all four. First version proposed:
+      flat templates, the pattern filled into the object's silhouette by a mask, a
+      layer of shadows and folds on top, no cloth deformation.
 
 Decided against:
 
