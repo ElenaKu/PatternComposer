@@ -158,6 +158,10 @@ const MODES=['','upright','bottom','top'],MODE_TEXT={'':'\u21bb','upright':'\u21
 function showMode(b,m){b.dataset.m=m||'';b.textContent=MODE_TEXT[b.dataset.m];b.title=MODE_TIP[b.dataset.m];b.classList.toggle('set',!!m);}
 function refresh(){$('#layerrow').style.display=[...picked].some(i=>layered.has(i))?'':'none';if(!$('#cards').children.length)$('#coll').style.display='none';$('#count').textContent=picked.size+' motifs selected';$('#go').disabled=!picked.size&&!(style=='mosaic'&&mosPic);
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
+// thumbnails load when they scroll into view: a large folder does not fill the
+// browser's few connections, so the result previews never wait behind them
+const thumbSeen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const d=e.target;
+ d.style.backgroundImage='url('+d.dataset.thumb+')';thumbSeen.unobserve(d);}}),{rootMargin:'300px'});
 fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
  if(SITE&&!list.length)status('Upload your motifs (SVG or PNG with a transparent background), pick some, choose a layout, press Compose.');
  list.forEach(m=>{if(m.layered)layered.add(m.id);});
@@ -165,7 +169,7 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
  for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
   const box=document.createElement('div');box.className='thumbs';
   groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;d.dataset.id=m.id;names[m.id]=m.name;
-   d.style.backgroundImage='url(/thumb/'+m.id+')';
+   d.dataset.thumb='/thumb/'+m.id;thumbSeen.observe(d);
    const b=document.createElement('span');b.className='mode';showMode(b,m.mode);d.append(b);
    const z=document.createElement('span');z.className='msize';z.innerHTML='<i>\u2212</i><b></b><i>+</i>';showSize(z,m.size||1);d.append(z);
    const resize=async step=>{const i=SIZES.indexOf(+z.dataset.v),next=SIZES[Math.max(0,Math.min(SIZES.length-1,(i<0?3:i)+step))];

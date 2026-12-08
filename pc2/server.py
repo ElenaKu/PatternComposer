@@ -415,10 +415,11 @@ def make_handler(visitors):
                                     size=m.size, layered=m.layered)
                                for m in composer.motifs])
                 elif self.path.startswith('/thumb/'):
+                    # no lock: a thumbnail never waits for a Compose or an export
                     motif = composer.by_index[int(self.path.split('/')[-1])]
-                    with composer.lock:
-                        motif.load()
-                    self.send(png_bytes(fit(motif.small, 160)), 'image/png')
+                    if getattr(motif, 'thumb_png', None) is None:
+                        motif.thumb_png = png_bytes(motif.thumbnail(160))
+                    self.send(motif.thumb_png, 'image/png')
                 elif self.path.startswith('/tile/'):
                     self.send(composer.results[self.path.split('/')[-1].split('?')[0]]['preview'],
                               'image/png')

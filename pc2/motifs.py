@@ -375,6 +375,24 @@ class Motif:
                 self._colours = svg_colours(root)
         return self._colours
 
+    def thumbnail(self, longest=160):
+        """The small picture of the motif list. A loaded motif gives its own copy;
+        otherwise the file is drawn small, without the measuring of load(), so a
+        large folder shows its motifs at once (they used to wait, one by one, for
+        the full load and for a running Compose, and the result previews waited
+        behind them in the browser's queue)."""
+        if self.loaded:
+            return fit(self.small, longest)
+        if self.path.suffix.lower() == '.svg':
+            image = render_svg(self.path, longest * 3, layer=self.layer, ink=self.ink)
+        else:
+            image = Image.open(self.path).convert('RGBA')
+            image.thumbnail((longest * 3, longest * 3), Image.LANCZOS)
+        if np.asarray(image)[..., 3].min() == 255:
+            image = remove_flat_background(image)
+        box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
+        return fit(image.crop(box) if box else image, longest)
+
     def load(self):
         if self.loaded:
             return
