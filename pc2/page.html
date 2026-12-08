@@ -16,10 +16,10 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .t:hover .msize,.msize.set{opacity:1}.msize.set{background:#c2552d;color:#fff}
 .msize i{display:none;font-style:normal;font-weight:bold;padding:0 4px;cursor:pointer}.t:hover .msize i{display:inline}.msize i:hover{background:#0002;border-radius:4px}.msize b{font-weight:normal}
 #gapv,.sv{width:62px;min-width:62px;text-align:right;color:#26221d}
-.row.dens,.row.drop,.row.mir,.row.stem,.row.med,.row.refrow,.row.mosrow{display:none}
+.row.dens,.row.drop,.row.mir,.row.stem,.row.med,.row.lines,.row.refrow,.row.mosrow{display:none}
 body.reference .row.refrow{display:flex}
 body.mosaic .row.mosrow{display:flex}
-body.morris .row.stem,body.medallion .row.med{display:flex}
+body.morris .row.stem,body.medallion .row.med,body.lattice .row.lines,body.trailing .row.lines{display:flex}
 body.diagonal .row.dens,body.columns .row.dens,body.diagonal .row.drop,body.columns .row.mir{display:flex}
 body.diagonal #gaprow,body.columns #gaprow{display:none}
 .row input[type=range]{flex:1;accent-color:#7a7266}
@@ -128,6 +128,7 @@ body.site #cards:not(.board) .card span{display:none}body.site #cards:not(.board
 <div class="row mir" data-k="mirror" title="Columns: mirror every other motif in a column, or every other column"><b>Mirror</b><div class="opt on" data-v="motif">Each motif</div><div class="opt" data-v="column">Each column</div></div>
 <div class="row mosrow" title="Mosaic from a picture instead of the motifs: the program tries many pieces on every tiling and shows the best (More: new pieces)"><b>Picture</b><button class="ghost" id="mosload" style="padding:4px 10px">Load picture</button><input type="file" id="mosfile" accept="image/*" style="display:none"><span id="mosname" class="sv" style="margin-left:6px"></span><button class="ghost" id="mosoff" title="Back to the motifs" style="padding:2px 8px;display:none">&#215;</button></div>
 <div class="row refrow" title="The pattern picture whose structure Reference copies (motifs on a plain background work best)"><b>Picture</b><button class="ghost" id="refload" style="padding:4px 10px">Load picture</button><input type="file" id="reffile" accept="image/*" style="display:none"><span id="refname" class="sv" style="margin-left:6px"></span></div>
+<div class="row lines" data-k="lines" title="Lattice / Trailing: draw the thin frame or vine lines, or leave only the motifs"><b>Lines</b><div class="opt on" data-v="show">Show</div><div class="opt" data-v="hide">Hide</div></div>
 <div class="row med" data-k="medallion" title="Medallion: one image, or the medallion repeated as a seamless pattern (in straight rows, or every other column dropped by half), small motifs fill the gaps"><b>Repeat</b><div class="opt on" data-v="single">Single</div><div class="opt" data-v="grid">Grid</div><div class="opt" data-v="halfdrop">Half drop</div></div>
 <div class="row stem" title="Morris: how far the invisible line the motifs follow meanders (low: almost straight columns, high: a deep ogee)"><b>Wave</b><input type="range" id="stemv" min="0" max="1" step="0.1" value="0.6"><span id="stemvv" class="sv">60%</span></div>
 <div class="row" id="gaprow" title="Space between the motifs: Tight lets them touch, Wide leaves more background. In Grid, Stripe, Lattice, Trailing it sets the gap in the repeat."><b>Spacing</b><input type="range" id="gap" min="-1" max="3" step="0.25" value="0"><span id="gapv">Normal</span></div>
@@ -165,7 +166,7 @@ if(SITE){const plain=window.fetch;   // website: a saved file arrives as a downl
 (()=>{const sw=document.getElementById('mathsw');let off=false;try{off=localStorage.getItem('nomath')==='1';}catch(e){}
  const show=()=>{document.body.classList.toggle('nomath',off);sw.textContent='math: '+(off?'off':'on');};show();
  sw.onclick=()=>{off=!off;try{localStorage.setItem('nomath',off?'1':'0');}catch(e){}show();};})();
-let mosPic=false,names={},style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
+let mosPic=false,names={},style='dense',picked=new Set(),current=null,collection=null,opts={scale:'1',rotation:'auto',bg:'flat',mirror:'motif',medallion:'single',lines:'show',layer:''},layered=new Set(),gap=0,dens=0,drop=0.4,stem={wave:0.6};
 const SIZES=[0.5,0.7,0.85,1,1.2,1.45,1.75,2.1];
 function showSize(b,v){b.dataset.v=v;b.querySelector('b').textContent=Math.round(v*100)+'%';b.classList.toggle('set',v!=1);
  b.title='Size of this motif: '+Math.round(v*100)+'% (\u2212 smaller, + bigger, or scroll)';}
@@ -209,7 +210,7 @@ fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
    all.forEach(d=>{if(d.classList.contains('on')===on)d.click();});};
   $('#gallery').append(h,box);}});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
- t.classList.add('on');style=t.dataset.s;document.body.classList.toggle('diagonal',style=='diagonal');document.body.classList.toggle('columns',style=='columns');document.body.classList.toggle('morris',style=='morris');document.body.classList.toggle('medallion',style=='medallion');document.body.classList.toggle('reference',style=='reference');document.body.classList.toggle('mosaic',style=='mosaic');$('#cards').innerHTML='';refresh();});
+ t.classList.add('on');style=t.dataset.s;document.body.classList.toggle('diagonal',style=='diagonal');document.body.classList.toggle('columns',style=='columns');document.body.classList.toggle('morris',style=='morris');document.body.classList.toggle('medallion',style=='medallion');document.body.classList.toggle('lattice',style=='lattice');document.body.classList.toggle('trailing',style=='trailing');document.body.classList.toggle('reference',style=='reference');document.body.classList.toggle('mosaic',style=='mosaic');$('#cards').innerHTML='';refresh();});
 document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{const row=o.parentElement;
  row.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));o.classList.add('on');
  opts[row.dataset.k]=o.dataset.v;$('#cards').innerHTML='';refresh();});
@@ -245,7 +246,7 @@ $('#dens').oninput=e=>{dens=+e.target.value;$('#densv').textContent=dens==0?'Nor
 $('#drop').oninput=e=>{drop=+e.target.value;$('#dropv').textContent=Math.round(drop*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#stemv').oninput=e=>{stem.wave=+e.target.value;$('#stemvv').textContent=Math.round(stem.wave*100)+'%';$('#cards').innerHTML='';refresh();};
 $('#go').onclick=async()=>{$('#go').disabled=true;status('Composing and scoring layouts...');
- const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,layer:opts.layer,stem})});const data=await r.json();
+ const r=await fetch('/api/compose',{method:'POST',body:JSON.stringify({ids:[...picked],style,scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,lines:opts.lines,layer:opts.layer,stem})});const data=await r.json();
  if(data.error){status(data.error,true);refresh();return;}
  $('#cards').innerHTML='';$('#cards').classList.toggle('board',!!data.collection);collection=data.collection||null;
  $('#coll').style.display=collection?'flex':'none';
@@ -474,7 +475,7 @@ function saveAs(button,api,label){const b=$(button);b.onclick=async()=>{b.disabl
 saveAs('#save','/api/save','Save PNG');saveAs('#savesvg','/api/save_svg','Save SVG');
 // Auto: every layout by itself, the best of each, in groups
 let autoVersion=-1;
-const autoBody=()=>({ids:[...picked],scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,layer:opts.layer,stem});
+const autoBody=()=>({ids:[...picked],scale:+opts.scale,rotation:opts.rotation,bg:opts.bg,spacing:gap,colors,density:dens,drop,mirror:opts.mirror,medallion:opts.medallion,lines:opts.lines,layer:opts.layer,stem});
 function autoShow(d){$('#autostop').style.display=d.running?'':'none';
  document.querySelectorAll('#autotop button').forEach(b=>{b.disabled=d.running;b.classList.toggle('run',b.dataset.mode==='all'&&!!picked.size&&!d.running);});
  $('#autotop button[data-mode="all"]').disabled=d.running||!picked.size;

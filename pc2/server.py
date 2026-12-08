@@ -261,6 +261,7 @@ def compose_options(data):
         mirror='column' if data.get('mirror') == 'column' else 'motif',
         stem=dict(wave=float(np.clip(float(stem.get('wave', MORRIS_WAVE)), 0, 1))),
         medallion=data.get('medallion', 'single'),
+        lines=data.get('lines') != 'hide',
         layer=data.get('layer') if data.get('layer') in ('outlines', 'fills') else '')
 
 
