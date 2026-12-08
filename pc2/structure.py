@@ -82,7 +82,12 @@ def build_stripe(roles, rng, scale=1.0, rotation='auto'):
     return layout
 
 
-LATTICES = ('ogee', 'diamond', 'scale')
+LATTICES = ('ogee', 'diamond', 'scale', 'ogee vine', 'diamond vine')
+# vine frames (Elena's references, 8 Dec): the frame is a thin stem dressed with
+# small motifs, each lying along the line, heads all one way, every other one
+# mirrored so the leaves fall to both sides - a garland, not a ruled line
+GARLAND_STEP = 1.10          # distance between garland motifs / their size
+GARLAND_SIZE = 0.34          # garland motif size / the cell limit
 
 
 def lattice_cells(kind, scale):
@@ -121,7 +126,17 @@ def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
     if any(m.tuck for pool in roles.values() for m in pool):
         layout.note = 'ends'
     mains, fillers = main_pools(roles)
-    spec, cells, nodes, limit = lattice_cells(kind, scale)
+    vine = kind.endswith(' vine')
+    spec, cells, nodes, limit = lattice_cells(kind.split()[0], scale)
+    garland = []
+    if vine:
+        # the smallest motifs dress the frame; the others go in the cells
+        garland = fillers or mains[-1:]
+        if not fillers and len(mains) > 1:
+            mains = mains[:-1]
+        fillers = []
+        spec = dict(spec, width=0.0022)
+        add_garland(layout, garland, spec, GARLAND_SIZE * limit / gap_factor(), rng)
     turning = rotation in ('tilt', 'free')
     if turning:
         limit *= 0.85
@@ -136,8 +151,51 @@ def build_lattice(roles, rng, kind, scale=1.0, rotation='auto'):
         add_accents(layout, fillers, nodes, limit, rng.randrange(len(fillers)))
     layout.strokes = spec
     layout.math = dict(rule='framework', kind=kind, m=spec['m'], cells=len(cells),
-                       accents=len(nodes) if fillers else 0)
+                       accents=len(nodes) if fillers else 0,
+                       garland=len(layout.items) - len(cells) if vine else 0)
     return layout
+
+
+def frame_lines(spec):
+    """The frame lines of one tile, each once: [(x(t), y(t)) arrays over t]
+    (positions wrap; a line may run past the tile and come back)."""
+    t = np.linspace(0.0, 1.0, 400, endpoint=False)
+    lines = []
+    if spec['kind'] == 'diamond':
+        m = spec['m']
+        for k in range(m):
+            c = (k + 0.5) / m
+            lines.append((t, c - t))
+            lines.append((t, t - c))
+    else:                                           # ogee
+        m, q = spec['m'], spec['q']
+        for j in range(m):
+            for sign in (-1, 1):
+                lines.append(((j + sign * 0.5 * np.sin(2 * math.pi * q * t)) / m, t))
+    return lines
+
+
+def add_garland(layout, motifs, spec, size, rng):
+    """Small motifs along every frame line, lying along it (see GARLAND_STEP)."""
+    from .sprigs import head_angle
+    step = GARLAND_STEP * size
+    k = 0
+    for xs, ys in frame_lines(spec):
+        dx, dy = np.gradient(xs), np.gradient(ys)
+        arc = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(xs), np.diff(ys)))])
+        total = arc[-1]
+        count = max(1, int(round(total / step)))
+        for i in range(count):
+            at = int(np.searchsorted(arc, (i + 0.5) * total / count))
+            at = min(at, len(xs) - 1)
+            motif = motifs[k % len(motifs)]
+            flip = k % 2 == 1
+            # tangent as a math angle (y up), heads all running the same way
+            tangent = math.degrees(math.atan2(-dy[at], dx[at]))
+            angle = int(round(tangent - head_angle(motif, flip))) % 360
+            layout.add(motif, 'filler', xs[at] % 1.0, ys[at] % 1.0, size, angle, flip, 0,
+                       z=float(5))
+            k += 1
 
 
 def vine_y(vine, x):
