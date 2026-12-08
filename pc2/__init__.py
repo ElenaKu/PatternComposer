@@ -14,6 +14,7 @@
   score             quality score (the design rules)
   improve           Improve: polishing the shown scatters
   analytics         Fit: motif measurements, pair scores, best sets
+  motif_report      Analysis page: every motif in numbers, its companions and why
   backgrounds       backgrounds from the motif palette, mesh gradients
   strokes           lattice / vine / ribbon lines under the motifs
   hero_collection   Collection: hero print + coordinates
@@ -27,4 +28,5 @@
   exports, marks, auto   the rest of Composer: saving, My collection, Auto
   server            web server, website mode (--site), command line
   page.html         the browser page
+  analysis.html     the Analysis page
 """

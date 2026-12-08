@@ -1,0 +1,147 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Motif analysis · PatternComposer 2 · @VERSION@</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:#26221d;background:#f3f1ec}
+#top{padding:16px 22px 0}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 10px}.small{color:#7a7266}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 0}
+.tab{padding:5px 11px;border:1px solid #cfc8bb;border-radius:7px 7px 0 0;border-bottom:none;cursor:pointer;background:#faf8f4;color:#5b544a}
+.tab.on{background:#fff;color:#26221d;font-weight:600}
+#body{padding:14px 22px 40px}
+.box{background:#fff;border-radius:10px;box-shadow:0 1px 4px #0002;padding:12px 14px;margin-bottom:12px}
+details.box>summary{cursor:pointer;font-weight:600}details.box[open]>summary{margin-bottom:10px}
+.motif{display:grid;grid-template-columns:170px minmax(250px,1fr) minmax(250px,1fr) minmax(320px,1.3fr);gap:18px}
+@media(max-width:1150px){.motif{grid-template-columns:170px 1fr 1fr}.motif .comp{grid-column:1/-1}}
+.pic img{width:150px;height:150px;object-fit:contain;background:#f1eee8;border-radius:8px;padding:8px}
+.pic b{display:block;margin-top:6px;word-break:break-word}
+.role{display:inline-block;padding:0 6px;border-radius:6px;background:#c2552d;color:#fff;font-size:11px;font-weight:bold;line-height:17px}
+.role.medium{background:#d9915f}.role.filler{background:#b5ad9f}
+h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#7a7266}
+h4+.small{margin-top:-4px}
+.line{display:grid;grid-template-columns:88px 1fr 96px;gap:8px;align-items:center;margin:3px 0}
+.line>span:first-child{color:#5b544a}.line>span:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:8px;background:#eee8de;border-radius:4px;overflow:hidden;display:flex}
+.bar i{display:block;height:100%;background:#8a7f6e}.bar i.a{background:#5b7a8c}.bar i.b{background:#c2552d}.bar i.c{background:#26221d}
+.text{display:grid;grid-template-columns:88px 1fr;gap:8px;margin:3px 0}.text>span:first-child{color:#5b544a}
+.strip{display:flex;height:22px;border-radius:6px;overflow:hidden;border:1px solid #d9d3c8;margin:4px 0 6px}
+.sw{display:inline-flex;align-items:center;gap:4px;margin:0 8px 3px 0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sw i{width:12px;height:12px;border-radius:3px;border:1px solid #0002;display:inline-block}
+.kin{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
+.card{width:76px;text-align:center;font-size:11px;line-height:1.25}
+.card img{width:76px;height:76px;border-radius:6px;border:1px solid #d9d3c8;display:block}
+.card b{font-size:12px}
+.chips{line-height:2}.chip{display:inline-block;padding:0 6px;border-radius:6px;margin:0 3px 0 0;white-space:nowrap;line-height:19px}
+.warn{color:#a3271b;margin:6px 0 0}
+.legend{display:flex;flex-wrap:wrap;gap:12px}.legend .card{width:120px}.legend .card img{width:120px;height:120px}
+.set{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}.set img.th{width:44px;height:44px;object-fit:contain;background:#f1eee8;border-radius:6px;padding:3px}
+.set>div{flex:1;min-width:280px}
+.how li{margin-bottom:4px}code{background:#f1eee8;padding:0 3px;border-radius:3px}
+.err{color:#a3271b}
+</style></head><body>
+<div id="top">
+<h1>Motif analysis</h1>
+<p class="small">Every motif of the folder in numbers: shape, weight, colours, and the companions that go with it. Nothing here changes Compose; the page is for checking the numbers against the eye.</p>
+<div id="tabs"></div>
+</div>
+<div id="body">
+<details class="box" id="legendbox"><summary>Companion families (what every name looks like)</summary><div class="legend" id="legend"></div></details>
+<details class="box how"><summary>How the numbers are computed</summary><ul>
+<li><b>Outline: straight / curved / sharp.</b> The silhouette's edge direction is followed along the outline; how fast it turns is <code>kappa &times; L</code> (L = the motif's longest side). Under <span id="c_straight"></span>: straight (a radius over about one L). Over <span id="c_corner"></span>: a sharp turn (a corner or a tiny detail). In between: a curve. The shares are of the outline length.</li>
+<li><b>Curve</b> = curved / (curved + straight). 0 is drawn with a ruler, 1 has no straight piece.</li>
+<li><b>Body</b>: thickness = 4 &times; the mean distance from the paint to its edge, divided by L (a band of width w gives w). Body = thickness / <span id="c_body"></span>, at most 1. A drawing in thin lines is near 0, a filled shape near 1.</li>
+<li><b>Fill</b>: painted share of the bounding square. <b>Lacy</b>: holes inside the outline. <b>Round</b>: 4&pi; &times; area / outline&sup2;. <b>Detail</b>: colour edges inside the silhouette plus how far the outline is from a blob (decides hero / medium / filler together with weight).</li>
+<li><b>Direction</b>: main axis of the paint (0&deg; upright, 90&deg; lying); long = 1 &minus; short axis / long axis. Under 0.25 the motif has no direction.</li>
+<li><b>Symmetry</b>: overlap (0..1) of the silhouette with itself mirrored left-right, top-bottom and turned half round; over 0.8 counts.</li>
+<li><b>Weight</b> = fill &times; eye-catch; eye-catch grows with darkness and with chroma of the mean colour. <b>Role</b> and rank are within the motif's folder; in Compose they are worked out again for the selected motifs.</li>
+<li><b>Colours</b>: up to 5 main colours (k-means in CIE Lab) with their paint shares. Lightness L and chroma C are their weighted means. Contrast is the lightness range of the paint (5th to 95th percentile). Warmth: +1 all orange-red, &minus;1 all blue-green, weighted by chroma. Scheme: the simplest hue scheme on the colour wheel the colours fit.</li>
+<li><b>Companions, kinship</b> (a proposal, not used by Compose yet): every family has a curve and a body value (shown in the list above); kinship = 100 &times; (1 &minus; (<span id="c_share"></span> &times; |curve difference| + the rest &times; |body difference|)). High = the companion is drawn the way the motif is drawn.</li>
+<li><b>Companions, Compose now</b>: contrast in shape. Trait strengths (round, long, lacy, solid, angular) come from the measurements; a family's weight is 0.15 + trait&sup2; and the percentage is its share of all weights. In Compose the traits are taken from the large motifs of the pattern, three families are drawn by these weights.</li>
+</ul></details>
+<div id="setbox"></div>
+<div id="rows"></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+const f2=v=>(+v).toFixed(2),pct=v=>Math.round(100*v)+'%';
+const heat=v=>'background:hsl('+Math.round(Math.max(0,Math.min(1,(v-30)/60))*110)+',55%,84%)';
+async function api(body){const r=await fetch('/api/analysis',{method:'POST',body:JSON.stringify(body)});const d=await r.json();if(d.error)throw new Error(d.error);return d;}
+let motifs=[],groups=[],swatch={},loaded={},current=null,run=0;
+
+function line(label,value,text,cls){const d=el('div','line');d.append(el('span','',label));
+ const bar=el('div','bar'),i=el('i',cls||'');i.style.width=Math.round(100*Math.max(0,Math.min(1,value)))+'%';bar.append(i);d.append(bar,el('span','',text));return d;}
+function text(label,value){const d=el('div','text');d.append(el('span','',label),el('span','',value));return d;}
+function card(family,top,bottom){const c=el('div','card');const img=el('img');img.src=swatch[family]||'';img.alt=family;c.append(img,el('b','',top),el('div','',bottom||family));return c;}
+function chip(label,value){const c=el('span','chip',label);c.style.cssText=heat(value);return c;}
+
+function companions(box,r){
+ box.append(el('h4','','Companions by kinship'),el('div','small','drawn the way the motif is drawn: curve '+f2(r.curve)+', body '+f2(r.body)));
+ const kin=el('div','kin');r.kin.slice(0,4).forEach(k=>kin.append(card(k.family,k.score,k.family)));box.append(kin);
+ const rest=el('div','chips');r.kin.slice(4).forEach(k=>rest.append(chip(k.family+' '+k.score,k.score)));box.append(rest);
+ box.append(el('h4','','Compose picks now'));box.lastChild.style.marginTop='10px';
+ box.append(el('div','small','contrast in shape: '+Object.entries(r.traits).map(([k,v])=>k+' '+f2(v)).join(' · ')));
+ const now=el('div','chips');const score={};r.kin.forEach(k=>score[k.family]=k.score);
+ r.now.forEach(n=>{const c=el('span','chip',n.family+' '+n.chance+'%');c.title=n.trait+' motif: '+n.family+' (kinship '+score[n.family]+')';c.style.cssText=heat(score[n.family]);now.append(c);});box.append(now);
+ const bad=r.now.slice(0,6).filter(n=>score[n.family]<45);
+ if(bad.length)box.append(el('div','warn','Compose favours '+bad.map(n=>n.family+' (kinship '+score[n.family]+')').join(', ')+': picked for contrast, not drawn like the motif.'));
+}
+
+function row(r){const box=el('div','box motif');box.id='m'+r.id;
+ const pic=el('div','pic');const img=el('img');img.src='/thumb/'+r.id;pic.append(img,el('b','',r.name));
+ if(r.error){pic.append(el('div','err',r.error));box.append(pic);return box;}
+ pic.append(el('div','small',r.kind+(r.paths?', '+r.paths+' paths':'')));
+ const role=el('div');role.className='rolebox';pic.append(role,el('div','',r.character));
+ const s=r.shape,shape=el('div');shape.append(el('h4','','Shape'));
+ const o=el('div','line');o.append(el('span','','Outline'));const bar=el('div','bar');
+ [['a',s.straight],['b',s.curved],['c',s.corners]].forEach(([c,v])=>{const i=el('i',c);i.style.width=(100*v)+'%';bar.append(i);});
+ o.append(bar,el('span','',pct(s.straight)+' / '+pct(s.curved)+' / '+pct(s.corners)));o.title='straight / curved / sharp turns';shape.append(o);
+ shape.append(el('div','small','straight (blue) / curved (red) / sharp turns (black)'));
+ shape.append(line('Curve',s.curve,f2(s.curve),'b'),line('Body',s.body,f2(s.body)+' ('+(+s.thickness).toFixed(3)+' L)'),
+  line('Fill',s.fill/0.8,f2(s.fill)),line('Lacy',s.lacy/0.5,f2(s.lacy)),line('Round',s.roundness,f2(s.roundness)),line('Detail',s.complexity/3,f2(s.complexity)),
+  line('Long',s.elongation,f2(s.elongation)),text('Direction',s.direction_word+(s.elongation>=0.25?' ('+Math.round(s.direction)+'°)':'')),
+  text('Symmetry',s.symmetry_word+' ('+f2(s.symmetry.mirror)+' / '+f2(s.symmetry.flip)+' / '+f2(s.symmetry.turn)+')'),
+  text('Upright',r.upright?'yes: only tilted in Auto rotation':'no: turned freely'));
+ const c=r.colour,col=el('div');col.append(el('h4','','Weight'),line('Weight',r.weight.weight/0.6,f2(r.weight.weight)),
+  el('div','small','fill '+f2(s.fill)+' × eye-catch '+f2(r.weight.contrast)));
+ const h=el('h4','','Colours');h.style.marginTop='10px';col.append(h);
+ const strip=el('div','strip');c.palette.forEach(p=>{const i=el('i');i.style.cssText='background:'+p.hex+';width:'+(100*p.share)+'%';strip.append(i);});col.append(strip);
+ const list=el('div');c.palette.forEach(p=>{const w=el('span','sw');const i=el('i');i.style.background=p.hex;w.append(i,document.createTextNode(p.hex+' '+pct(p.share)));w.title='L '+p.L+', C '+p.C+', hue '+p.h+'°';list.append(w);});col.append(list);
+ col.append(line('Lightness',c.lightness/100,Math.round(c.lightness)),line('Chroma',c.chroma/80,Math.round(c.chroma)),line('Contrast',c.contrast/80,Math.round(c.contrast)),
+  text('Warmth',c.temperature+' ('+(c.warmth>0?'+':'')+f2(c.warmth)+')'),text('Scheme',c.scheme),text('In words',c.words));
+ const comp=el('div','comp');companions(comp,{curve:s.curve,body:s.body,kin:r.kin,now:r.now,traits:r.traits});
+ box.append(pic,shape,col,comp);return box;}
+
+function setBox(g){const box=$('#setbox');box.innerHTML='';if(!g.count)return;
+ const b=el('div','box');b.append(el('h4','','This folder as a set ('+g.count+' motifs)'));
+ const wrap=el('div','set'),left=el('div'),right=el('div');
+ left.append(el('div','small','Large motifs (companions are picked from the large motifs of a pattern):'));
+ const th=el('div');g.large.forEach(id=>{const i=el('img','th');i.src='/thumb/'+id;i.title=(motifs.find(m=>m.id===id)||{}).name||'';th.append(i,document.createTextNode(' '));});left.append(th);
+ companions(right,g);wrap.append(left,right);b.append(wrap);box.append(b);
+ Object.entries(g.roles).forEach(([id,v])=>{const slot=document.querySelector('#m'+id+' .rolebox');if(!slot)return;slot.innerHTML='';
+  const tag=el('span','role '+v.role,{hero:'L large',medium:'M medium',filler:'S small'}[v.role]);slot.append(tag,document.createTextNode(' rank '+v.rank+' of '+g.count));});}
+
+async function show(group){current=group;const mine=++run;
+ document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.group===group));
+ const rows=$('#rows');rows.innerHTML='';$('#setbox').innerHTML='';
+ const ids=motifs.filter(m=>m.group===group).map(m=>m.id);
+ const status=el('p','small','Measuring '+ids.length+' motifs...');rows.append(status);
+ for(let i=0;i<ids.length;i+=4){const part=ids.slice(i,i+4),need=part.filter(id=>!loaded[id]);
+  if(need.length){try{(await api({ids:need})).rows.forEach(r=>loaded[r.id]=r);}catch(e){status.textContent=e.message;status.className='err';return;}}
+  if(mine!==run)return;
+  part.forEach(id=>{if(loaded[id])rows.append(row(loaded[id]));});
+  status.textContent='Measured '+Math.min(i+4,ids.length)+' of '+ids.length+' motifs...';}
+ status.remove();
+ try{const g=await api({group});if(mine===run)setBox(g);}catch(e){$('#setbox').append(el('p','err',e.message));}}
+
+async function start(){
+ try{const d=await api({legend:true});const box=$('#legend');
+  $('#c_straight').textContent=d.constants.straight;$('#c_corner').textContent=d.constants.corner;$('#c_body').textContent=d.constants.body+' L';$('#c_share').textContent=d.constants.curve_share;
+  d.families.forEach(f=>{swatch[f.family]='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(f.svg);
+   const c=card(f.family,f.family,'curve '+f.curve+', body '+f.body);c.title='Compose: '+f.rule;box.append(c);});
+ }catch(e){$('#legend').textContent=e.message;}
+ motifs=await (await fetch('/api/motifs')).json();
+ if(!motifs.length){$('#rows').append(el('p','small','No motifs in this folder yet.'));return;}
+ groups=[...new Set(motifs.map(m=>m.group))];
+ const tabs=$('#tabs');groups.forEach(g=>{const t=el('div','tab',(g||'(this folder)')+' · '+motifs.filter(m=>m.group===g).length);t.dataset.group=g;t.onclick=()=>show(g);tabs.append(t);});
+ if(groups.length<2)tabs.style.display='none';
+ show(groups[0]);}
+start();
+</script></body></html>

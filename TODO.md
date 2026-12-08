@@ -158,6 +158,16 @@ Principles:
 - [x] Separate state per visitor: motifs, results and settings (PR #62).
       Done in main: a cookie per visitor, own temporary folder, forgotten after 3 hours
       idle; at most 20 visitors at once, 40 motifs each; one Compose at a time.
+- [ ] Compose is slow (Elena, 8 Dec: likes the result, strongly dislikes the wait).
+      Measured 8 Dec on 8 PNG motifs, 2 cores: Dense / Airy / Packed / Spaced / Tossed
+      take 9-10 s, of which Improve 3.6 s and the defect repair 4.9 s: both have a fixed
+      time budget per shown result (0.6 s and 0.8 s x 6 results, one after another), so
+      a faster machine does not help. Building the 40 candidates takes about 1.4 s,
+      scoring 0.2 s, the six previews 0.1 s. Motifs are drawn once at load (cached).
+      Others: Grid 0.2 s, Half drop 1.4 s, Symmetry 2 s, Botanical 3.8 s, Mosaic 5.6 s.
+      Proposed: show the six results at once (about 1.5 s), polish them in the
+      background on all cores and swap the pictures as they finish; or polish only the
+      result that is opened. Waiting for Elena's choice.
 - [ ] Hosting, and sign-in if needed.
       Ready: site/Dockerfile for Hugging Face Spaces (free, 2 CPU, 16 GB), steps in
       SITE.md. Waiting for Elena to create the Space. No sign-in yet.
@@ -412,6 +422,26 @@ Rule: contrast in shape, kinship in colour and scale.
       step (0.618 / 0.382) and the motif element (motif, colour, half drop / rows /
       tossed) vary too.
 - [ ] Check on the cranes and on a round flower set; Elena says which pairs are good.
+- [ ] Companions in the style of the motifs (Elena, 8 Dec: delicate French-romance motifs
+      - stairs, vases, carafes, railings with roses - get a tartan-like check that does
+      not belong there; the geometric companions are fine as patterns, but not in the
+      motifs' style). Cause: the rule is contrast in shape (round motif -> straight
+      lines). Proposed instead: kinship - a companion drawn the way the motif is drawn
+      (curved thin motifs -> waves, arcs, scales, speckle; check and zigzag only for
+      angular motifs), and more companions made of the motifs' own small elements.
+      Waiting for Elena to compare the two rules on the Analysis page.
+- [x] Analysis page for debugging (Elena, 8 Dec): every loaded motif with its numbers
+      next to it, its colours, and the companions that go with it.
+      Done: "motif analysis" in the top line of the page opens /analysis
+      (pc2/motif_report.py, pc2/analysis.html). Per motif: outline straight / curved /
+      sharp turns, curve, body (line thickness), fill, lacy, round, detail, direction,
+      symmetry; weight, role and rank in its folder; main colours with shares,
+      lightness, chroma, contrast, warmth, hue scheme. Companions two ways: by kinship
+      (proposal, 0..100 per family) and what Compose picks now (trait strengths, share
+      per family), with a red line where Compose favours a family of low kinship. The
+      folder as a set on top, a picture of every family, the formulas on the page.
+      Measured on drawn test shapes only (no SVG renderer in that session): to be
+      checked on Elena's motifs.
 
 ## Paid launch (dictated 7 Dec, prices are a draft)
 
