@@ -401,6 +401,12 @@ Rule: contrast in shape, kinship in colour and scale.
 - [x] Companions follow the background and the colorway (Elena, 8 Dec): the button
       makes companions for every ticked background and colorway card, in its ground
       and its colours; colours that would not show on the ground are left out.
+- [x] Companions differ every time (Elena, 8 Dec: "почему компаньоны всегда одни и те же").
+      Done: the families are drawn at random from all 15, a family more likely the
+      stronger its trait is in the large motifs; the last 9 shown are skipped, so every
+      card and every click gets others. Line weight, wobble, direction, colour order,
+      step (0.618 / 0.382) and the motif element (motif, colour, half drop / rows /
+      tossed) vary too.
 - [ ] Check on the cranes and on a round flower set; Elena says which pairs are good.
 
 ## Paid launch (dictated 7 Dec, prices are a draft)

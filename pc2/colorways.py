@@ -206,7 +206,12 @@ class ColorwaysMixin:
         ground = base['background'] if base.get('background') is not None else \
             collection_palette(motifs, pick_backgrounds(motifs))['light']
         cards = []
-        for family, rule, fields in companions(base, self.by_index, motifs, tuple(ground)):
+        # families shown lately are skipped, so each click and each card differs
+        recent = self.__dict__.setdefault('companion_recent', [])
+        made = companions(base, self.by_index, motifs, tuple(ground), recent=recent[-9:])
+        recent.extend(family for family, _, _ in made if family != 'motif element')
+        del recent[:-30]
+        for family, rule, fields in made:
             result = dict(base, **fields, background=tuple(ground), colorway=
                           'companion_' + family.replace(' ', '_'), companion=rule,
                           base=key, tiling=None, mesh=None, strokes=None, geo=None)

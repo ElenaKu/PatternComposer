@@ -83,17 +83,23 @@ def hero_colours(result, by_index, limit=4):
     return [(lab_to_rgb(f[0]), f[1] / total) for f in found]
 
 
-def pick_families(motifs, count=3):
-    """[(family, trait)]: the fitting families, best first, one per trait at most
-    once the strongest trait has given two."""
+def pick_families(motifs, count=3, rng=None, recent=()):
+    """[(family, trait)]: count families drawn at random, a family more likely the
+    stronger its trait is in the large motifs; families shown lately (recent) are
+    left out while others remain, so every click and every card gets new ones."""
+    rng = rng or random.Random()
     t = traits(motifs)
-    order = sorted(t, key=lambda k: -t[k])
+    pool = {f: k for f, k in FAMILIES.items() if f != 'motif dots'}
+    fresh = {f: k for f, k in pool.items() if f not in recent}
+    if len(fresh) < count:
+        fresh = pool
     picks = []
-    first = [f for f, k in FAMILIES.items() if k == order[0]]
-    picks += [(f, order[0]) for f in first[:2]]
-    second = [f for f, k in FAMILIES.items() if k == order[1]]
-    picks.append((second[0], order[1]))
-    return picks[:count], t
+    while len(picks) < count and fresh:
+        names = list(fresh)
+        weights = [0.15 + t[fresh[f]] ** 2 for f in names]
+        f = rng.choices(names, weights)[0]
+        picks.append((f, fresh.pop(f)))
+    return picks, t
 
 
 # --------------------------------------------------------------------------
@@ -102,8 +108,9 @@ def pick_families(motifs, count=3):
 class Pen:
     """Hand-drawn lines: a periodic wobble of the centre line and of the width."""
 
-    def __init__(self, rng, wobble=1.0):
+    def __init__(self, rng, wobble=1.0, weight=1.0):
         self.a = 4.0 * wobble
+        self.weight = weight            # line width factor (varies per companion)
         self.ph = [rng.uniform(0, 2 * math.pi) for _ in range(4)]
 
     def off(self, x, y):
@@ -115,6 +122,7 @@ class Pen:
 
     def line(self, pts, width, colour, steps=None):
         """A line through pts as a filled outline of varying width."""
+        width *= self.weight
         dense = []
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
             n = steps or max(2, int(math.hypot(x1 - x0, y1 - y0) / 12))
@@ -167,8 +175,16 @@ def bands(shares, period):
 
 
 def draw_family(family, colours, shares, step, rng, ground):
-    """SVG markup (tile units) of one family. colours: hex, largest share first."""
-    pen = Pen(rng)
+    """SVG markup (tile units) of one family. colours: hex, largest share first.
+    Each call varies the hand: wobble, line weight, direction (turned a quarter or
+    flipped, which keeps the tile seamless) and the colour order."""
+    pen = Pen(rng, rng.uniform(0.6, 1.6), rng.uniform(0.7, 1.5))
+    markup = draw_family_plain(family, colours, shares, step, rng, ground, pen)
+    turn = rng.choice(('', '', 'matrix(0 1 1 0 0 0)', f'matrix(-1 0 0 1 {T:g} 0)'))
+    return f'<g transform="{turn}">{markup}</g>' if turn else markup
+
+
+def draw_family_plain(family, colours, shares, step, rng, ground, pen):
     m = max(2, int(round(T / step)))
     s = T / m
     if family not in ('stripes', 'wide stripes', 'plain stripes'):
@@ -309,22 +325,27 @@ def render_ground(markup, ground, width):
     return Image.open(io.BytesIO(bytes(data))).convert('RGB')
 
 
-def motif_element(motif, colour, step):
-    """Items: the motif's silhouette on a half-drop lattice instead of a dot."""
+def motif_element(motif, colour, step, lattice='half drop', rng=None):
+    """Items: the motif's silhouette instead of a dot, on a half drop, in straight
+    rows (every other one flipped) or tossed (turned every way, same lattice)."""
     from .layout import Layout
     from .structure import equal_size
+    rng = rng or random.Random()
     layout = Layout('grid')
     m = max(2, int(round(1 / step)))
     for c in range(m):
         for r in range(m):
-            y = (r + 0.5 + 0.5 * (c % 2)) / m
+            drop = 0.5 * (c % 2) if lattice != 'rows' else 0.0
+            y = (r + 0.5 + drop) / m
+            angle = rng.choice((0, 45, 90, 135, 180, 225, 270, 315)) \
+                if lattice == 'tossed' else 0
             layout.add(motif, 'filler', (c + 0.5) / m, y % 1.0,
-                       equal_size(motif, 0.5 / m, 0.72 / m), 0, (c + r) % 2 == 1, 0)
+                       equal_size(motif, 0.5 / m, 0.72 / m), angle, (c + r) % 2 == 1, 0)
             layout.items[-1]['tint'] = list(colour)
     return layout.items
 
 
-def companions(result, by_index, motifs, ground, rng=None):
+def companions(result, by_index, motifs, ground, rng=None, recent=()):
     """[(family, rule text, result fields)]: three drawn companions of a hero
     result and one made of a motif's silhouette."""
     rng = rng or random.Random()
@@ -334,15 +355,16 @@ def companions(result, by_index, motifs, ground, rng=None):
     large = [by_index[i] for i in dict.fromkeys(
         it['motif'] for it in result['items'] if it['size'] >= big[-1])]
     large = [by_index.get(getattr(m, 'source', m.index), m) for m in large] or motifs
-    families, t = pick_families(large)
+    families, t = pick_families(large, 3, rng, recent)
     colours = hero_colours(result, by_index)
     ground_hex = hexc(ground)
     out = []
     for n, (family, trait) in enumerate(families):
-        ratio = GOLDEN if n % 2 == 0 else GOLDEN ** 2
+        ratio = rng.choice((GOLDEN, GOLDEN ** 2))
         step = max(0.06, min(0.5, hero_size * ratio)) * T
-        hexes = [hexc(rgb) for rgb, _ in colours]
-        shares = [share for _, share in colours]
+        mixed = colours[:1] + rng.sample(colours[1:], len(colours) - 1)
+        hexes = [hexc(rgb) for rgb, _ in mixed]
+        shares = [share for _, share in mixed]
         if family in ('stripes', 'wide stripes', 'plain stripes'):
             hexes, shares = [ground_hex] + hexes, [max(0.2, shares[0])] + shares
             shares = [v / sum(shares) for v in shares]
@@ -352,12 +374,17 @@ def companions(result, by_index, motifs, ground, rng=None):
                                              for h, v in zip(hexes, shares))
                 + f"; step {step / T:.3f} = {ratio:.3f} x large motif {hero_size:.3f}")
         out.append((family, rule, dict(items=[], vector_ground=markup, ground_hex=ground_hex)))
-    simple = min(large, key=lambda m: (measure(m)['roundness'] > 0.85, m.complexity))
-    step = max(0.08, min(0.5, hero_size * GOLDEN))
-    far = [rgb for rgb, _ in colours if not near(hexc(rgb), ground_hex)]
-    colour = far[0] if far else (colours[0][0] if colours else (90, 90, 90))
-    items = motif_element(simple, colour, step)
-    out.append(('motif element', f"motif element: {TRAIT_TEXT['any']} ({simple.name}); "
-                f"colour {hexc(colour)}, the hero's largest that shows on the ground; step {step:.3f} = 0.618 x large "
-                f"motif {hero_size:.3f}", dict(items=items)))
+    # the motif element: a motif in turn (simplest first), a colour that shows
+    allowed = sorted(large, key=lambda m: (measure(m)['roundness'] > 0.85, m.complexity))
+    simple = allowed[rng.randrange(min(len(allowed), 3))]
+    ratio = rng.choice((GOLDEN, GOLDEN ** 2))
+    step = max(0.08, min(0.5, hero_size * ratio))
+    far = [rgb for rgb, _ in colours if not near(hexc(rgb), ground_hex)] or \
+        [rgb for rgb, _ in colours] or [(90, 90, 90)]
+    colour = rng.choice(far[:3])
+    lattice = rng.choice(('half drop', 'tossed', 'rows'))
+    items = motif_element(simple, colour, step, lattice, rng)
+    out.append(('motif element', f"motif element: {TRAIT_TEXT['any']} ({simple.name}, "
+                f"{lattice}); colour {hexc(colour)} from the hero; step {step:.3f} = "
+                f"{ratio:.3f} x large motif {hero_size:.3f}", dict(items=items)))
     return out
