@@ -284,15 +284,23 @@ Suggested order: 1, 3, 5, then 6, 4, 2 (2 is the largest piece of work).
 
 2. Warped lattice
 
-- [ ] A conformal map applied on top of a finished mosaic: log-polar spiral, Droste
+- [x] A conformal map applied on top of a finished mosaic: log-polar spiral, Droste
       (picture inside itself), wave deformation. Pure formulas, no AI models.
-- [ ] Keep the tile seamless after the warp: only maps that are periodic on the tile,
+      Done: button Warp in the Backgrounds window (pc2/warp.py): wave, log-spiral
+      (turn k ln(r/R)) and Droste (ring repeated inwards, x0.42) on any result.
+- [x] Keep the tile seamless after the warp: only maps that are periodic on the tile,
       or a warp built on the torus (pc2/torus.py).
-- [ ] Hyperbolic tiling (Poincare disc, Escher's Circle Limit) as a single picture,
+      Done: the wave has whole periods per tile; spiral and Droste act inside a disc
+      and are 0 at its edge (2x2 repeat checked).
+- [x] Hyperbolic tiling (Poincare disc, Escher's Circle Limit) as a single picture,
       not a repeat: a separate export, marked as not seamless.
+      Done: 4th Warp card, {6,4} kaleidoscope (reflections into a pi/6, pi/4, pi/2
+      triangle), repeat none, file name _warp_disc.
 - [ ] SVG output: warp the path points (curves subdivided first), so vectors stay
       vectors.
-- [ ] The formula and its numbers shown under the result.
+      Not yet: a warped result is saved as one image inside the SVG.
+- [x] The formula and its numbers shown under the result.
+      Done: on every Warp card (tooltip) and in the status line.
 
 3. Several sources in one symmetry
 
@@ -311,32 +319,53 @@ Suggested order: 1, 3, 5, then 6, 4, 2 (2 is the largest piece of work).
 
 4. Scale hierarchy (mosaic inside a mosaic)
 
-- [ ] A coarse tiling whose cells hold a finer tiling of another type, for example
+- [x] A coarse tiling whose cells hold a finer tiling of another type, for example
       large hexagons filled with a small square mosaic.
-- [ ] Sizes by the golden ratio (0.618 per level), shared with layout Fractal
+      Done: nested fold in pc2/mosaic.py (tiling inner=...), 12 candidates per
+      Compose among square / hexagon / triangle / mirror; "hexagon in mirror" scored 93.
+- [x] Sizes by the golden ratio (0.618 per level), shared with layout Fractal
       (build_ladder).
-- [ ] Two levels first; a third only if the result still reads at 100 % scale.
+      Done: the inner tiling is 0.618^2 = 0.382 of the outer (one step 0.618 read as a
+      shift, not as cells inside cells).
+- [x] Two levels first; a third only if the result still reads at 100 % scale.
+      Done: two levels; no third.
 
 5. Hybrid: mosaic under composed motifs
 
-- [ ] A mosaic as the background layer and the motifs placed over it by the usual
+- [x] A mosaic as the background layer and the motifs placed over it by the usual
       layouts (Dense, Tossed, Blocks...). Repper has nothing like it; both halves
       already exist here.
-- [ ] The mosaic toned down automatically (tone on tone, lower contrast) so that the
+      Done: Mosaic always shows one "under motifs" result (pc2/hybrid.py), on
+      square tilings (mirror, square, p2, p4, pg, pgg).
+- [x] The mosaic toned down automatically (tone on tone, lower contrast) so that the
       motifs stay readable; contrast between the two layers measured in the score.
-- [ ] The mosaic cell as a skeleton: large motifs in the nodes of the tiling, small
+      Done: tone on tone, 22 % of the way from the background to the motifs' mean
+      colour (about 22 % of their contrast); follows every background in the window;
+      the ground's own mosaic score counts 20 %.
+- [x] The mosaic cell as a skeleton: large motifs in the nodes of the tiling, small
       ones inside the cells.
-- [ ] Both layers open in the Draw page as separate layers.
+      Done: large motifs on the turn centres (cell corners and centres), medium and
+      small into the widest holes.
+- [x] Both layers open in the Draw page as separate layers.
+      Done: Draw shows "Mosaic (composed)" and "Motifs (composed)" as separate layers;
+      the saved SVG has them as two Inkscape layers.
 
 6. Automatic choice of the piece
 
-- [ ] A picture as the Mosaic source (upload or folder), not only a scattered layout
+- [x] A picture as the Mosaic source (upload or folder), not only a scattered layout
       of motifs. PNG first; SVG kept as vectors where the cut allows it.
-- [ ] The program tries many pieces (position, size, angle) and all tilings, scores
+      Done: Picture row on the Mosaic tab (Load picture, x back to motifs); centre
+      square of the picture, PNG / JPG. Folder: not yet; SVG pictures: not yet.
+- [x] The program tries many pieces (position, size, angle) and all tilings, scores
       every result and shows the best six; the user never drags a frame by hand.
-- [ ] Score for a mosaic made from a picture: detail inside the piece, colour spread,
+      Done: 14 pieces x 10 tilings = 140 in about 2 s, pieces always inside the
+      picture; the best of each tiling shown.
+- [x] Score for a mosaic made from a picture: detail inside the piece, colour spread,
       no large flat areas, no loud spot on a mirror axis.
-- [ ] More gives the next six, as in the other layouts.
+      Done: detail 25, colour 20, flat 25, axis 30 (pc2/picture_mosaic.py); the
+      score and the piece are written under every result.
+- [x] More gives the next six, as in the other layouts.
+      Done: More cuts new random pieces.
 
 ## Companions matched to the hero (dictated 7 Dec)
 

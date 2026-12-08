@@ -266,7 +266,12 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
     scale: see scale_plan (the tile repeated n x n, or a larger print)."""
     defs, body, vector = [], [], [0, 0]
     width = height = tile
-    if result.get('geo') and not result.get('items'):
+    if result.get('warp') or result.get('disc'):    # warped: one image
+        image = render_result(result, motifs_by_index, min(tile, 2048))
+        width, height = image.size
+        body.append(f'<image width="{width}" height="{height}" '
+                    f'xlink:href="{data_uri(image)}"/>')
+    elif result.get('geo') and not result.get('items'):
         body.append(svg_geo(result['geo'], tile))
     elif result.get('tiling'):
         # mosaic: mirrored pieces of a sampled source, kept as one image
@@ -277,7 +282,13 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
         body.append(f'<image width="{width}" height="{height}" '
                     f'xlink:href="{data_uri(image)}"/>')
     else:
-        if result.get('vector_ground'):     # a drawn companion
+        if result.get('mosaic_ground'):     # a toned mosaic under the motifs (raster)
+            from .hybrid import ground_image
+            ground = ground_image(result['mosaic_ground'], motifs_by_index,
+                                  result['background'], min(tile, 2048))
+            body.append(f'<image width="{tile}" height="{tile}" preserveAspectRatio="none" '
+                        f'xlink:href="{data_uri(ground)}"/>')
+        elif result.get('vector_ground'):     # a drawn companion
             from .companions import ground_body
             body.append(ground_body(result['vector_ground'], result['ground_hex'], tile))
         elif result.get('geo'):         # a drawn ground with motifs on it

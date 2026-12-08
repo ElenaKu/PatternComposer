@@ -21,6 +21,7 @@ from . import config
 from .config import (MIRROR_FREE, CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, MOTIF_MODES,
     MOTIF_SIZES, OUTPUT_DIR, PREVIEW_PX, RADIAL, RESULTS, SETTINGS_FILE, SPACING_RANGE,
     TILINGS, WALLPAPER, WALLPAPER_SHOWN)
+from .adobe_stock import lab_to_rgb_safe
 from .creative_fabrica import luminance
 from .defects import defect_layout, defect_mode, repair
 from .describe import describe
@@ -30,6 +31,7 @@ from .exports import ExportsMixin
 from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIECE_LABELS,
                               SLOT_KINDS, collection_palette, geo_spec, melts,
                               motif_coordinate)
+from .hybrid import HYBRID_TILINGS, build_skeleton
 from .improve import improvable, improve
 from .layout import assign_roles
 from .marks import MarksMixin
@@ -147,9 +149,46 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
             m.load()
         return compatibility(chosen)
 
+    def set_mosaic_picture(self, picture):
+        """The picture Mosaic cuts its pieces from (data URL), or None to go back
+        to the motifs."""
+        if not picture:
+            self.mosaic_picture = None
+            return dict(text='Mosaic uses the selected motifs again.')
+        from .picture_mosaic import load_source
+        self.mosaic_picture = load_source(picture)
+        return dict(text=f'Mosaic now cuts pieces from your picture ({self.mosaic_picture.width}'
+                         ' px square, the middle of it): press Compose; More gives new pieces.')
+
+    def picture_mosaic(self, rotation='auto'):
+        """Mosaic from the user's picture: the best piece of every tiling."""
+        from .picture_mosaic import best_pieces, describe_picture
+        angles = (0,) if rotation == 'off' else (0, 0, 15, 30, 45, 60, 75, 90)
+        started = time.time()
+        order, tried = best_pieces(self.mosaic_picture, angles)
+        output = []
+        for score, detail, tiling in order[:RESULTS]:
+            self.counter += 1
+            key = str(self.counter)
+            result = dict(items=[], background=(255, 255, 255), background_name='picture',
+                          style='mosaic', tiling=tiling, kind=tiling['name'],
+                          score=round(score, 1), detail=detail, strokes=None, repeat='xy',
+                          motifs=[], mesh=None, picture_image=self.mosaic_picture,
+                          tried=tried, picture=True)
+            self.preview(result)
+            self.results[key] = result
+            output.append(dict(id=key, score=round(score), label=f"{tiling['name']} "
+                               f"{round(score)}", background='picture', repeat='xy',
+                               info=describe_picture(result)))
+        print(f'  picture mosaic: {tried} pieces in {time.time() - started:.1f}s, best '
+              f'{output[0]["score"]}')
+        return dict(results=output, warning='')
+
     def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
                 colors=(), density=0.0, drop=0.4, mirror='motif', stem=None,
                 medallion='single', layer=''):
+        if style_name == 'mosaic' and getattr(self, 'mosaic_picture', None) is not None:
+            return self.picture_mosaic(rotation)
         config.spacing = float(np.clip(gap, *SPACING_RANGE))
         motifs = []
         for i in indices:
@@ -241,7 +280,14 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
                     group.append((score, detail, layout.items, tiling, label,
                                   dict(note=layout.note)))
                 groups.append(sorted(group, key=lambda c: -c[0]))
+            groups.append(self.nested(sources, angles, own))
+            groups.append(self.hybrids(roles, sources, airy, angles, scale, rotation, own))
             best_of_each(groups)
+            # the mosaic under motifs is another kind of print: always one of the six
+            hybrid = groups[-1][0]
+            if hybrid not in scored[:RESULTS]:
+                scored.remove(hybrid)
+                scored.insert(RESULTS - 1, hybrid)
         elif style_name == 'symmetry':
             # wallpaper groups: WALLPAPER_SHOWN of them per Compose, More the next ones
             names = list(WALLPAPER)
@@ -392,6 +438,8 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
                           mesh=random.getrandbits(31) if bg == 'mesh' else None,
                           math=extra.get('math'), improved=extra.get('improved'),
                           defects=extra.get('defects'), reference=extra.get('reference'))
+            if extra.get('mosaic_ground'):
+                result['mosaic_ground'] = extra['mosaic_ground']
             self.preview(result)
             self.results[key] = result
             kind_label = KIND_LABELS.get(kind, kind)
@@ -555,6 +603,54 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
                     palette=['#%02x%02x%02x' % tuple(palette[n])
                              for n in ('light', 'tint', 'main', 'dark', 'accent')])
 
+    def nested(self, sources, angles, own, count=12):
+        """Mosaic inside a mosaic: a coarse mirror tiling whose cell holds a finer
+        tiling of another type (0.618^2 the size), two levels."""
+        outer_names = ('square', 'hexagon', 'triangle', 'mirror')
+        group = []
+        for _ in range(count):
+            outer = random.choice(outer_names)
+            inner = random.choice([n for n in outer_names if n != outer])
+            layout = random.choice(sources[:4])[1]
+            tiling = dict(name=outer, inner=inner, ox=random.random(), oy=random.random(),
+                          angle=random.choice(angles))
+            mask, seam, top = tile_mask(layout.occupied, tiling, seams=True)
+            score, detail = score_mosaic(mask, seam, top, 0.5, own(layout))
+            group.append((score, detail, layout.items, tiling, f'{inner} in {outer}',
+                          dict(note=layout.note)))
+        return sorted(group, key=lambda c: -c[0])
+
+    def hybrids(self, roles, sources, airy, angles, scale, rotation, own, count=8):
+        """Mosaic under the motifs: a toned mosaic ground, the large motifs on
+        the nodes of its tiling, the others in the cells (pc2/hybrid.py)."""
+        motifs = list(dict.fromkeys(roles['hero'] + roles['medium'] + roles['filler']))
+        lab = np.concatenate([m.lab_pixels[:2000] for m in motifs]).mean(axis=0)
+        ink = lab_to_rgb_safe(lab)
+        group = []
+        for _ in range(count):
+            name = random.choice(HYBRID_TILINGS)
+            free = name in MIRROR_FREE
+            source = random.choice((airy if free else sources)[:4])[1]
+            tries = [dict(name=name, ox=random.random(), oy=random.random(),
+                          angle=random.choice(angles)) for _ in range(6 if free else 3)]
+            scored = []
+            for t in tries:
+                mask, seam, top = tile_mask(source.occupied, t, seams=True)
+                scored.append((score_mosaic(mask, seam, top, 0.3 if free else 0.5,
+                                            own(source))[0], t))
+            ground_score, tiling = max(scored, key=lambda c: c[0])
+            layout = build_skeleton(roles, name, random.Random(random.getrandbits(48)),
+                                    scale, rotation)
+            score, detail = score_layout(layout, self.by_index)
+            # the ground counts a fifth: the motifs are what the eye reads
+            total = 0.8 * score + 0.2 * ground_score
+            detail = dict(detail, ground=round((100 - ground_score) / 100, 3))
+            ground = dict(tiling=tiling, items=source.items, ink=list(ink), score=round(
+                ground_score, 1), heroes=sum(1 for it in layout.items if it['role'] == 'hero'))
+            group.append((total, detail, layout.items, None, 'under motifs',
+                          dict(note=None, mosaic_ground=ground, math=None)))
+        return sorted(group, key=lambda c: -c[0])
+
     def second_piece(self, layout, tiling, angles, tries=8):
         """Another piece of the same scatter (so the colours match) with the same
         density as the first, or None."""
@@ -624,6 +720,9 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         """The pattern on every background: none (transparent), the user's own
         colours, then the colours Suggest works out from its motifs."""
         base = self.results[key]
+        if base.get('picture'):         # a mosaic of a picture keeps its own colours
+            return dict(variants=[dict(id=key, label='Picture colours', hex='')],
+                        repeat='xy', marked=False)
         motifs = [self.by_index[i] for i in base['motifs']]
         # only the colours chosen in My colours; the suggested ones just when
         # nothing is chosen yet (a Suggest swatch counts once it is clicked)

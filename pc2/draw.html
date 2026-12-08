@@ -40,6 +40,7 @@ const T=1000,NS='http://www.w3.org/2000/svg',$=s=>document.querySelector(s);
 const id=new URLSearchParams(location.search).get('id')||'';
 const KEY='pc2draw_'+id;
 let state={layers:[{name:'Under the motifs',kind:'draw',visible:true,paths:[]},{name:'Motifs',kind:'motifs',visible:true},{name:'Layer 1',kind:'draw',visible:true,paths:[]}],bg:'#f6f1e7',bgOn:true};
+const GROUND=@GROUND@;if(GROUND)state.layers.unshift({name:'Mosaic',kind:'ground',visible:true});
 let active=2,tool='pen',hist=[],future=[],drawing=null;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.layers)state=s;}catch(e){}
 active=state.layers.findIndex((l,i)=>l.kind==='draw'&&i>state.layers.findIndex(x=>x.kind==='motifs'));if(active<0)active=state.layers.findIndex(l=>l.kind==='draw');
@@ -53,14 +54,14 @@ function pathEl(p,parent){return el('path',{d:p.d,fill:p.fill||'none',stroke:p.s
 function render(){const cv=$('#cv');cv.innerHTML='';
  if(state.bgOn)el('rect',{x:-T,y:-T,width:3*T,height:3*T,fill:state.bg},cv);
  state.layers.forEach((l,i)=>{if(!l.visible)return;const g=el('g',{},cv);
-  if(l.kind==='motifs'){SHIFTS.forEach(([dx,dy])=>el('image',{href:'/drawtile/'+id,x:dx,y:dy,width:T,height:T,preserveAspectRatio:'none'},g));return;}
+  if(l.kind!=='draw'){SHIFTS.forEach(([dx,dy])=>el('image',{href:'/drawtile/'+id+'?layer='+l.kind,x:dx,y:dy,width:T,height:T,preserveAspectRatio:'none'},g));return;}
   const inner=el('g',{id:'L'+i},g);l.paths.forEach(p=>pathEl(p,inner));
   if(i===active&&drawing&&drawing.d)pathEl(drawing,inner);
   SHIFTS.forEach(([dx,dy])=>{if(dx||dy)el('use',{href:'#L'+i,transform:`translate(${dx} ${dy})`},g);});});
  if($('#fade').checked)el('path',{d:`M${-T} ${-T}H${2*T}V${2*T}H${-T}Z M0 0V${T}H${T}V0Z`,fill:'#fff','fill-opacity':0.55,'fill-rule':'evenodd','pointer-events':'none'},cv);
  el('rect',{x:0,y:0,width:T,height:T,fill:'none',stroke:'#c4552b','stroke-width':2,'stroke-dasharray':'8 6','pointer-events':'none'},cv);}
 function renderLayers(){const box=$('#layers');box.innerHTML='';
- state.layers.map((l,i)=>[l,i]).reverse().forEach(([l,i])=>{const d=document.createElement('div');d.className='layer'+(i===active?' on':'')+(l.kind==='motifs'?' motifs':'');
+ state.layers.map((l,i)=>[l,i]).reverse().forEach(([l,i])=>{const d=document.createElement('div');d.className='layer'+(i===active?' on':'')+(l.kind!=='draw'?' motifs':'');
   d.innerHTML=`<i class="eye" title="Show / hide">${l.visible?'&#128065;':'&#8212;'}</i><span class="nm" ${l.kind==='draw'?'contenteditable':''}></span><i class="up" title="Up">&#8593;</i><i class="dn" title="Down">&#8595;</i>`+(l.kind==='draw'?'<i class="del" title="Delete this layer">&#215;</i>':'');
   d.querySelector('.nm').textContent=l.name+(l.kind==='draw'?'':' (composed)');
   d.onclick=()=>{if(l.kind==='draw'){active=i;renderLayers();}};

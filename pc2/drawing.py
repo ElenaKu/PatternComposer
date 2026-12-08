@@ -31,7 +31,7 @@ def clean_layers(layers):
     """The drawing as sent by the page, checked: layers of paths."""
     out = []
     for layer in (layers or [])[:MAX_LAYERS]:
-        kind = 'motifs' if layer.get('kind') == 'motifs' else 'draw'
+        kind = layer.get('kind') if layer.get('kind') in ('motifs', 'ground') else 'draw'
         paths = []
         for p in (layer.get('paths') or [])[:5000] if kind == 'draw' else []:
             d = str(p.get('d', ''))
@@ -73,7 +73,8 @@ def layer_markup(layer, number):
 class DrawingMixin:
     def drawing_svg(self, key, background, layers):
         """The whole drawing as an SVG document (text)."""
-        result = dict(self.results[key], background=None, mesh=None)
+        full = self.results[key]
+        result = dict(full, background=None, mesh=None, mosaic_ground=None)
         svg = render_svg_result(result, self.by_index)[0]
         start = svg.index('<g id="pc_one" clip-path="url(#pc_tile)">\n') + \
             len('<g id="pc_one" clip-path="url(#pc_tile)">\n')
@@ -83,7 +84,16 @@ class DrawingMixin:
         if background and HEX.match(background):
             parts.append(f'<rect width="{TILE_PX}" height="{TILE_PX}" fill="{background}"/>')
         for n, layer in enumerate(layers, 1):
-            if layer['kind'] == 'motifs':
+            if layer['kind'] == 'ground':     # the toned mosaic under the motifs
+                if layer['visible'] and full.get('mosaic_ground'):
+                    from .hybrid import ground_image
+                    from .svg_export import data_uri
+                    image = ground_image(full['mosaic_ground'], self.by_index, None, 2048)
+                    parts.append('<g inkscape:groupmode="layer" inkscape:label="Mosaic">'
+                                 f'<image width="{TILE_PX}" height="{TILE_PX}" '
+                                 'preserveAspectRatio="none" '
+                                 f'xlink:href="{data_uri(image)}"/></g>')
+            elif layer['kind'] == 'motifs':
                 if layer['visible']:
                     parts.append('<g inkscape:groupmode="layer" inkscape:label="Motifs">'
                                  + motifs + '</g>')
@@ -123,12 +133,18 @@ class DrawingMixin:
         print(f'  saved drawing {out / name}.svg in {time.time() - started:.1f}s')
         return str(out / f'{name}.svg')
 
-    def drawing_tile(self, key, px=1200):
-        """The motif layer for the editor: the motifs only, larger than a preview."""
+    def drawing_tile(self, key, px=1200, layer='motifs'):
+        """A composed layer for the editor, larger than a preview: the motifs only,
+        or (layer 'ground') the toned mosaic under them."""
         from .render import png_bytes, render_result
         result = self.results[key]
         cache = result.setdefault('_draw_tile', {})
-        if px not in cache:
-            cache[px] = png_bytes(render_result(dict(result, background=None, mesh=None),
-                                                self.by_index, px))
-        return cache[px]
+        if (px, layer) not in cache:
+            if layer == 'ground' and result.get('mosaic_ground'):
+                from .hybrid import ground_image
+                image = ground_image(result['mosaic_ground'], self.by_index, None, px)
+            else:
+                image = render_result(dict(result, background=None, mesh=None,
+                                           mosaic_ground=None), self.by_index, px)
+            cache[(px, layer)] = png_bytes(image)
+        return cache[(px, layer)]
