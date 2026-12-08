@@ -33,7 +33,7 @@ from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIEC
                               SLOT_KINDS, collection_palette, geo_spec, melts,
                               motif_coordinate)
 from .hybrid import HYBRID_TILINGS, build_skeleton
-from .polish import polish_all
+from .polish import build_candidates, polish_all
 from .layout import assign_roles, role_rank
 from .marks import MarksMixin
 from .mosaic import score_mosaic, sliver_share, tile_mask
@@ -242,11 +242,28 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
                                  key=lambda c: -c[0]) for kind, make in makers])
 
         def plain(make, count=CANDIDATES):
+            args = getattr(make, 'scatter', None)
+            if args is not None:        # free scatters: built in the worker processes
+                seeds = [random.getrandbits(48) for _ in range(count)]
+                built = build_candidates(roles, args, seeds, self.by_index)
+                if built is not None:
+                    scored.extend(sorted(((score, detail, layout.items, None, None, dict(
+                        strokes=layout.strokes, repeat=layout.repeat, note=layout.note,
+                        math=layout.math, layout=layout))
+                        for layout, score, detail in built), key=lambda c: -c[0]))
+                    return
+                rngs = iter(random.Random(seed) for seed in seeds)
+                scored.extend(sorted((run(make(next(rngs))) for _ in range(count)),
+                                     key=lambda c: -c[0]))
+                return
             scored.extend(sorted((run(make(new_rng())) for _ in range(count)),
                                  key=lambda c: -c[0]))
 
         def scatter(style, symmetry=None, rot=rotation):
-            return lambda rng: build_scatter(roles, style, rng, symmetry, scale, rot)
+            make = lambda rng: build_scatter(roles, style, rng, symmetry, scale, rot)
+            if style != 'reference':    # its style lives in this process only
+                make.scatter = (style, symmetry, scale, rot)
+            return make
 
         def grid(kind=None):
             return lambda rng: build_grid(roles, rng, scale, rotation, kind)
