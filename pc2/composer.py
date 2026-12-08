@@ -36,7 +36,7 @@ from .hybrid import HYBRID_TILINGS, build_skeleton
 from .polish import build_candidates, polish_all
 from .layout import assign_roles, role_rank
 from .marks import MarksMixin
-from .mosaic import score_mosaic, sliver_share, tile_mask
+from .mosaic import INNER_OF, score_mosaic, sliver_share, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
 from .placed import (BLOCK_LATTICES, build_blocks, build_border, build_medallion,
                      build_placement)
@@ -676,7 +676,7 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
         group = []
         for _ in range(count):
             outer = random.choice(outer_names)
-            inner = random.choice([n for n in outer_names if n != outer])
+            inner = INNER_OF[outer]         # one that fits the outer cell exactly
             layout = random.choice(sources[:4])[1]
             tiling = dict(name=outer, inner=inner, ox=random.random(), oy=random.random(),
                           angle=random.choice(angles))

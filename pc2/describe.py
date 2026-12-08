@@ -92,7 +92,7 @@ def _placement(result):
                 f'Kaleidoscope ({name}): a piece of a Dense scatter mirrored over the plane')
         if tiling.get('inner'):
             text = (f"Mosaic inside a mosaic: {tiling['name']} cells, each holding a "
-                    f"{tiling['inner']} mosaic 0.618² = 0.382 its size, of a Dense scatter")
+                    f"{tiling['inner']} mosaic a third of its size, of a Dense scatter")
         text += f", turned {tiling.get('angle', 0)}°"
         if pieces > 1:
             text += (f'; {pieces} pieces of the same scatter with the same density, '
