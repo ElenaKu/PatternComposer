@@ -52,9 +52,15 @@ def fold(name, x, y):
     return x, y, k % 6
 
 
-# the inner tiling of a mosaic inside a mosaic: two golden steps (0.618^2) smaller,
-# so the inner cells read as cells and not as a shift of the outer ones
-INNER_SCALE = 0.381966
+# the inner tiling of a mosaic inside a mosaic: a third of the outer cell, of a type
+# whose mirror lines contain the outer ones (square lattice in a square one, triangle
+# lattice in a hexagonal one), so the outer mirrors cut the inner cells exactly on
+# their own mirror lines: no squeezed cells and no doubled motifs (Elena, 8 Dec:
+# 0.382 of any other type did not tile cleanly)
+INNER_SCALE = 1 / 3
+INNER_SCALES = {'triangle': 1 / 2}    # its cell is small already
+INNER_OF = {'square': 'mirror', 'mirror': 'square', 'hexagon': 'triangle',
+            'triangle': 'hexagon'}
 
 HEX_CENTRES = ((0, 0), (1, 0), (0, SQRT3), (1, SQRT3), (0.5, SQRT3 / 2))
 
@@ -120,8 +126,10 @@ def folded(name, inner, width, height, row0, row1):
     u = ((np.arange(width, dtype=np.float32) + 0.5) / width * period_x)[None, :]
     v = ((np.arange(row0, row1, dtype=np.float32) + 0.5) / height * period_y)[:, None]
     fx, fy, copy = fold(name, u + 0 * v, v + 0 * u)
+    if inner:                           # (older results: the type that fits)
+        inner = INNER_OF.get(name, inner)
     if inner:                           # mosaic inside a mosaic: the cell holds a
-        k = INNER_SCALE                 # finer tiling of another type
+        k = INNER_SCALES.get(name, INNER_SCALE)     # finer tiling of another type
         gx, gy, inner_copy = fold(inner, fx / k, fy / k)
         fx, fy, copy = gx * k, gy * k, copy * 64 + inner_copy
     if width * (row1 - row0) <= 400 * 400:

@@ -386,6 +386,11 @@ the button and pc2/warp.py are gone. Not to be offered again unless she asks.
       shift, not as cells inside cells).
 - [x] Two levels first; a third only if the result still reads at 100 % scale.
       Done: two levels; no third.
+      Fixed 8 Dec (Elena: "мозаика не сходится" - squeezed columns and doubled flowers):
+      the inner tiling was 0.382 of the cell and of any other type, so the outer mirrors
+      cut its cells at odd places. Now the inner type has the outer mirror lines among
+      its own (mirror in square, square in mirror, triangle in hexagon, hexagon in
+      triangle) at 1/3 of the cell (1/2 in triangles); older results draw the same way.
 
 5. Hybrid: mosaic under composed motifs
 
