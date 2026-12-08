@@ -4,6 +4,7 @@
 from collections import Counter
 
 from .defects import describe_defects
+from .sprigs import SPRIG_TEXT
 from .config import (KALEIDO, KALEIDO_TEXT, KIND_LABELS, LAYOUTS, R2, STYLES, WALLPAPER,
                      WALLPAPER_TEXT)
 from .score import MOSAIC_WEIGHTS, WEIGHTS
@@ -142,6 +143,10 @@ def _placement(result):
                 f" of the tile) repeated {math_['blocks']} times on a "
                 f"{lattice[math_['lattice']]}, {alternate[math_['alternate']]}; small motifs "
                 'in the gaps between the blocks')
+    if rule == 'sprigs':
+        return (f"Sprigs: {SPRIG_TEXT[math_['kind']]}; quarter-turns (p4) on "
+                f"{math_['cells']} x {math_['cells']} cells, every motif "
+                f"{math_['size']:.2f} of a cell, nothing cut")
     if rule == 'framework':
         return (f"Framework: {math_['kind']}, {math_['m']} across; one motif in each of "
                 f"{math_['cells']} cells" + (f", {math_['accents']} accents on the crossings"

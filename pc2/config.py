@@ -37,6 +37,9 @@ STYLES = {
     # ordered layouts (scored like Grid: no penalty for rows and lines)
     'stripe': dict(coverage=0.36, hero=0.0, medium=0.0, filler=0.0,
                    margin=0.0, hole=0.30),
+    # sprigs: one size, four turns, evenly spread
+    'sprigs': dict(coverage=0.30, hero=0.0, medium=0.0, filler=0.0,
+                   margin=0.0, hole=0.26),
     'lattice': dict(coverage=0.32, hero=0.0, medium=0.0, filler=0.0,
                     margin=0.0, hole=0.26),
     'trailing': dict(coverage=0.30, hero=0.0, medium=0.0, filler=0.0,
@@ -51,7 +54,7 @@ STYLES = {
     'fractal': dict(coverage=0.50, hero=0.34, medium=0.21, filler=0.13,
                     margin=0.012, hole=0.11),
 }
-ORDERED = ('grid', 'stripe', 'lattice', 'trailing', 'diagonal', 'blocks')
+ORDERED = ('grid', 'stripe', 'lattice', 'sprigs', 'trailing', 'diagonal', 'blocks')
 # every layout in the browser: key -> label (the key is also the saved file's style)
 LAYOUTS = {
     'dense': 'Dense', 'airy': 'Airy', 'packed': 'Packed', 'spaced': 'Spaced',
@@ -59,7 +62,7 @@ LAYOUTS = {
     'grid': 'Grid', 'fulldrop': 'Full drop', 'halfdrop': 'Half drop',
     'brick': 'Half brick', 'mirror': 'Mirror', 'diagonal': 'Diagonal',
     'columns': 'Columns', 'blocks': 'Blocks', 'symmetry': 'Symmetry',
-    'mosaic': 'Mosaic', 'stripe': 'Stripe', 'lattice': 'Lattice',
+    'mosaic': 'Mosaic', 'sprigs': 'Sprigs', 'stripe': 'Stripe', 'lattice': 'Lattice',
     'trailing': 'Trailing', 'morris': 'Morris', 'reference': 'Reference', 'botanical': 'Botanical', 'border': 'Border', 'medallion': 'Medallion',
 }
 SQRT3 = math.sqrt(3.0)
