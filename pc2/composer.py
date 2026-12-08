@@ -465,7 +465,12 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
             if misfits:
                 warning = ('Does not fit the others well (Fit shows why): '
                            + ', '.join(f"{m['name']} ({m['score']:.0f})" for m in misfits))
-        return dict(results=output, warning=warning)
+        # which role each selected motif got (L large / M medium / S small), shown on its tile
+        role_of = {}
+        for role, letter in (('filler', 'S'), ('medium', 'M'), ('hero', 'L')):
+            for m in roles.get(role, []):
+                role_of[m.index] = letter
+        return dict(results=output, warning=warning, roles=role_of)
 
     def preview(self, result):
         """The on-screen preview of a result (PNG bytes, kept in the result)."""
