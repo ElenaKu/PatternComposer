@@ -25,6 +25,7 @@
   svg_export        Save SVG
   creative_fabrica  Creative Fabrica pack (EPS through Inkscape, previews)
   adobe_stock       Adobe Stock set
+  advice            Advice: Gemini looks at the opened pattern and suggests changes
   composer          Composer: candidates -> score -> best six
   exports, marks, auto   the rest of Composer: saving, My collection, Auto
   server            web server, website mode (--site), command line
