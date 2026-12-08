@@ -1,0 +1,11 @@
+{
+  "name": "PatternComposer",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends inkscape fonts-dejavu-core fonts-liberation && pip install --user -r site/requirements.txt",
+  "postAttachCommand": "python PatternComposer2.py --site",
+  "forwardPorts": [7860],
+  "portsAttributes": {
+    "7860": { "label": "PatternComposer", "onAutoForward": "openBrowser" }
+  },
+  "hostRequirements": { "cpus": 2, "memory": "4gb" }
+}

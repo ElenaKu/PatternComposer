@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatternComposer</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         color: #2b2622; background: #f6f3ef; }
+  main { max-width: 960px; margin: 0 auto; padding: 48px 20px 64px; }
+  h1 { font-size: 40px; margin: 0 0 8px; letter-spacing: -0.5px; }
+  p.lead { font-size: 19px; color: #5c544d; margin: 0 0 28px; max-width: 640px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }
+  a.btn { display: inline-block; padding: 12px 20px; border-radius: 8px; text-decoration: none;
+          font-weight: 600; background: #c4572f; color: #fff; }
+  a.btn.alt { background: #fff; color: #2b2622; border: 1px solid #d8d0c7; }
+  img { width: 100%; border-radius: 12px; box-shadow: 0 6px 30px rgba(0,0,0,.12); }
+  h2 { font-size: 20px; margin: 40px 0 8px; }
+  code { background: #ece6df; padding: 2px 6px; border-radius: 4px; font-size: 14px; }
+  pre { background: #ece6df; padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+  footer { margin-top: 48px; color: #8a8178; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PatternComposer</h1>
+  <p class="lead">Upload your motifs (SVG or PNG) and get seamless repeat patterns for surface
+  design: scatter, half drop, mosaic, Morris, collections and more. Download PNG and SVG.</p>
+
+  <div class="buttons">
+    <a class="btn" href="https://codespaces.new/ElenaKu/PatternComposer?quickstart=1">Open the app in GitHub Codespaces</a>
+    <a class="btn alt" href="https://github.com/ElenaKu/PatternComposer/archive/refs/heads/main.zip">Download</a>
+    <a class="btn alt" href="https://github.com/ElenaKu/PatternComposer">Source on GitHub</a>
+  </div>
+
+  <img src="screenshot.jpg" alt="PatternComposer: motifs on the left, a composed pattern in the middle, layouts on the right">
+
+  <h2>Open in the browser</h2>
+  <p>The button above starts the app in your own free GitHub Codespace (a GitHub account is needed).
+  The first start takes a few minutes; then the app opens in a new tab.</p>
+
+  <h2>Run on your computer</h2>
+  <pre>pip install pillow numpy scipy resvg-py
+python PatternComposer2.py</pre>
+  <p>Inkscape is needed only for EPS files.</p>
+
+  <footer>PatternComposer</footer>
+</main>
+</body>
+</html>
