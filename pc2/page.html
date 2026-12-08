@@ -450,7 +450,7 @@ $('#saveall').onclick=async()=>{const b=$('#saveall'),list=chosen();if(!list.len
  b.disabled=false;b.textContent='Save all';};
 // long exports run in the background: the page stays usable, the button shows the progress
 async function runJob(api,body,b,label){b.disabled=true;b.textContent=label+'...';
- try{let d=await post(api,body);while(!d.error&&!d.finished){b.textContent=label+' '+d.done+' / '+d.total+'...';
+ try{let d=await post(api,body);while(!d.error&&!d.finished){b.textContent=label+' '+(d.total?Math.round(100*d.done/d.total):0)+'%...';b.title='Steps done: '+d.done+' of '+d.total+'';
    await new Promise(r=>setTimeout(r,1500));d=await post('/api/job',{id:d.job});}return d;}
  catch(err){return {error:err.message};}
  finally{b.disabled=false;b.textContent=label;}}
