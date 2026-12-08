@@ -249,11 +249,22 @@ Defect check and automatic repair (Elena wants it):
 
 Asked 8 Dec, next in the queue:
 
-- [ ] A simple editor of our own instead of Pattern UI (Elena does not like how Pattern
+- [x] A simple editor of our own instead of Pattern UI (Elena does not like how Pattern
       UI came out and wants the Edit button to stop opening it): click a motif, then
       move, turn, resize, mirror left-right and top-bottom (she needed a horizontal
       mirror on 7 Dec and it was not there), replace with another motif, delete; the
       tile stays seamless by itself.
+      Done: the Edit button opens /editor (pc2/editor.py, pc2/editor.html) with the
+      opened pattern on its background. Click a motif (through the transparent parts),
+      drag it; buttons, mouse wheel and keys for turn, size, both mirrors, bring to
+      front, delete; Replace with: the pattern's motifs, then the rest of the folder;
+      undo / redo; Save updates the pattern and the same pattern on its backgrounds in
+      PatternComposer. PNG motifs work too, and it is on the website. Pattern UI is no
+      longer opened from PatternComposer 2 (pc2/edit.py removed); pattern_ui.py itself
+      is still in the repository.
+      Not yet: adding a new motif; colorways and companions made before an edit keep
+      the old layout until they are made again; the score and the math lines are not
+      worked out again after an edit. Tried in a browser on PNG test motifs only.
 - [ ] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:

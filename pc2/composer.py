@@ -126,11 +126,6 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         self.write_settings()
         return size
 
-    def edit(self, key):
-        """Edit step: open the Pattern UI editor on a result; returns its address."""
-        from .edit import hand_over
-        return hand_over(self.results[key], self.by_index, self.root)
-
     def set_reference(self, picture):
         """Measure a reference pattern picture (data URL) for the Reference layout."""
         stats = analyse(load_picture(picture))

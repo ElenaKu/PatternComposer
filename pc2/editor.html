@@ -1,0 +1,125 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Editor · PatternComposer 2 · @VERSION@</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:#26221d;background:#e9e5dd;display:flex;overflow:hidden}
+#work{flex:1;display:flex;align-items:center;justify-content:center;min-width:0;padding:14px}
+#stage{position:relative;overflow:hidden;background:#f6f1e7;box-shadow:0 1px 8px #0003;touch-action:none;cursor:default}
+#stage img{position:absolute;pointer-events:none;user-select:none;-webkit-user-drag:none;transform-origin:50% 50%}
+#stage img.sel{filter:drop-shadow(0 0 2px #c2552d) drop-shadow(0 0 2px #c2552d)}
+#side{width:300px;min-width:300px;background:#fff;border-left:1px solid #ddd8cf;display:flex;flex-direction:column;padding:14px;gap:10px}
+h1{font-size:16px;margin:0}.small{color:#7a7266;font-size:12px}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+button{font:inherit;padding:7px 8px;border-radius:8px;border:1px solid #cfc8bb;background:#faf8f4;cursor:pointer;color:#26221d}
+button:hover:not(:disabled){background:#f1eee8}button:disabled{opacity:.4;cursor:default}
+button.main{background:#c2552d;border-color:#c2552d;color:#fff;font-weight:600}button.main:hover:not(:disabled){background:#a94824}
+button.del{color:#a3271b}
+h4{margin:6px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#7a7266}
+#swap{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;overflow:auto;flex:1;min-height:70px;align-content:start}
+#swap div{aspect-ratio:1;border-radius:7px;background:#f1eee8 center/82% no-repeat;cursor:pointer;border:2px solid transparent}
+#swap div.cur{border-color:#c2552d}#swap div.other{opacity:.75}#swap.off div{cursor:default;opacity:.35}
+#bar{display:grid;grid-template-columns:1fr 1fr;gap:6px}#bar .main{grid-column:1/-1}
+#msg{min-height:34px}
+.err{color:#a3271b}
+</style></head><body>
+<div id="work"><div id="stage"></div></div>
+<div id="side">
+<h1>Editor</h1>
+<div class="small" id="hint">Click a motif, then drag it. Mouse wheel: size. Shift + wheel: turn. Arrow keys: move a little. The tile stays seamless: what leaves one edge comes back on the other.</div>
+<div class="tools">
+<button id="left" title="Turn 15° to the left (Shift + click: 1°)">&#8634; Turn left</button><button id="right" title="Turn 15° to the right (Shift + click: 1°)">&#8635; Turn right</button>
+<button id="smaller" title="5 % smaller">&minus; Smaller</button><button id="bigger" title="5 % bigger">+ Bigger</button>
+<button id="fliph" title="Mirror left-right">&#8596; Mirror</button><button id="flipv" title="Mirror top-bottom">&#8597; Mirror</button>
+<button id="front" title="Draw this motif over the others">Bring to front</button><button id="del" class="del" title="Delete this motif (Delete key)">Delete</button>
+</div>
+<h4>Replace with</h4>
+<div id="swap" class="off"></div>
+<div id="msg" class="small"></div>
+<div id="bar"><button id="undo" title="Ctrl + Z">Undo</button><button id="redo" title="Ctrl + Y">Redo</button><button id="save" class="main">Save</button></div>
+</div>
+<script>
+const $=s=>document.querySelector(s),id=new URLSearchParams(location.search).get('id');
+const stage=$('#stage');let S=600,items=[],sel=-1,pics={},undo=[],redo=[],dirty=false,drag=null,repeat='xy';
+const say=(t,err)=>{const m=$('#msg');m.textContent=t;m.className=err?'err':'small';};
+async function post(path,body){const r=await fetch(path,{method:'POST',body:JSON.stringify(body)});const d=await r.json();if(d.error)throw new Error(d.error);return d;}
+
+// motif pictures: the image and its alpha (to click through the transparent parts)
+function picture(m){if(pics[m])return pics[m].ready;const p=pics[m]={};
+ p.ready=new Promise(done=>{const im=new Image();im.onload=()=>{p.w=im.naturalWidth;p.h=im.naturalHeight;
+   const c=document.createElement('canvas'),k=Math.min(1,160/Math.max(p.w,p.h));c.width=Math.max(1,Math.round(p.w*k));c.height=Math.max(1,Math.round(p.h*k));
+   const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,c.width,c.height);p.aw=c.width;p.ah=c.height;p.alpha=g.getImageData(0,0,c.width,c.height).data;done(p);};
+  im.onerror=()=>done(p);im.src=p.src='/motifimg/'+m;});return p.ready;}
+
+function box(it){const p=pics[it.motif];if(!p||!p.w)return [0,0];const k=it.size*S/Math.max(p.w,p.h);return [p.w*k,p.h*k];}
+const shifts=()=>repeat==='xy'?[-1,0,1]:[0];
+function copies(it){const [w,h]=box(it),r=Math.hypot(w,h)/2,out=[];
+ for(const dx of (repeat==='none'?[0]:[-1,0,1]))for(const dy of shifts()){const cx=(it.x+dx)*S,cy=(it.y+dy)*S;
+  if(cx+r>0&&cx-r<S&&cy+r>0&&cy-r<S)out.push([cx,cy]);}return out;}
+function draw(){stage.innerHTML='';
+ const order=items.map((it,i)=>i).sort((a,b)=>items[a].z-items[b].z||a-b);
+ order.forEach((i,n)=>{const it=items[i],p=pics[it.motif];if(!p||!p.w)return;const [w,h]=box(it);
+  for(const [cx,cy] of copies(it)){const im=document.createElement('img');im.src=p.src;im.draggable=false;if(i===sel)im.className='sel';
+   im.style.cssText='left:'+(cx-w/2)+'px;top:'+(cy-h/2)+'px;width:'+w+'px;height:'+h+'px;z-index:'+(n+1)+';transform:rotate('+(-it.angle)+'deg) scaleX('+(it.flip?-1:1)+')';stage.append(im);}});
+ const on=sel>=0;document.querySelectorAll('.tools button').forEach(b=>b.disabled=!on);$('#swap').classList.toggle('off',!on);
+ document.querySelectorAll('#swap div').forEach(d=>d.classList.toggle('cur',on&&+d.dataset.id===items[sel].motif));
+ $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;$('#save').disabled=!dirty;}
+
+// the topmost motif with paint under the point (stage pixels)
+function hit(px,py){const order=items.map((it,i)=>i).sort((a,b)=>items[b].z-items[a].z||b-a);
+ for(const i of order){const it=items[i],p=pics[it.motif];if(!p||!p.alpha)continue;const [w,h]=box(it),a=it.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+  for(const [cx,cy] of copies(it)){const x=px-cx,y=py-cy;let lx=c*x-s*y,ly=s*x+c*y;if(it.flip)lx=-lx;
+   const u=lx/w+0.5,v=ly/h+0.5;if(u<0||u>=1||v<0||v>=1)continue;
+   if(p.alpha[(Math.floor(v*p.ah)*p.aw+Math.floor(u*p.aw))*4+3]>24)return i;}}return -1;}
+
+const snap=()=>JSON.stringify(items);
+function change(f,keep){undo.push(snap());if(undo.length>200)undo.shift();redo=[];f();dirty=true;if(!keep)say('');draw();}
+function step(from,to){if(!from.length)return;to.push(snap());items=JSON.parse(from.pop());if(sel>=items.length)sel=-1;dirty=true;draw();}
+const mod=v=>((v%1)+1)%1;
+const act={
+ left:e=>change(()=>items[sel].angle=(items[sel].angle+(e&&e.shiftKey?1:15))%360),
+ right:e=>change(()=>items[sel].angle=(items[sel].angle-(e&&e.shiftKey?1:15)+360)%360),
+ smaller:()=>change(()=>items[sel].size=Math.max(0.01,items[sel].size/1.05)),
+ bigger:()=>change(()=>items[sel].size=Math.min(1.5,items[sel].size*1.05)),
+ fliph:()=>change(()=>{const it=items[sel];it.flip=!it.flip;it.angle=(360-it.angle)%360;}),
+ flipv:()=>change(()=>{const it=items[sel];it.flip=!it.flip;it.angle=(540-it.angle)%360;}),
+ front:()=>change(()=>items[sel].z=Math.max(...items.map(i=>i.z))+1),
+ del:()=>change(()=>{items.splice(sel,1);sel=-1;})};
+Object.keys(act).forEach(k=>$('#'+k).onclick=e=>{if(sel>=0)act[k](e);});
+$('#undo').onclick=()=>step(undo,redo);$('#redo').onclick=()=>step(redo,undo);
+
+const at=e=>{const r=stage.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
+stage.onpointerdown=e=>{const [x,y]=at(e);sel=hit(x,y);draw();
+ if(sel>=0){drag={x,y,ix:items[sel].x,iy:items[sel].y,moved:false,before:snap()};stage.setPointerCapture(e.pointerId);}};
+stage.onpointermove=e=>{if(!drag||sel<0)return;const [x,y]=at(e);if(!drag.moved&&Math.hypot(x-drag.x,y-drag.y)<3)return;
+ drag.moved=true;const it=items[sel];it.x=mod(drag.ix+(x-drag.x)/S);it.y=repeat==='xy'?mod(drag.iy+(y-drag.y)/S):Math.min(1,Math.max(0,drag.iy+(y-drag.y)/S));draw();};
+stage.onpointerup=stage.onpointercancel=()=>{if(drag&&drag.moved){undo.push(drag.before);redo=[];dirty=true;say('');draw();}drag=null;};
+let wheelAt=0;
+stage.addEventListener('wheel',e=>{if(sel<0)return;e.preventDefault();const now=Date.now(),fresh=now-wheelAt>600;wheelAt=now;
+ if(fresh){undo.push(snap());redo=[];}const it=items[sel],up=e.deltaY<0;
+ if(e.shiftKey)it.angle=(it.angle+(up?5:355))%360;else it.size=Math.min(1.5,Math.max(0.01,it.size*(up?1.03:1/1.03)));dirty=true;draw();},{passive:false});
+addEventListener('keydown',e=>{const k=e.key;
+ if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='z'){e.preventDefault();e.shiftKey?step(redo,undo):step(undo,redo);return;}
+ if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='y'){e.preventDefault();step(redo,undo);return;}
+ if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='s'){e.preventDefault();$('#save').click();return;}
+ if(sel<0)return;const d=(e.shiftKey?10:1)/S;
+ const move={ArrowLeft:[-d,0],ArrowRight:[d,0],ArrowUp:[0,-d],ArrowDown:[0,d]}[k];
+ if(move){e.preventDefault();change(()=>{items[sel].x=mod(items[sel].x+move[0]);items[sel].y=mod(items[sel].y+move[1]);});}
+ else if(k==='Delete'||k==='Backspace'){e.preventDefault();act.del();}
+ else if(k==='Escape'){sel=-1;draw();}});
+
+function size(){const w=$('#work');S=Math.max(200,Math.min(w.clientWidth,w.clientHeight)-28);stage.style.width=stage.style.height=S+'px';draw();}
+addEventListener('resize',size);
+addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+
+$('#save').onclick=async()=>{if(!dirty)return;$('#save').disabled=true;say('Saving...');
+ try{const d=await post('/api/editor_save',{id,items});dirty=false;say('Saved: '+d.count+' motifs. The pattern in PatternComposer is updated, on its backgrounds too.');
+  try{const ch=new BroadcastChannel('pc2');ch.postMessage({edited:d.changed});ch.close();}catch(e){}}
+ catch(e){say(e.message,true);}draw();};
+
+async function start(){if(!id){say('No pattern to edit: open one in PatternComposer and press Edit.',true);return;}
+ let d;try{d=await post('/api/editor',{id});}catch(e){say(e.message,true);size();return;}
+ items=d.items;repeat=d.repeat;stage.style.background=d.ground;
+ if(d.lines)$('#hint').textContent+=' The lines under the motifs are kept; they are not shown here.';
+ const swap=$('#swap');d.motifs.forEach(m=>{const t=document.createElement('div');t.dataset.id=m.id;t.title=m.name;t.className=m.own?'':'other';t.style.backgroundImage='url(/thumb/'+m.id+')';
+  t.onclick=async()=>{if(sel<0)return;await picture(m.id);if(!pics[m.id].w){say('This motif could not be opened.',true);return;}change(()=>items[sel].motif=m.id);};swap.append(t);});
+ await Promise.all([...new Set(items.map(i=>i.motif))].map(picture));size();}
+start();
+</script></body></html>
