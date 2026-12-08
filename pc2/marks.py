@@ -32,7 +32,13 @@ class MarksMixin:
                     tiling=result.get('tiling'), strokes=result.get('strokes'),
                     stroke_color=list(color) if color else None,
                     repeat=result.get('repeat', 'xy'), score=result.get('score', 0),
-                    detail=result.get('detail'), ink=result.get('ink', ''))
+                    detail=result.get('detail'), ink=result.get('ink', ''),
+                    # a companion keeps its drawn ground and its background colour
+                    vector_ground=result.get('vector_ground'),
+                    ground_hex=result.get('ground_hex'),
+                    background=list(result['background']) if result.get('companion')
+                    and result.get('background') else None,
+                    companion=result.get('companion'))
 
     def mark_result(self, mark):
         """The starred pattern as a result (key 'mark<id>'), drawn from its recipe."""
@@ -62,6 +68,13 @@ class MarksMixin:
                       stroke_color=tuple(color) if color else None, mesh=None,
                       motifs=list(dict.fromkeys(it['motif'] for it in items)),
                       mark_id=mark['id'])
+        if recipe.get('companion'):     # a starred companion: its own ground
+            result.update(vector_ground=recipe.get('vector_ground'),
+                          ground_hex=recipe.get('ground_hex'), companion=recipe['companion'],
+                          background=tuple(recipe['background'])
+                          if recipe.get('background') else None)
+            if not result['vector_ground']:
+                result.pop('vector_ground')
         self.preview(result)
         self.results[key] = result
         return key
@@ -73,7 +86,8 @@ class MarksMixin:
         """Star / unstar a pattern. A background variant stars its pattern without a
         background (only that one is exported for now)."""
         result = self.results[key]
-        base_key = result.get('base') or key
+        # a companion is a pattern of its own (the others star their pattern)
+        base_key = key if result.get('companion') else (result.get('base') or key)
         base = self.results[base_key]
         if base.get('mark_id') in self.marked_ids():
             self.unmark(base['mark_id'])
@@ -109,7 +123,8 @@ class MarksMixin:
                 missing.append(str(error))
                 continue
             output.append(dict(id=mark['id'], tile=key, source=sources.get(mark['id']),
-                               repeat=self.results[key].get('repeat', 'xy')))
+                               repeat=self.results[key].get('repeat', 'xy'),
+                               companion=bool(self.results[key].get('companion'))))
         return dict(marks=output, warning=missing[0] if missing else '')
 
     def export_marks(self, index, colors=None):

@@ -260,14 +260,24 @@ Asked 8 Dec, next in the queue:
       top-bottom, copy, delete, front / back, replace with a motif of its folder, undo;
       keys Q E H V D + - Delete, arrows nudge. Save writes into the pattern: its card,
       backgrounds, colorways and exports follow.
-- [ ] A viewer of the starred patterns (My collection), written as a part that can later
+- [x] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:
       pick the hero, the companions, a geometric companion, then "Export as collection".
-- [ ] Creative Fabrica pack with many patterns: the first preview (cover) shows only the
+      Done: pc2/collection_view.py (works from the starred recipes only). In My collection
+      every card has a tick (all ticked) and a role tag (hero / companion / geometric).
+      Creative Fabrica: one ticked pattern on every background, several each on the first
+      colour, a transparent one per pattern, motifs of all. Adobe Stock: the first 3
+      ticked. Export as collection: 5000 px PNG + SVG (+ EPS) per piece on the first colour
+      + preview.jpg + collection.json in composed_patterns/collections/collection_NNN.
+      Companion cards (Companions button) now have their own star and keep their ground.
+- [x] Creative Fabrica pack with many patterns: the first preview (cover) shows only the
       first 6 patterns in its 3 x 2 grid, the second one shows small pictures of all of
       them (Elena, 8 Dec, with 30 patterns selected). To ask: should the cover grid grow
       with the number of patterns?
+      Done: the cover keeps 3 x 2 (readable as a thumbnail) and shows the 6 coloured
+      patterns that differ most (colour and layout); transparent ones are left out of the
+      cover. The second preview still shows all of them.
 
 Decided against:
 

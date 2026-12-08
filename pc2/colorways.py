@@ -218,7 +218,7 @@ class ColorwaysMixin:
             if not fields.get('vector_ground'):
                 result.pop('vector_ground', None)
             for k in ('preview', 'file_name', 'suggested', 'variant_keys', 'colorway_turn',
-                      'defects', 'reference'):
+                      'defects', 'reference', 'mark_id'):  # starred on its own
                 result.pop(k, None)
             self.preview(result)
             self.counter += 1

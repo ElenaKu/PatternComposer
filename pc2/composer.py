@@ -15,6 +15,7 @@ from .auto import AutoMixin
 from .backgrounds import pick_backgrounds, suggest_backgrounds
 from .botanical import build_botanical
 from .colorways import ColorwaysMixin
+from .collection_view import CollectionViewMixin
 from .drawing import DrawingMixin
 from .editing import EditorMixin
 from .colour import rgb_to_lab
@@ -57,7 +58,7 @@ def role_letters(roles):
     return role_of
 
 
-class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin,
+class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, ColorwaysMixin, DrawingMixin,
                EditorMixin):
     def __init__(self, root):
         self.root = root

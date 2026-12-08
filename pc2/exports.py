@@ -30,16 +30,25 @@ Creative Fabrica / Adobe Stock sets."""
             keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
             if not keys:
                 raise ValueError('No backgrounds: add colours to My colours first.')
-            first = self.results[keys[0]]
-            base = self.results.get(first.get('base'), first)
+            # one pattern on many backgrounds, or several patterns (My collection):
+            # a transparent variant for each pattern, the motifs of all of them
+            # (a companion has its own drawn ground: no transparent one for it)
+            bases = [self.results[b] for b in dict.fromkeys(
+                self.results[k].get('base') or k for k in keys
+                if not self.results[k].get('companion')) if b in self.results]
+            if not bases:
+                bases = [self.results[keys[0]]]
             # neutral numbered names (pattern_001, ...): nothing from folder or motif names
             out = self.root / OUTPUT_DIR / 'creative_fabrica'
             out.mkdir(parents=True, exist_ok=True)
             folder = numbered_folder(out)
             # the motifs alone (transparent) come last, after the coloured backgrounds
             jobs = [(f'{folder.name}_bg{i}', self.results[key]) for i, key in enumerate(keys, 1)]
-            jobs.append((f'{folder.name}_transparent', base))   # the 'No background' variant
-            motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
+            for i, base in enumerate(bases, 1):     # the 'No background' variants
+                jobs.append((f'{folder.name}_transparent' + (f'{i}' if len(bases) > 1 else ''),
+                             base))
+            motifs = [self.by_index[m] for m in dict.fromkeys(
+                m for base in bases for m in base['motifs'])]
             for m in motifs:
                 m.load()
         stem = folder.name
@@ -73,7 +82,7 @@ Creative Fabrica / Adobe Stock sets."""
                     svg_to_eps(inkscape, svg) if svg and inkscape else None,
                     png_bytes(png, dpi=(300, 300), compress_level=6))
 
-        swatches, colors = [], []
+        swatches, colors, coloured = [], [], []
         with zipfile.ZipFile(archive, 'w') as pack:
             for name, svg, eps, png, swatch, color in parallel(background, jobs, job):
                 pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
@@ -83,6 +92,7 @@ Creative Fabrica / Adobe Stock sets."""
                 swatches.append(swatch)
                 if color is not None:
                     colors.append(color)
+                    coloured.append(swatch)
             # every motif of the pattern on its own (transparent), numbered: motifs/
             for name, svg, eps, png in parallel(motif_entry, list(enumerate(motifs, 1)), job):
                 pack.writestr(f'{name}.png', png, zipfile.ZIP_STORED)
@@ -92,7 +102,7 @@ Creative Fabrica / Adobe Stock sets."""
                         pack.writestr(f'{name}.eps', eps, zipfile.ZIP_DEFLATED)
         motifs.sort(key=lambda m: -m.complexity)
         formats = ['SVG', 'EPS', 'PNG'] if inkscape else ['SVG', 'PNG']
-        cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
+        cf_cover(coloured or swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
             folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
         cf_contents(swatches, colors, motifs, len(keys), formats, len(motifs)).save(
             folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))

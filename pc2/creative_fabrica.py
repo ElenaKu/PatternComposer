@@ -163,12 +163,30 @@ def shadowed(canvas, image, xy, blur=14, offset=8):
     canvas.alpha_composite(image.convert('RGBA'), xy)
 
 
+def varied(swatches, count):
+    """count of the swatches that differ most from each other (colour and layout:
+    a small grey-and-colour thumbnail each), in their pack order; all of them when
+    there are no more than count."""
+    if len(swatches) <= count:
+        return list(swatches)
+    import numpy as np
+    looks = [np.asarray(s.convert('RGB').resize((8, 8), Image.BILINEAR), np.float64).ravel()
+             for s in swatches]
+    chosen = [0]
+    while len(chosen) < count:
+        far = max((i for i in range(len(looks)) if i not in chosen),
+                  key=lambda i: min(np.linalg.norm(looks[i] - looks[j]) for j in chosen))
+        chosen.append(far)
+    return [swatches[i] for i in sorted(chosen)]
+
+
 def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
     """Preview 1: the patterns in a 3 x 2 grid, a white band with the title, a round badge
     with the file formats."""
     width, height = size
     canvas = Image.new('RGBA', size, (255, 255, 255, 255))
     cols, rows = 3, 2
+    swatches = varied(swatches, cols * rows)
     cell = (width // cols, height // rows)
     for i in range(cols * rows):
         tile = swatches[i % len(swatches)]
