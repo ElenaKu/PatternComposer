@@ -374,6 +374,13 @@ the button and pc2/warp.py are gone. Not to be offered again unless she asks.
       "repeats" rule does for motifs.
       Done: score term repeats (6 points at one piece, 0 at an even split).
 
+- [x] Mosaic from whole motifs (Elena, 8 Dec: "текущая мозаика которая режет элементы мне
+      не нравится"). Done: the Mosaic layout no longer cuts: mirror groups p4m, pmm, cmm,
+      p4g, p4 on 2 x 2 cells (p4m also 1 x 1), every motif placed whole with all its
+      turned and mirrored copies; the first large motif sits close round a turn centre,
+      pointing outwards, so its copies meet in a rosette (config.KALEIDO). Mosaic from a
+      picture still cuts the picture (that is its point).
+
 4. Scale hierarchy (mosaic inside a mosaic)
 
 - [x] A coarse tiling whose cells hold a finer tiling of another type, for example

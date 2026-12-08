@@ -4,7 +4,8 @@
 from collections import Counter
 
 from .defects import describe_defects
-from .config import KIND_LABELS, LAYOUTS, R2, STYLES, WALLPAPER, WALLPAPER_TEXT
+from .config import (KALEIDO, KALEIDO_TEXT, KIND_LABELS, LAYOUTS, R2, STYLES, WALLPAPER,
+                     WALLPAPER_TEXT)
 from .score import MOSAIC_WEIGHTS, WEIGHTS
 
 
@@ -56,6 +57,12 @@ def _placement(result):
                 'smaller ones into the widest gaps'
                 + (f"; {math_['closed']} more of the smallest size close the last holes"
                    if math_.get('closed') else ''))
+    if style == 'mosaic' and kind in KALEIDO:
+        group, n = KALEIDO[kind]
+        return (f'Mosaic of whole motifs, group {group}: {KALEIDO_TEXT[group]}; '
+                f'{n} x {n} cells on the tile, every motif with all its '
+                f'{len(WALLPAPER[group]) * n * n} copies, none cut; large by best of 60 '
+                'spots, medium into the widest gaps, small into the holes')
     if style == 'symmetry' and kind in WALLPAPER:
         return (f'Wallpaper group {kind}: {WALLPAPER_TEXT[kind]}; every placement repeated '
                 f'{len(WALLPAPER[kind])} times on the tile; large by best of 60 spots, '
