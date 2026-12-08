@@ -23,7 +23,6 @@ from .config import (MIRROR_FREE, CANDIDATES, KIND_LABELS, LAYOUTS, MARKS_FILE, 
     TILINGS, WALLPAPER, WALLPAPER_SHOWN)
 from .adobe_stock import lab_to_rgb_safe
 from .creative_fabrica import luminance
-from .defects import defect_layout, defect_mode, repair
 from .describe import describe
 from .reference import (LIKENESS_POINTS, analyse, describe_reference, load_picture,
                         reference_style, unlikeness)
@@ -32,7 +31,7 @@ from .hero_collection import (HERO_KINDS, HERO_LABELS, MOTIF_KINDS, PIECES, PIEC
                               SLOT_KINDS, collection_palette, geo_spec, melts,
                               motif_coordinate)
 from .hybrid import HYBRID_TILINGS, build_skeleton
-from .improve import improvable, improve
+from .polish import polish_all
 from .layout import assign_roles, role_rank
 from .marks import MarksMixin
 from .mosaic import score_mosaic, sliver_share, tile_mask
@@ -389,42 +388,32 @@ class Composer(ExportsMixin, MarksMixin, AutoMixin, ColorwaysMixin, DrawingMixin
         print(f'  {len(scored)} layouts in {time.time() - started:.1f}s, best score '
               f'{scored[0][0]:.0f}, roles: '
               + ', '.join(f'{r}={len(v)}' for r, v in roles.items()))
-        # polish the layouts that will be shown (free scatters, see improve)
-        polished = []
-        for rank in range(min(RESULTS, len(scored))):
-            score, detail, items, tiling, kind, extra = scored[rank]
-            if tiling is not None or not improvable(extra.get('layout')):
-                continue
-            layout, value, better, kept = improve(extra['layout'], self.by_index, new_rng(),
-                                                  score=score)
-            if better is not None:
-                scored[rank] = (value, better, layout.items, tiling, kind,
-                                dict(extra, layout=layout, improved=score))
-                polished.append(f'{score:.0f}->{value:.0f}')
+        # polish the layouts that will be shown, every one on its own processor
+        # core (pc2/polish.py): Improve for the free scatters, then the defect
+        # check - accidental lines, holes and clumps, a repeat that shows; motifs
+        # are moved (or small ones added) until they are gone
+        shown = scored[:RESULTS]
+        entries = [dict(score=c[0], detail=c[1], items=c[2], tiling=c[3],
+                        layout=c[5].get('layout')) for c in shown]
+        polished, fixed = [], []
+        for rank, done in enumerate(polish_all(entries, self.by_index,
+                                               lambda: random.getrandbits(48))):
+            kind, extra = shown[rank][4], dict(shown[rank][5], layout=done['layout'])
+            if done['improved'] is not None:
+                extra['improved'] = done['improved']
+                polished.append(done['polished'])
+            if done['checked']:
+                extra['defects'] = done['defects']
+            if done['fixed']:
+                fixed.append(done['fixed'])
+            scored[rank] = (done['score'], done['detail'], done['items'], done['tiling'],
+                            kind, extra)
         if polished:
-            print(f'  improved {", ".join(polished)} ({time.time() - started:.1f}s)')
-        # defect check: accidental lines, holes and clumps, a repeat that shows;
-        # motifs are moved (or small ones added) until they are gone
-        fixed = []
-        for rank in range(min(RESULTS, len(scored))):
-            score, detail, items, tiling, kind, extra = scored[rank]
-            mode = defect_mode(extra.get('layout'), tiling)
-            if mode is None:
-                continue
-            layout = extra['layout']
-            new_items, defects, value, what = repair(
-                items, self.by_index, new_rng(), layout, mode == 'free',
-                seconds={'free': 0.8, 'fill': 0.3}.get(mode, 0))
-            if what:
-                fixed.append(f'{what} {score:.0f}->{value:.0f}')
-                unlike = detail.get('unlike', 0)        # Reference: kept
-                score, detail = value - unlike, score_layout(
-                    defect_layout(new_items, self.by_index, layout), self.by_index)[1]
-                if unlike:
-                    detail['unlike'] = unlike
-            scored[rank] = (score, detail, new_items, tiling, kind, dict(extra, defects=defects))
+            print(f'  improved {", ".join(polished)}')
         if fixed:
-            print(f'  defects fixed: {"; ".join(fixed)} ({time.time() - started:.1f}s)')
+            print(f'  defects fixed: {"; ".join(fixed)}')
+        if entries:
+            print(f'  polished in {time.time() - started:.1f}s from the start')
         if polished or fixed:
             if not any(c[4] for c in scored[:RESULTS]):
                 scored[:RESULTS] = sorted(scored[:RESULTS], key=lambda c: -c[0])

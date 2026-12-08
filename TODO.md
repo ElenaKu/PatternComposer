@@ -158,6 +158,31 @@ Principles:
 - [x] Separate state per visitor: motifs, results and settings (PR #62).
       Done in main: a cookie per visitor, own temporary folder, forgotten after 3 hours
       idle; at most 20 visitors at once, 40 motifs each; one Compose at a time.
+- [x] Compose is slow (Elena, 8 Dec: likes the result, strongly dislikes the wait; the
+      user must see results that are already polished, so no "show first, polish later").
+      Measured 8 Dec on 8 PNG motifs, 2 cores: Dense / Airy / Packed / Spaced / Tossed
+      took 9-10 s, of which Improve 3.6 s and the defect repair 4.9 s: both have a fixed
+      time budget per shown result (0.6 s and 0.8 s x 6 results, one after another), so
+      a faster machine did not help. Building the 40 candidates takes about 1.4 s,
+      scoring 0.2 s, the six previews 0.1 s. Motifs are drawn once at load (cached).
+      Others: Grid 0.2 s, Half drop 1.4 s, Symmetry 2 s, Botanical 3.8 s, Mosaic 5.6 s.
+      Done (pc2/polish.py): the six results are polished at the same time, each in its
+      own worker process (as many as the machine has cores, at most 6), with the same
+      budgets and the same scores; shown when all are ready. Workers start with the
+      program and are reused; if one dies, that Compose is polished one after another
+      and new workers are started. On 2 cores Dense went from 10.2 s to 6.1 s; with 6
+      or more cores the six polishes take the time of one (about 1.4 s), so about 3 s.
+      To be measured on Elena's machine.
+- [ ] The polishing loop in a fast language (Elena, 8 Dec: "let us rewrite it at once").
+      Not done yet. Measured: one scored move takes about 13 ms (about 75 moves a
+      second): 42 % rebuilding the layout grid from all motifs for every move, 39 % the
+      score, 20 % the distance map; about a third is already compiled code (scipy,
+      numpy). The budgets are in seconds, so a faster loop gives more moves in the
+      same time, and a shorter wait only if the budgets are cut with it (0.3 s of
+      Improve already gives 92 % of the gain of 0.6 s). A port means the layout grid
+      and the whole score written twice and kept the same. Cheaper first steps: change
+      one motif on the grid instead of rebuilding it; build the 40 candidates in the
+      workers too (1.4 s -> about 0.3 s).
 - [ ] Hosting, and sign-in if needed.
       Ready: site/Dockerfile for Hugging Face Spaces (free, 2 CPU, 16 GB), steps in
       SITE.md. Waiting for Elena to create the Space. No sign-in yet.
@@ -222,10 +247,21 @@ Defect check and automatic repair (Elena wants it):
       symmetries and drawn lines are only measured. The score may drop at most 1.5. On
       Dense with the cranes 8 of 10 layouts with lines were cleaned in 1 s.
 
-Later:
+Asked 8 Dec, next in the queue:
 
-- Editing a single motif after generation (move, rotate, resize, replace, delete) with
-  the tile kept seamless. Needed and already planned, see "Edit step" above; not now.
+- [ ] A simple editor of our own instead of Pattern UI (Elena does not like how Pattern
+      UI came out and wants the Edit button to stop opening it): click a motif, then
+      move, turn, resize, mirror left-right and top-bottom (she needed a horizontal
+      mirror on 7 Dec and it was not there), replace with another motif, delete; the
+      tile stays seamless by itself.
+- [ ] A viewer of the starred patterns (My collection), written as a part that can later
+      run as a separate program: see all of them, pick several, make a Creative Fabrica
+      or an Adobe Stock folder from the picked ones; and build a collection from them:
+      pick the hero, the companions, a geometric companion, then "Export as collection".
+- [ ] Creative Fabrica pack with many patterns: the first preview (cover) shows only the
+      first 6 patterns in its 3 x 2 grid, the second one shows small pictures of all of
+      them (Elena, 8 Dec, with 30 patterns selected). To ask: should the cover grid grow
+      with the number of patterns?
 
 Decided against:
 
@@ -412,6 +448,26 @@ Rule: contrast in shape, kinship in colour and scale.
       step (0.618 / 0.382) and the motif element (motif, colour, half drop / rows /
       tossed) vary too.
 - [ ] Check on the cranes and on a round flower set; Elena says which pairs are good.
+- [ ] Companions in the style of the motifs (Elena, 8 Dec: delicate French-romance motifs
+      - stairs, vases, carafes, railings with roses - get a tartan-like check that does
+      not belong there; the geometric companions are fine as patterns, but not in the
+      motifs' style). Cause: the rule is contrast in shape (round motif -> straight
+      lines). Proposed instead: kinship - a companion drawn the way the motif is drawn
+      (curved thin motifs -> waves, arcs, scales, speckle; check and zigzag only for
+      angular motifs), and more companions made of the motifs' own small elements.
+      Waiting for Elena to compare the two rules on the Analysis page.
+- [x] Analysis page for debugging (Elena, 8 Dec): every loaded motif with its numbers
+      next to it, its colours, and the companions that go with it.
+      Done: "motif analysis" in the top line of the page opens /analysis
+      (pc2/motif_report.py, pc2/analysis.html). Per motif: outline straight / curved /
+      sharp turns, curve, body (line thickness), fill, lacy, round, detail, direction,
+      symmetry; weight, role and rank in its folder; main colours with shares,
+      lightness, chroma, contrast, warmth, hue scheme. Companions two ways: by kinship
+      (proposal, 0..100 per family) and what Compose picks now (trait strengths, share
+      per family), with a red line where Compose favours a family of low kinship. The
+      folder as a set on top, a picture of every family, the formulas on the page.
+      Measured on drawn test shapes only (no SVG renderer in that session): to be
+      checked on Elena's motifs.
 
 ## Paid launch (dictated 7 Dec, prices are a draft)
 

@@ -91,6 +91,10 @@ Output (click a result, then "Save PNG"):
      01_hero_*.png/.svg ... 06_trailing.png/.svg (4096 px tiles), board.png,
      collection.json
 
+Debugging: "motif analysis" in the top line of the page opens a page with every
+motif of the folder measured (outline straight / curved, line thickness, symmetry,
+weight, colours) and the companions that go with it, with the numbers behind them.
+
 Install:
     pip install pillow numpy scipy resvg-py      (resvg-py only for SVG motifs)
     Inkscape 1.x (inkscape.org) only for the EPS files of the Creative Fabrica pack

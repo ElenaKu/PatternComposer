@@ -25,7 +25,9 @@ from .jobs import job_status, start_job
 from .composer import Composer
 from .swatches import palettes as swatch_palettes
 from .config import DENSITY_RANGE, DROP_RANGE, PORT, ROTATIONS
+from .motif_report import analysis
 from .motifs import fit
+from .polish import warm_up
 from .render import EXPORT_SCALES, png_bytes
 from .structure import MORRIS_WAVE
 
@@ -33,6 +35,7 @@ from .structure import MORRIS_WAVE
 PAGE = (Path(__file__).with_name('page.html')).read_text(encoding='utf-8')
 DRAW_PAGE = (Path(__file__).with_name('draw.html')).read_text(encoding='utf-8')
 COLORWAYS_PAGE = (Path(__file__).with_name('colorways.html')).read_text(encoding='utf-8')
+ANALYSIS_PAGE = (Path(__file__).with_name('analysis.html')).read_text(encoding='utf-8')
 
 
 # The browser closed the connection (page reloaded, request cancelled, images
@@ -296,6 +299,7 @@ ROUTES = {
     '/api/motif': set_motif,
     '/api/suggest_bg': suggest,
     '/api/fit': lambda c, d: c.fit(int_ids(d)[:12]),
+    '/api/analysis': analysis,
     '/api/variants': lambda c, d: c.variants(str(d['id']), hex_colors(d)),
     '/api/ink': lambda c, d: c.set_ink(str(d['id']), str(d.get('ink', '')).lower()),
     '/api/save': lambda c, d: dict(path=c.save(d['id'], export_scale(d))),
@@ -390,6 +394,9 @@ def make_handler(visitors):
                         'text/html; charset=utf-8')
                 elif self.path.split('?')[0] == '/colorways':
                     self.send(COLORWAYS_PAGE, 'text/html; charset=utf-8')
+                elif self.path.split('?')[0] == '/analysis':
+                    self.send(ANALYSIS_PAGE.replace('@VERSION@', VERSION),
+                              'text/html; charset=utf-8')
                 elif self.path.split('?')[0] == '/draw' and not visitors.site:
                     wanted = parse_qs(urlparse(self.path).query).get('id', [''])[0]
                     ground = bool(composer.results.get(wanted, {}).get('mosaic_ground'))
@@ -510,6 +517,7 @@ def main(usage=''):
             port = int(args[args.index('--port') + 1])
         server = ThreadingHTTPServer(('0.0.0.0', port), make_handler(Visitors()))
         print(f'PatternComposer 2 website, version {VERSION}, port {port}')
+        warm_up()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -549,6 +557,7 @@ def main(usage=''):
     url = f'http://127.0.0.1:{port}/'
     print(f'PatternComposer 2, version {VERSION}')
     print(f'Open {url}   (Ctrl+C to stop)')
+    warm_up()
     threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
