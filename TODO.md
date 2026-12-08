@@ -150,8 +150,12 @@ Principles:
       Symmetry 10.5 s, Grid 1.3 s per Compose, about 0.5 GB per active visitor. In the
       browser it would need about 30 MB of Pyodide before the first Compose, run 2-3x
       slower, and the SVG rendering would have to be rewritten.
-- [ ] The page laid out as variant A (PR #62). Not yet: the first website (3 Dec)
+- [x] The page laid out as variant A (PR #62). Not yet: the first website (3 Dec)
       keeps the PatternComposer 2 page as it is, so it could go online the same day.
+      Done 8 Dec, with --site only (the program on the PC keeps its page): motifs and
+      uploads left, the chosen result large in the middle (the tile repeated) with the
+      six results under it (a click shows one big, a click on the big one opens its
+      backgrounds, colorways and downloads), layouts and settings right.
 - [x] Uploads and downloads instead of folders on disk (PR #62).
       Done in main: `python PatternComposer2.py --site`. "+ Upload motifs" (or drop
       files on the page), every Save arrives as a download, a folder as a ZIP.
