@@ -35,6 +35,17 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
         rng.shuffle(block)
         order += block
     mirror = rng.random() < 0.5
+    near = 1.0 / gap_factor()               # Spacing: smaller in the cell
+    # Elena, 8 Dec: with no sizes set on the motifs, every motif gets the same
+    # width (the lattice reads as columns); one width for all, the largest that
+    # lets every motif fit its cell both ways (a tall one is limited by height)
+    same_width = None
+    if not turning and all(m.size == 1.0 for m in mains):
+        wide = lambda m: min(1.0, m.aspect)          # width / longest side
+        wanted_w = float(np.median([math.sqrt(target_area / max(m.fill, 0.05)) * wide(m)
+                                    for m in mains])) * near
+        fits = min(limit * max(1.0, near) * min(1.0, m.aspect) for m in mains)
+        same_width = min(wanted_w, fits)
     k = 0
     for row in range(cells):
         for col in range(cells):
@@ -52,9 +63,11 @@ def build_grid(roles, rng, scale=1.0, rotation='auto', kind=None):
                 k += 1
                 flip = mirror and (row + col) % 2 == 1
                 angle = pick_angle(motif, rng, rotation) if turning else 0
-            near = 1.0 / gap_factor()           # Spacing: smaller in the cell
-            size = min(math.sqrt(target_area / max(motif.fill, 0.05)) * near,
-                       limit * max(1.0, near))
+            if same_width is not None:
+                size = same_width / min(1.0, motif.aspect)
+            else:
+                size = min(math.sqrt(target_area / max(motif.fill, 0.05)) * near,
+                           limit * max(1.0, near))
             layout.add(motif, 'medium', x % 1.0, y % 1.0, size, angle, flip, 1)
     if fillers:
         # one small motif in every gap of the lattice - all of them or none

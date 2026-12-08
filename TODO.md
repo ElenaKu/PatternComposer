@@ -141,6 +141,11 @@ Principles:
       Done in main: in the editor (From image) and in PatternComposer 2 (From picture in
       the Backgrounds window: a strip, width = share, a click leaves a colour out).
 
+- [x] Half drop / Grid / Brick / Full drop: with no sizes set on the motifs, all motifs
+      the same width (Elena, 8 Dec: it sized them by the widest one). Done in
+      pc2/repeats.py: one width for all, the largest that lets every motif fit its cell
+      both ways; with a size set on any motif (or Rotation Tilt / Free) as before.
+
 ## Website
 
 - [x] Interface mock-up for Elena to review: https://claude.ai/artifact/GcSxT4HJ5Lhc8Ze3TQRot2
