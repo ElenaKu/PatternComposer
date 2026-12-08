@@ -194,7 +194,7 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
 
     def compose(self, indices, style_name, scale=1.0, rotation='auto', bg='flat', gap=0.0,
                 colors=(), density=0.0, drop=0.4, mirror='motif', stem=None,
-                medallion='single', layer=''):
+                medallion='single', layer='', lines=True):
         if style_name == 'mosaic' and getattr(self, 'mosaic_picture', None) is not None:
             return self.picture_mosaic(rotation)
         config.spacing = float(np.clip(gap, *SPACING_RANGE))
@@ -402,7 +402,9 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
             self.counter += 1
             key = str(self.counter)
             notes.add(extra.get('note'))
-            strokes = extra.get('strokes')
+            # Lines Hide (Elena, 8 Dec): the frame / vine lines are left out,
+            # the motifs dressing them stay
+            strokes = extra.get('strokes') if lines else None
             used = [m.index for m in motifs]
             if layer in ('outlines', 'fills'):
                 # the same layout drawn with only the outlines / only the fills of
