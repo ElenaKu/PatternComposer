@@ -163,6 +163,19 @@ def shadowed(canvas, image, xy, blur=14, offset=8):
     canvas.alpha_composite(image.convert('RGBA'), xy)
 
 
+COVER_CELLS = 6             # patterns on one cover page (3 x 2)
+
+
+def cover_pages(patterns, everything):
+    """The swatches of every cover page: the patterns on their backgrounds, six
+    to a page. A pack with fewer than six has one page that also shows the
+    transparent one (everything), repeated to fill the grid; a last page that is
+    not full repeats its own patterns."""
+    if len(patterns) < COVER_CELLS:
+        return [everything]
+    return [patterns[i:i + COVER_CELLS] for i in range(0, len(patterns), COVER_CELLS)]
+
+
 def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
     """Preview 1: the patterns in a 3 x 2 grid, a white band with the title, a round badge
     with the file formats."""

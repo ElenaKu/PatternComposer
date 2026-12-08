@@ -9,7 +9,7 @@ from PIL import Image
 from .adobe_stock import (STOCK_COUNT, stock_eps, stock_layout, stock_metadata,
     stock_shadow_svg, stock_tile, write_stock_csv)
 from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
-from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
+from .creative_fabrica import (cf_contents, cf_cover, cover_pages, checkerboard, find_inkscape,
     motif_files, numbered_folder, shadowed, svg_to_eps)
 from .hero_collection import collection_board
 from .jobs import parallel
@@ -24,7 +24,7 @@ Creative Fabrica / Adobe Stock sets."""
     def creative_fabrica(self, ids, job=None):
         """A Creative Fabrica pack for one pattern: for every background an SVG and a
         5000 px PNG (300 dpi) in one ZIP (and an EPS when Inkscape is installed), the same on a transparent background (no
-        background at all), plus two 3:2 preview JPGs. The composer is locked only
+        background at all), plus 3:2 preview JPGs (cover pages with six patterns each, then the contents page). The composer is locked only
         while the pack is planned; the files are drawn several at a time."""
         with self.lock:
             keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
@@ -92,10 +92,15 @@ Creative Fabrica / Adobe Stock sets."""
                         pack.writestr(f'{name}.eps', eps, zipfile.ZIP_DEFLATED)
         motifs.sort(key=lambda m: -m.complexity)
         formats = ['SVG', 'EPS', 'PNG'] if inkscape else ['SVG', 'PNG']
-        cf_cover(swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
-            folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
+        # cover pages: every pattern close up, six to a page (30 patterns: 5 pages);
+        # then the page with small pictures of all of them and what is in the pack
+        pages = cover_pages(swatches[:len(keys)], swatches)
+        for n, page in enumerate(pages, 1):
+            cf_cover(page, colors, 'SEAMLESS PATTERN PACK', formats).save(
+                folder / f'{folder.name}_preview_{n}.jpg', quality=92, dpi=(300, 300))
         cf_contents(swatches, colors, motifs, len(keys), formats, len(motifs)).save(
-            folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
+            folder / f'{folder.name}_preview_{len(pages) + 1}.jpg', quality=92,
+            dpi=(300, 300))
         if job is not None:
             job.step()
         print(f'  saved Creative Fabrica pack {folder} in {time.time() - started:.0f}s')

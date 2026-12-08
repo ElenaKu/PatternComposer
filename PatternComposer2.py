@@ -71,7 +71,8 @@ Output (click a result, then "Save PNG"):
      symbols), PNG motifs and Mesh backgrounds are embedded images, Mosaic is
      one embedded image (its mirrors cut through the motifs).
   "Creative Fabrica" (opened pattern): <folder>/composed_patterns/creative_fabrica/pattern_NNN/
-      two 3:2 preview JPGs + pattern_NNN.zip with an SVG, an EPS (needs Inkscape) and a 5000 px PNG per background
+      3:2 preview JPGs (every background close up, six to a page, then a contents
+      page) + pattern_NNN.zip with an SVG, an EPS (needs Inkscape) and a 5000 px PNG per background
       and on a transparent background
   "Adobe Stock" (opened pattern): <folder>/composed_patterns/adobe_stock/pattern_NNN/
       pattern_NNN.eps (the first 3 backgrounds side by side on white, soft shadows, vector) +
