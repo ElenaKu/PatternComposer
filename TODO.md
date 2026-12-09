@@ -294,6 +294,11 @@ Asked 8 Dec, next in the queue:
 - [x] Mirror modes: one motif in the centre (Elena, 9 Dec). Done: Centre button (key C)
       puts the selected motifs on the mirror axis (the centre in quarters), once and
       not mirrored; dragging slides them along the axis; Centre again mirrors them.
+- [x] Layers in the editor (Elena, 9 Dec: the Layer button in My collection was not
+      liked). Done: Layers section in Edit, "+ Layer from My collection" lays a starred
+      pattern over this one; its name selects the whole layer, drag or arrow keys move
+      it, ▲ / ▼ put it over or under everything, × removes it. Saved layers stay layers.
+      The Layer button in My collection is gone.
 - [x] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:

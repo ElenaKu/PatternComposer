@@ -309,7 +309,6 @@ ROUTES = {
     '/api/save_svg': lambda c, d: dict(path=c.save_svg(d['id'], export_scale(d))),
     '/api/mark': lambda c, d: c.toggle_mark(str(d['id'])),
     '/api/unmark': lambda c, d: c.unmark(str(d['id'])),
-    '/api/layer_marks': lambda c, d: c.layer_marks(str(d['under']), str(d['over'])),
     '/api/marks_backgrounds': lambda c, d: c.marks_backgrounds(
         [str(i) for i in d['ids']], d.get('colors') or ()),
     '/api/marks': lambda c, d: (dict(count=len(c.marks)) if d.get('count_only')
@@ -327,6 +326,7 @@ ROUTES = {
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
                                                             d.get('layers'))),
     '/api/edit_data': lambda c, d: c.edit_data(str(d['id'])),
+    '/api/edit_layer': lambda c, d: c.edit_layer(str(d['mark'])),
     '/api/edit_items': lambda c, d: c.edit_items(str(d['id']), d.get('items')),
     '/api/save_collection': lambda c, d: dict(path=c.save_collection(d['id'], d.get('pieces'))),
     '/api/collection_next': lambda c, d: c.collection_next(str(d['id']), str(d['piece'])),

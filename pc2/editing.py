@@ -8,7 +8,7 @@ import math
 
 from .render import png_bytes
 
-EDIT_FIELDS = ('motif', 'x', 'y', 'size', 'angle', 'flip', 'z', 'tint', 'role')
+EDIT_FIELDS = ('motif', 'x', 'y', 'size', 'angle', 'flip', 'z', 'tint', 'role', 'layer')
 
 
 class EditorMixin:
@@ -27,16 +27,36 @@ class EditorMixin:
         used = {it['motif'] for it in result['items']}
         groups = {self.by_index[i].group for i in used if i in self.by_index}
         choices = [m for m in self.motifs if m.group in groups][:60]
-        motifs = {}
-        for m in [self.by_index[i] for i in used] + choices:
-            m.load()
-            w, h = m.small.size
-            motifs[m.index] = dict(w=w, h=h, name=m.name)
+        motifs = self.motif_sizes([self.by_index[i] for i in used] + choices)
         bg = result.get('background')
         return dict(items=[{k: it.get(k) for k in EDIT_FIELDS if k in it}
                            for it in result['items']],
                     background='#%02x%02x%02x' % tuple(bg) if bg else None,
                     motifs=motifs, choices=[dict(id=m.index, name=m.name) for m in choices])
+
+    def motif_sizes(self, motifs):
+        sizes = {}
+        for m in motifs:
+            m.load()
+            w, h = m.small.size
+            sizes[m.index] = dict(w=w, h=h, name=m.name)
+        return sizes
+
+    def edit_layer(self, mark_id):
+        """A pattern from My collection to lay over the edited one in the editor:
+        its motifs (the editor moves them as one layer)."""
+        mark = next((m for m in self.marks if m['id'] == mark_id), None)
+        if mark is None:
+            raise ValueError('This pattern is not in My collection any more.')
+        result = self.results[self.mark_result(mark)]
+        if not result.get('items') or result.get('tiling') or result.get('geo') \
+                or result.get('picture') or result.get('repeat', 'xy') != 'xy':
+            raise ValueError('Only a square seamless tile can be a layer (not a mosaic, '
+                             'a border or a placement).')
+        items = [{k: it.get(k) for k in EDIT_FIELDS if k in it and k != 'layer'}
+                 for it in result['items']]
+        used = {it['motif'] for it in items}
+        return dict(items=items, motifs=self.motif_sizes([self.by_index[i] for i in used]))
 
     def motif_png(self, index):
         """The motif drawn for the editor (cached)."""
@@ -70,6 +90,9 @@ class EditorMixin:
             item.pop('under', None)     # a moved motif no longer hides an end
             item.pop('tucked', None)
             item.pop('zy', None)
+            item.pop('layer', None)
+            if it.get('layer'):         # a layer added in the editor stays one
+                item['layer'] = int(it['layer'])
             if it.get('tint'):
                 item['tint'] = [int(max(0, min(255, v))) for v in it['tint'][:3]]
             else:

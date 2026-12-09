@@ -16,6 +16,11 @@ button:disabled{opacity:.45;cursor:default}
 #wrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden}
 svg{max-width:100%;max-height:100%;touch-action:none}
 .sel{outline:none}
+#layers .row{display:flex;gap:4px;margin-bottom:4px}#layers .row button:first-child{flex:1;text-align:left}
+#layers .row.on button:first-child{background:#2b2722;color:#fff;border-color:#2b2722}
+#marks{display:none;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}
+#marks div{aspect-ratio:1;background-size:50%;border-radius:6px;cursor:pointer;border:2px solid transparent;font-size:11px;color:#fff;text-shadow:0 0 3px #000;padding:2px;box-sizing:border-box}
+#marks div:hover{border-color:#c4572e}
 .mir{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.mir button.on{background:#2b2722;color:#fff;border-color:#2b2722}
 </style></head><body>
 <div id="side">
@@ -38,6 +43,10 @@ svg{max-width:100%;max-height:100%;touch-action:none}
  </div>
  <h4>Mirror</h4>
  <div class="mir" id="mir"><button data-m="" class="on" title="No mirror">Off</button><button data-m="h" title="Left half mirrored into the right half: what you do on one side happens on the other">&#8596;</button><button data-m="v" title="Top half mirrored into the bottom half">&#8597;</button><button data-m="q" title="Quarters: the top-left quarter mirrored into the other three">&#10010;</button></div>
+ <h4>Layers</h4>
+ <div id="layers"></div>
+ <button id="addlayer" style="width:100%" title="Lay a pattern from My collection over this one; then drag it or move it with the arrow keys">+ Layer from My collection</button>
+ <div id="marks"></div>
  <h4>Replace with</h4>
  <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:-2px 0 6px;color:#6f675c" title="Ticked: the click replaces every copy of the selected motif in the pattern, not only the selected one"><input type="checkbox" id="replall">All of this motif in the pattern</label>
  <div id="motifs"></div>
@@ -82,6 +91,36 @@ function info(it){return data.motifs[it.motif]||{w:1,h:1};}
 function place(g,it){const m=info(it),s=it.size*T/Math.max(m.w,m.h);
  g.setAttribute('transform',`translate(${it.x*T} ${it.y*T}) rotate(${-it.angle}) scale(${it.flip?-1:1} 1) translate(${-m.w*s/2} ${-m.h*s/2})`);
  const im=g.firstChild;im.setAttribute('width',m.w*s);im.setAttribute('height',m.h*s);}
+// layers: item.layer = 1, 2... for a pattern added from My collection (0 / none = the
+// pattern itself). Clicking a layer's name selects all its motifs: drag one of them
+// or press the arrow keys and the whole layer moves.
+let names={};
+const layerOf=it=>it.layer||0;
+function layerIds(){return [...new Set(items.map(layerOf))].filter(n=>n).sort((a,b)=>a-b);}
+function zRange(n,inside){const z=items.filter(it=>(layerOf(it)===n)===inside).map(it=>it.z||0);return z.length?[Math.min(...z),Math.max(...z)]:[0,0];}
+function selectLayer(n){sels=items.map((it,i)=>i).filter(i=>layerOf(items[i])===n);render();
+ $('#msg').textContent=(n?layerName(n):'The pattern')+' selected: drag one of its motifs or press the arrow keys to move it.';}
+function layerName(n){return 'Layer '+n+(names[n]?' (pattern '+names[n]+')':'');}
+function layerRows(){const box=$('#layers');box.innerHTML='';const ids=layerIds();
+ if(!ids.length)return;
+ [0,...ids].forEach(n=>{const r=document.createElement('div');const all=items.filter(it=>layerOf(it)===n).length;r.className='row'+(sels.length===all&&sels.every(i=>layerOf(items[i])===n)?' on':'');
+  const b=document.createElement('button');b.textContent=n?layerName(n):'Pattern';b.title='Select the whole '+(n?'layer':'pattern')+' to move it';b.onclick=()=>selectLayer(n);r.append(b);
+  if(n){[['\u25b2','To the front: over everything',()=>{const[lo]=zRange(n,true),[,hi]=zRange(n,false);items.forEach(it=>{if(layerOf(it)===n)it.z=(it.z||0)+hi-lo+1;});}],
+    ['\u25bc','To the back: under everything',()=>{const[,hi]=zRange(n,true),[lo]=zRange(n,false);items.forEach(it=>{if(layerOf(it)===n)it.z=(it.z||0)-(hi-lo+1);});}],
+    ['\u00d7','Remove this layer',()=>{items=items.filter(it=>layerOf(it)!==n);sels=[];}]].forEach(([t,tt,f])=>{
+    const x=document.createElement('button');x.textContent=t;x.title=tt;x.onclick=()=>{snapshot();f();render();};r.append(x);});}
+  box.append(r);});}
+$('#addlayer').onclick=async()=>{const box=$('#marks');if(box.style.display==='grid'){box.style.display='none';return;}
+ const d=await fetch('/api/marks',{method:'POST',body:'{}'}).then(r=>r.json());box.innerHTML='';
+ if(!d.marks||!d.marks.length){$('#msg').textContent='My collection is empty: star a pattern on the main page first.';return;}
+ d.marks.forEach(m=>{const c=document.createElement('div');c.style.backgroundImage='url(/tile/'+m.tile+'?v='+Date.now()+')';c.textContent=m.id;c.title='Pattern '+m.id+' as a layer';
+  c.onclick=()=>addLayer(m.id);box.append(c);});box.style.display='grid';};
+async function addLayer(mark){const d=await fetch('/api/edit_layer',{method:'POST',body:JSON.stringify({mark})}).then(r=>r.json());
+ if(d.error){$('#msg').textContent=d.error;return;}
+ Object.assign(data.motifs,d.motifs);snapshot();
+ const n=Math.max(0,...items.map(layerOf))+1,top=Math.max(0,...items.map(it=>it.z||0))+1,low=Math.min(...d.items.map(it=>it.z||0));
+ d.items.forEach(it=>{it.layer=n;it.z=top+(it.z||0)-low;items.push(it);});
+ names[n]=mark;$('#marks').style.display='none';selectLayer(n);}
 function render(){const cv=$('#cv');cv.innerHTML='';
  const defs=el('defs',{},cv);
  el('rect',{x:-T,y:-T,width:3*T,height:3*T,fill:data.background||'#f6f1e7'},cv);
@@ -102,7 +141,7 @@ function render(){const cv=$('#cv');cv.innerHTML='';
  sels.forEach(i=>{const it=items[i],m=info(it),r=it.size*T*0.55;
   el('ellipse',{cx:it.x*T,cy:it.y*T,rx:r,ry:r,fill:'none',stroke:'#c4572e','stroke-width':3,'pointer-events':'none'},cv);});
  document.querySelectorAll('#side .grid button').forEach(b=>b.disabled=!sels.length);
- $('#undo').disabled=!hist.length;$('#redo').disabled=!future.length;
+ layerRows();$('#undo').disabled=!hist.length;$('#redo').disabled=!future.length;
  const one=sels.length===1?items[sels[0]]:null;
  status(!sels.length?'Click a motif to change it. '+shown.length+' motifs on the tile'+(mode?', mirrored ('+items.length+' of your own, the rest are their mirror copies).':'.')
   :one?(data.motifs[one.motif]||{}).name+': turned '+Math.round(one.angle)+'°, size '+one.size.toFixed(3)+(one.flip?', mirrored':'')
