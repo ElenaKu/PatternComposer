@@ -20,8 +20,8 @@ svg{max-width:100%;max-height:100%;touch-action:none}
 </style></head><body>
 <div id="side">
  <b>Edit</b>
- <div style="color:#8a8276;font-size:12px">Click a motif, drag it. The tile stays seamless: what leaves one side comes back on the other.</div>
- <h4>Selected motif</h4>
+ <div style="color:#8a8276;font-size:12px">Click a motif, drag it. Draw a frame to select several: on the empty ground, or anywhere with Shift or Alt held; Shift+click adds or removes one, Ctrl+A selects all. Move around: drag with Space held or the middle mouse button. The tile stays seamless.</div>
+ <h4>Selected motifs</h4>
  <div class="grid">
   <button id="left" title="Turn left 15° (key Q)">&#8634; 15°</button>
   <button id="right" title="Turn right 15° (key E)">&#8635; 15°</button>
@@ -40,19 +40,23 @@ svg{max-width:100%;max-height:100%;touch-action:none}
  <h4>Replace with</h4>
  <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:-2px 0 6px;color:#6f675c" title="Ticked: the click replaces every copy of the selected motif in the pattern, not only the selected one"><input type="checkbox" id="replall">All of this motif in the pattern</label>
  <div id="motifs"></div>
- <button id="undo" style="margin-top:12px">Undo</button>
+ <div style="display:flex;gap:5px;margin-top:12px"><button id="undo" style="flex:1" title="Undo (Ctrl+Z)">&#8630; Undo</button><button id="redo" style="flex:1" title="Redo (Ctrl+Y or Ctrl+Shift+Z)">Redo &#8631;</button></div>
  <button id="save">Save</button>
  <div id="msg" style="margin-top:8px;color:#6f675c"></div>
 </div>
-<div id="main"><div style="display:flex;align-items:center"><div id="status" style="flex:1"></div><div id="zoom" style="display:flex;gap:4px;padding-right:12px"><button id="zout" title="Zoom out (key [ or the mouse wheel)">&#8722;</button><button id="zfit" title="Whole tile with its neighbours">100%</button><button id="zin" title="Zoom in (key ] or the mouse wheel; drag the empty ground to move around)">+</button></div></div>
+<div id="main"><div style="display:flex;align-items:center"><div id="status" style="flex:1"></div><div id="zoom" style="display:flex;gap:4px;padding-right:12px"><button id="zout" title="Zoom out (key [ or the mouse wheel)">&#8722;</button><button id="zfit" title="Whole tile with its neighbours">100%</button><button id="zin" title="Zoom in (key ] or the mouse wheel; drag with Space held or the middle mouse button to move around)">+</button></div></div>
 <div id="wrap"><svg id="cv" xmlns="http://www.w3.org/2000/svg" viewBox="-250 -250 1500 1500"></svg></div></div>
 <script>
 const T=1000,NS='http://www.w3.org/2000/svg',$=s=>document.querySelector(s);
 const id=new URLSearchParams(location.search).get('id')||'';
-let data=null,items=[],sel=-1,hist=[],drag=null,mode='',pan=null;
-// zoom: the visible part of the canvas (svg viewBox); 1 = the tile with its neighbours
+// sels: the selected motifs (indices into items); hist / future: undo and redo
+let data=null,items=[],sels=[],hist=[],future=[],drag=null,mode='',pan=null,box=null,space=false;
+// mirror switching starts from the pattern as it was before the first mirror,
+// as long as nothing was changed in a mirror mode (switching back and forth
+// must not keep cutting motifs away)
+let origin=null,dirty=false;
 let view={x:-250,y:-250,w:1500};
-function setView(){const v=$('#cv');v.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.w}`);
+function setView(){$('#cv').setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.w}`);
  $('#zfit').textContent=Math.round(1500/view.w*100)+'%';}
 function zoomAt(f,cx,cy){const w=Math.min(3000,Math.max(120,view.w/f));
  if(cx==null){cx=view.x+view.w/2;cy=view.y+view.w/2;}
@@ -67,7 +71,9 @@ function copyOf(it,sx,sy){const c=Object.assign({},it);
 function full(){const out=[];items.forEach((it,i)=>MIRRORS[mode].forEach(([sx,sy])=>out.push([copyOf(it,sx,sy),i,sx,sy])));return out;}
 const status=t=>$('#status').textContent=t;
 function el(tag,a,p){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(p)p.append(e);return e;}
-function snapshot(){hist.push(JSON.stringify({items,mode}));if(hist.length>80)hist.shift();}
+const state=()=>JSON.stringify({items,mode,origin,dirty});
+function snapshot(){hist.push(state());if(hist.length>80)hist.shift();future=[];dirty=true;}
+function restore(t){const h=JSON.parse(t);items=h.items;mode=h.mode;origin=h.origin;dirty=h.dirty;sels=sels.filter(i=>i<items.length);showMode();render();}
 function info(it){return data.motifs[it.motif]||{w:1,h:1};}
 function place(g,it){const m=info(it),s=it.size*T/Math.max(m.w,m.h);
  g.setAttribute('transform',`translate(${it.x*T} ${it.y*T}) rotate(${-it.angle}) scale(${it.flip?-1:1} 1) translate(${-m.w*s/2} ${-m.h*s/2})`);
@@ -89,26 +95,50 @@ function render(){const cv=$('#cv');cv.innerHTML='';
  el('rect',{x:0,y:0,width:T,height:T,fill:'none',stroke:'#c4572e','stroke-dasharray':'6 6','stroke-width':2,'pointer-events':'none'},cv);
  if(mode==='h'||mode==='q')el('line',{x1:T/2,y1:0,x2:T/2,y2:T,stroke:'#2b7a8c','stroke-dasharray':'10 6','stroke-width':2,'pointer-events':'none'},cv);
  if(mode==='v'||mode==='q')el('line',{x1:0,y1:T/2,x2:T,y2:T/2,stroke:'#2b7a8c','stroke-dasharray':'10 6','stroke-width':2,'pointer-events':'none'},cv);
- if(sel>=0){const it=items[sel],m=info(it),s=it.size*T/Math.max(m.w,m.h);
-  for(const [dx,dy] of [[0,0],[-T,0],[T,0],[0,-T],[0,T]]){
-   el('ellipse',{cx:it.x*T+dx,cy:it.y*T+dy,rx:Math.max(m.w,m.h)*s*0.55,ry:Math.max(m.w,m.h)*s*0.55,fill:'none',stroke:'#c4572e','stroke-width':3,'pointer-events':'none',opacity:dx||dy?0.4:1},cv);}}
- document.querySelectorAll('#side .grid button').forEach(b=>b.disabled=sel<0);
- status(sel<0?'Click a motif to change it. '+shown.length+' motifs on the tile'+(mode?', mirrored ('+items.length+' of your own, the rest are their mirror copies).':'.'):(data.motifs[items[sel].motif]||{}).name+': turned '+Math.round(items[sel].angle)+'°, size '+items[sel].size.toFixed(3)+(items[sel].flip?', mirrored':''));}
+ sels.forEach(i=>{const it=items[i],m=info(it),r=it.size*T*0.55;
+  el('ellipse',{cx:it.x*T,cy:it.y*T,rx:r,ry:r,fill:'none',stroke:'#c4572e','stroke-width':3,'pointer-events':'none'},cv);});
+ document.querySelectorAll('#side .grid button').forEach(b=>b.disabled=!sels.length);
+ $('#undo').disabled=!hist.length;$('#redo').disabled=!future.length;
+ const one=sels.length===1?items[sels[0]]:null;
+ status(!sels.length?'Click a motif to change it. '+shown.length+' motifs on the tile'+(mode?', mirrored ('+items.length+' of your own, the rest are their mirror copies).':'.')
+  :one?(data.motifs[one.motif]||{}).name+': turned '+Math.round(one.angle)+'°, size '+one.size.toFixed(3)+(one.flip?', mirrored':'')
+  :sels.length+' motifs selected: the buttons change all of them, drag one to move them together.');}
 function point(ev){const p=$('#cv').createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;return p.matrixTransform($('#cv').getScreenCTM().inverse());}
-$('#cv').addEventListener('pointerdown',ev=>{const g=ev.target.closest('g[data-i]');
- if(!g){sel=-1;render();pan={x:ev.clientX,y:ev.clientY,vx:view.x,vy:view.y};$('#cv').setPointerCapture(ev.pointerId);return;}
- sel=+g.dataset.i;const p=point(ev);snapshot();drag={x:p.x,y:p.y,ox:items[sel].x,oy:items[sel].y,moved:false,sx:+g.dataset.sx||1,sy:+g.dataset.sy||1};
+$('#cv').addEventListener('pointerdown',ev=>{
+ if(ev.button===1||space){pan={x:ev.clientX,y:ev.clientY,vx:view.x,vy:view.y};$('#cv').setPointerCapture(ev.pointerId);ev.preventDefault();return;}
+ const g=ev.target.closest('g[data-i]');const p=point(ev);
+ // a frame: from the empty ground, or anywhere with Shift (a Shift click without
+ // dragging adds or removes the motif under it) or Alt
+ if(!g||ev.shiftKey||ev.altKey){if(!ev.shiftKey)sels=[];box={x:p.x,y:p.y,add:ev.shiftKey,toggle:g&&ev.shiftKey?+g.dataset.i:null};$('#cv').setPointerCapture(ev.pointerId);render();
+  box.el=el('rect',{x:p.x,y:p.y,width:0,height:0,fill:'#c4572e22',stroke:'#c4572e','stroke-dasharray':'5 4','stroke-width':2,'pointer-events':'none'},$('#cv'));return;}
+ const i=+g.dataset.i;
+ if(!sels.includes(i))sels=[i];
+ const was=dirty;snapshot();
+ drag={x:p.x,y:p.y,start:sels.map(k=>[k,items[k].x,items[k].y]),moved:false,was,sx:+g.dataset.sx||1,sy:+g.dataset.sy||1};
  $('#cv').setPointerCapture(ev.pointerId);render();});
 $('#cv').addEventListener('pointermove',ev=>{
  if(pan){const k=view.w/$('#cv').getBoundingClientRect().width;view.x=pan.vx-(ev.clientX-pan.x)*k;view.y=pan.vy-(ev.clientY-pan.y)*k;setView();return;}
- if(!drag||sel<0)return;const p=point(ev);
- const it=items[sel];it.x=((drag.ox+drag.sx*(p.x-drag.x)/T)%1+1)%1;it.y=((drag.oy+drag.sy*(p.y-drag.y)/T)%1+1)%1;drag.moved=true;
- document.querySelectorAll('g[data-i="'+sel+'"]').forEach(g=>place(g,copyOf(it,+g.dataset.sx,+g.dataset.sy)));});
+ const p=point(ev);
+ if(box){const x=Math.min(p.x,box.x),y=Math.min(p.y,box.y);
+  box.el.setAttribute('x',x);box.el.setAttribute('y',y);box.el.setAttribute('width',Math.abs(p.x-box.x));box.el.setAttribute('height',Math.abs(p.y-box.y));box.p=p;return;}
+ if(!drag)return;
+ const dx=drag.sx*(p.x-drag.x)/T,dy=drag.sy*(p.y-drag.y)/T;drag.moved=true;
+ drag.start.forEach(([k,ox,oy])=>{const it=items[k];it.x=((ox+dx)%1+1)%1;it.y=((oy+dy)%1+1)%1;
+  document.querySelectorAll('g[data-i="'+k+'"]').forEach(g=>place(g,copyOf(it,+g.dataset.sx,+g.dataset.sy)));});});
+$('#cv').addEventListener('pointerup',()=>{pan=null;
+ if(box){if(box.p){                 // every motif with a copy whose centre is in the frame
+   const x0=Math.min(box.p.x,box.x),x1=Math.max(box.p.x,box.x),y0=Math.min(box.p.y,box.y),y1=Math.max(box.p.y,box.y);
+   const hit=new Set(box.add?sels:[]);
+   full().forEach(([it,i])=>{for(const ox of [-T,0,T])for(const oy of [-T,0,T]){const cx=it.x*T+ox,cy=it.y*T+oy;
+    if(cx>=x0&&cx<=x1&&cy>=y0&&cy<=y1)hit.add(i);}});
+   sels=[...hit];}
+  else if(box.toggle!=null){const i=box.toggle;sels=sels.includes(i)?sels.filter(k=>k!==i):sels.concat(i);}
+  box=null;render();return;}
+ if(drag&&!drag.moved){hist.pop();dirty=drag.was;}drag=null;render();});
 $('#cv').addEventListener('wheel',ev=>{ev.preventDefault();const p=point(ev);zoomAt(ev.deltaY<0?1.15:1/1.15,p.x,p.y);},{passive:false});
 $('#zin').onclick=()=>zoomAt(1.3);$('#zout').onclick=()=>zoomAt(1/1.3);
 $('#zfit').onclick=()=>{view={x:-250,y:-250,w:1500};setView();};
-$('#cv').addEventListener('pointerup',()=>{pan=null;if(drag&&!drag.moved)hist.pop();drag=null;render();});
-function change(f){if(sel<0)return;snapshot();f(items[sel]);render();}
+function change(f){if(!sels.length)return;snapshot();sels.forEach(i=>f(items[i]));render();}
 $('#left').onclick=()=>change(it=>it.angle=(it.angle+15)%360);
 $('#right').onclick=()=>change(it=>it.angle=(it.angle+345)%360);
 $('#up').onclick=()=>change(it=>it.angle=0);
@@ -119,23 +149,35 @@ $('#fliph').onclick=()=>change(it=>it.flip=!it.flip);
 $('#flipv').onclick=()=>change(it=>{it.flip=!it.flip;it.angle=(it.angle+180)%360;});
 $('#front').onclick=()=>change(it=>it.z=Math.max(...items.map(o=>o.z||0))+1);
 $('#back').onclick=()=>change(it=>it.z=Math.min(...items.map(o=>o.z||0))-1);
-$('#dup').onclick=()=>{if(sel<0)return;snapshot();const c=JSON.parse(JSON.stringify(items[sel]));c.x=(c.x+c.size*0.8)%1;c.z=(c.z||0)+0.5;items.push(c);sel=items.length-1;render();};
-$('#del').onclick=()=>{if(sel<0)return;snapshot();items.splice(sel,1);sel=-1;render();};
-$('#undo').onclick=()=>{if(!hist.length)return;const h=JSON.parse(hist.pop());items=h.items||h;mode=h.mode!=null?h.mode:mode;showMode();if(sel>=items.length)sel=-1;render();};
+$('#dup').onclick=()=>{if(!sels.length)return;snapshot();const made=[];
+ sels.forEach(i=>{const c=JSON.parse(JSON.stringify(items[i]));c.x=(c.x+c.size*0.8)%1;c.z=(c.z||0)+0.5;items.push(c);made.push(items.length-1);});
+ sels=made;render();};
+$('#del').onclick=()=>{if(!sels.length)return;snapshot();items=items.filter((it,i)=>!sels.includes(i));sels=[];render();};
+$('#undo').onclick=()=>{if(!hist.length)return;future.push(state());restore(hist.pop());};
+$('#redo').onclick=()=>{if(!future.length)return;hist.push(state());restore(future.pop());};
 function showMode(){document.querySelectorAll('#mir button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));}
-// switching: the motifs as they are now become plain motifs, then only those of
-// the first half (quarter) stay and get mirrored
 document.querySelectorAll('#mir button').forEach(b=>b.onclick=()=>{const m=b.dataset.m;if(m===mode)return;
- snapshot();items=full().map(e=>e[0]);mode=m;
+ const untouched=mode&&!dirty&&origin;       // only switched modes since the pattern was plain
+ const before=untouched?JSON.parse(JSON.stringify(origin)):full().map(e=>e[0]);
+ hist.push(state());future=[];
+ if(!mode||!untouched)origin=JSON.parse(JSON.stringify(before));
+ mode=m;items=before;
  if(mode)items=items.filter(it=>(mode==='v'||it.x<0.5)&&(mode==='h'||it.y<0.5));
- sel=-1;showMode();render();});
+ else origin=null;
+ dirty=false;sels=[];showMode();render();});
+document.addEventListener('keyup',ev=>{if(ev.key===' ')space=false;});
 document.addEventListener('keydown',ev=>{if(ev.target.tagName==='INPUT')return;
+ if(ev.key===' '){space=true;ev.preventDefault();return;}
+ const ctrl=ev.ctrlKey||ev.metaKey,key=ev.key.toLowerCase();
+ if(ctrl&&(key==='y'||(key==='z'&&ev.shiftKey))){$('#redo').click();ev.preventDefault();return;}
+ if(ctrl&&key==='z'){$('#undo').click();ev.preventDefault();return;}
+ if(ctrl&&key==='a'){sels=items.map((it,i)=>i);render();ev.preventDefault();return;}
+ if(ev.key==='Escape'){sels=[];render();return;}
  const k={Delete:'del',Backspace:'del',q:'left',e:'right',h:'fliph',v:'flipv',d:'dup','+':'bigger','=':'bigger','-':'smaller'}[ev.key];
- if(ev.key==='z'&&(ev.ctrlKey||ev.metaKey)){$('#undo').click();ev.preventDefault();return;}
  if(ev.key===']'||ev.key==='['){zoomAt(ev.key===']'?1.3:1/1.3);return;}
- if(k){$('#'+k).click();ev.preventDefault();return;}
+ if(k&&!ctrl){$('#'+k).click();ev.preventDefault();return;}
  const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[ev.key];
- if(step&&sel>=0){change(it=>{it.x=(it.x+step[0]*0.005+1)%1;it.y=(it.y+step[1]*0.005+1)%1;});ev.preventDefault();}});
+ if(step&&sels.length){change(it=>{it.x=(it.x+step[0]*0.005+1)%1;it.y=(it.y+step[1]*0.005+1)%1;});ev.preventDefault();}});
 $('#save').onclick=async()=>{const b=$('#save');b.disabled=true;b.textContent='Saving...';
  try{const d=await fetch('/api/edit_items',{method:'POST',body:JSON.stringify({id,items:full().map(e=>e[0])})}).then(r=>r.json());
   if(d.error)throw new Error(d.error);$('#msg').textContent='Saved into the pattern. Its card and backgrounds show the change.';
@@ -144,10 +186,10 @@ $('#save').onclick=async()=>{const b=$('#save');b.disabled=true;b.textContent='S
 fetch('/api/edit_data',{method:'POST',body:JSON.stringify({id})}).then(r=>r.json()).then(d=>{
  if(d.error){status(d.error);return;}data=d;items=d.items;
  d.choices.forEach(c=>{const im=document.createElement('img');im.src='/thumb/'+c.id;im.title=c.name;
-  im.onclick=()=>{if(sel<0)return;
+  im.onclick=()=>{if(!sels.length)return;
    if(!$('#replall').checked){change(it=>{it.motif=c.id;delete it.tint;});return;}
-   const old=items[sel].motif;snapshot();let n=0;          // every copy of the selected motif
-   items.forEach(it=>{if(it.motif===old){it.motif=c.id;delete it.tint;n++;}});render();
+   const old=new Set(sels.map(i=>items[i].motif));snapshot();let n=0;   // every copy of the selected motifs
+   items.forEach(it=>{if(old.has(it.motif)){it.motif=c.id;delete it.tint;n++;}});render();
    $('#msg').textContent='Replaced '+n+(mode?' (and their mirror copies)':'')+'.';};$('#motifs').append(im);});
  render();});
 </script></body></html>
