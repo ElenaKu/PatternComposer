@@ -299,6 +299,10 @@ Asked 8 Dec, next in the queue:
       pattern over this one; its name selects the whole layer, drag or arrow keys move
       it, ▲ / ▼ put it over or under everything, × removes it. Saved layers stay layers.
       The Layer button in My collection is gone.
+- [x] Editor: Lattice lines (Elena, 9 Dec: not shown in Edit). Done: the frame lines
+      (also vine and stripe lines) are drawn in Edit under the motifs; Lines section:
+      Hide / Show, − / + fewer or more lines (diamond, ogee, scale, stripe lines).
+      Saved with the pattern; lines hidden on the main page can be shown again here.
 - [x] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:

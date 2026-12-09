@@ -43,6 +43,8 @@ svg{max-width:100%;max-height:100%;touch-action:none}
  </div>
  <h4>Mirror</h4>
  <div class="mir" id="mir"><button data-m="" class="on" title="No mirror">Off</button><button data-m="h" title="Left half mirrored into the right half: what you do on one side happens on the other">&#8596;</button><button data-m="v" title="Top half mirrored into the bottom half">&#8597;</button><button data-m="q" title="Quarters: the top-left quarter mirrored into the other three">&#10010;</button></div>
+ <div id="linebox" style="display:none"><h4>Lines</h4>
+ <div class="mir" style="grid-template-columns:2fr 1fr 1fr"><button id="lineshow" title="Show or hide the frame lines">Hide</button><button id="linefew" title="Fewer lines">&#8722;</button><button id="linemore" title="More lines">+</button></div></div>
  <h4>Layers</h4>
  <div id="layers"></div>
  <button id="addlayer" style="width:100%" title="Lay a pattern from My collection over this one; then drag it or move it with the arrow keys">+ Layer from My collection</button>
@@ -84,9 +86,9 @@ function full(){const out=[];items.forEach((it,i)=>{if(it.axis&&mode){out.push([
  MIRRORS[mode].forEach(([sx,sy])=>out.push([copyOf(it,sx,sy),i,sx,sy]));});return out;}
 const status=t=>$('#status').textContent=t;
 function el(tag,a,p){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(p)p.append(e);return e;}
-const state=()=>JSON.stringify({items,mode,origin,dirty});
+const state=()=>JSON.stringify({items,mode,origin,dirty,lines});
 function snapshot(){hist.push(state());if(hist.length>80)hist.shift();future=[];dirty=true;}
-function restore(t){const h=JSON.parse(t);items=h.items;mode=h.mode;origin=h.origin;dirty=h.dirty;sels=sels.filter(i=>i<items.length);showMode();render();}
+function restore(t){const h=JSON.parse(t);items=h.items;mode=h.mode;lines=h.lines;origin=h.origin;dirty=h.dirty;sels=sels.filter(i=>i<items.length);showMode();render();}
 function info(it){return data.motifs[it.motif]||{w:1,h:1};}
 function place(g,it){const m=info(it),s=it.size*T/Math.max(m.w,m.h);
  g.setAttribute('transform',`translate(${it.x*T} ${it.y*T}) rotate(${-it.angle}) scale(${it.flip?-1:1} 1) translate(${-m.w*s/2} ${-m.h*s/2})`);
@@ -121,14 +123,33 @@ async function addLayer(mark){const d=await fetch('/api/edit_layer',{method:'POS
  const n=Math.max(0,...items.map(layerOf))+1,top=Math.max(0,...items.map(it=>it.z||0))+1,low=Math.min(...d.items.map(it=>it.z||0));
  d.items.forEach(it=>{it.layer=n;it.z=top+(it.z||0)-low;items.push(it);});
  names[n]=mark;$('#marks').style.display='none';selectLayer(n);}
+// lines: the lattice frame (or vine / stripe lines) {spec, on, dense}; drawn by the
+// server as SVG, under the motifs, the same in every neighbour tile
+let lines=null;const lineSvg={};
+function lineKey(){return lines?JSON.stringify(lines.spec):'';}
+async function loadLines(){const k=lineKey();if(!lines||!lines.on||lineSvg[k]!=null)return;
+ const d=await fetch('/api/edit_lines',{method:'POST',body:JSON.stringify({id,spec:lines.spec})}).then(r=>r.json());
+ if(d.error){$('#msg').textContent=d.error;return;}lineSvg[k]=d.svg;render();}
+function showLines(){$('#linebox').style.display=lines?'':'none';if(!lines)return;
+ $('#lineshow').textContent=lines.on?'Hide':'Show';$('#linefew').disabled=$('#linemore').disabled=!lines.on||!lines.dense;
+ const s=lines.spec;$('#linefew').disabled||=s.kind==='lines'?s.ys.length<2:s.m<=(s.kind==='diamond'?1:2);}
+function denser(step){snapshot();const s=Object.assign({},lines.spec);
+ if(s.kind==='lines'){const n=Math.max(1,s.ys.length+step),y0=s.ys[0]||0;s.ys=[...Array(n)].map((_,k)=>(y0+k/n)%1);}
+ else{s.m=Math.max(s.kind==='diamond'?1:2,s.m+step);if(s.kind==='ogee')s.q=Math.max(1,Math.round(s.m/2.6));}
+ lines=Object.assign({},lines,{spec:s});render();}
+$('#lineshow').onclick=()=>{snapshot();lines=Object.assign({},lines,{on:!lines.on});render();};
+$('#linefew').onclick=()=>denser(-1);$('#linemore').onclick=()=>denser(1);
 function render(){const cv=$('#cv');cv.innerHTML='';
  const defs=el('defs',{},cv);
+ el('rect',{x:0,y:0,width:T,height:T},el('clipPath',{id:'tileclip'},defs));
+ showLines();loadLines();const ls=lines&&lines.on?lineSvg[lineKey()]:null;
  el('rect',{x:-T,y:-T,width:3*T,height:3*T,fill:data.background||'#f6f1e7'},cv);
  const tints={};
  const shown=full();
  const order=shown.map((e,k)=>k).sort((a,b)=>(shown[a][0].z||0)-(shown[b][0].z||0));
  for(const [dx,dy] of [[0,0],[-T,-T],[0,-T],[T,-T],[-T,0],[T,0],[-T,T],[0,T],[T,T]]){
   const layer=el('g',{transform:`translate(${dx} ${dy})`,opacity:dx||dy?0.55:1},cv);
+  if(ls)el('g',{'clip-path':'url(#tileclip)','pointer-events':'none'},layer).innerHTML=ls;
   order.forEach(k=>{const [it,i,sx,sy]=shown[k];const g=el('g',{'data-i':i,'data-sx':sx,'data-sy':sy},layer);
    const im=el('image',{href:'/motifpng/'+it.motif,preserveAspectRatio:'none'},g);
    if(it.tint){const key=it.tint.join('_');if(!tints[key]){tints[key]=1;const f=el('filter',{id:'t'+key},defs);
@@ -225,12 +246,12 @@ document.addEventListener('keydown',ev=>{if(ev.target.tagName==='INPUT')return;
  const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[ev.key];
  if(step&&sels.length){change(it=>{it.x=(it.x+step[0]*0.005+1)%1;it.y=(it.y+step[1]*0.005+1)%1;});ev.preventDefault();}});
 $('#save').onclick=async()=>{const b=$('#save');b.disabled=true;b.textContent='Saving...';
- try{const d=await fetch('/api/edit_items',{method:'POST',body:JSON.stringify({id,items:full().map(e=>{const it=Object.assign({},e[0]);delete it.axis;return it;})})}).then(r=>r.json());
+ try{const d=await fetch('/api/edit_items',{method:'POST',body:JSON.stringify({id,lines:lines&&{spec:lines.spec,on:lines.on},items:full().map(e=>{const it=Object.assign({},e[0]);delete it.axis;return it;})})}).then(r=>r.json());
   if(d.error)throw new Error(d.error);$('#msg').textContent='Saved into the pattern. Its card and backgrounds show the change.';
   if(window.opener)window.opener.postMessage({edited:id},'*');}
  catch(e){$('#msg').textContent=e.message;}finally{b.disabled=false;b.textContent='Save';}};
 fetch('/api/edit_data',{method:'POST',body:JSON.stringify({id})}).then(r=>r.json()).then(d=>{
- if(d.error){status(d.error);return;}data=d;items=d.items;
+ if(d.error){status(d.error);return;}data=d;items=d.items;lines=d.lines;
  d.choices.forEach(c=>{const im=document.createElement('img');im.src='/thumb/'+c.id;im.title=c.name;
   im.onclick=()=>{if(!sels.length)return;
    if(!$('#replall').checked){change(it=>{it.motif=c.id;delete it.tint;});return;}

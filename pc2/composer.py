@@ -421,6 +421,8 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
                           mesh=random.getrandbits(31) if bg == 'mesh' else None,
                           math=extra.get('math'), improved=extra.get('improved'),
                           defects=extra.get('defects'), reference=extra.get('reference'))
+            if extra.get('strokes') and not lines:     # the editor can show them again
+                result['strokes_hidden'] = extra['strokes']
             if extra.get('mosaic_ground'):
                 result['mosaic_ground'] = extra['mosaic_ground']
             self.preview(result)
