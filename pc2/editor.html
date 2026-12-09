@@ -34,6 +34,7 @@ svg{max-width:100%;max-height:100%;touch-action:none}
   <button id="del" title="Delete (key Delete)">&#215;</button>
   <button id="front" title="To the front">Front</button>
   <button id="back" title="To the back">Back</button>
+  <button id="centre" title="Mirror modes: put it on the mirror axis (the centre in quarters), once, without mirror copies; click again to mirror it as before (key C)">Centre</button>
  </div>
  <h4>Mirror</h4>
  <div class="mir" id="mir"><button data-m="" class="on" title="No mirror">Off</button><button data-m="h" title="Left half mirrored into the right half: what you do on one side happens on the other">&#8596;</button><button data-m="v" title="Top half mirrored into the bottom half">&#8597;</button><button data-m="q" title="Quarters: the top-left quarter mirrored into the other three">&#10010;</button></div>
@@ -68,7 +69,10 @@ function copyOf(it,sx,sy){const c=Object.assign({},it);
  if(sx<0){c.x=(1-it.x)%1;c.flip=!c.flip;c.angle=(360-c.angle)%360;}
  if(sy<0){c.y=(1-it.y)%1;c.flip=!c.flip;c.angle=(540-c.angle)%360;}
  return c;}
-function full(){const out=[];items.forEach((it,i)=>MIRRORS[mode].forEach(([sx,sy])=>out.push([copyOf(it,sx,sy),i,sx,sy])));return out;}
+// a motif put on the axis (Centre) stands there once, not mirrored
+function onAxis(it){const c=Object.assign({},it);if(mode==='h'||mode==='q')c.x=0.5;if(mode==='v'||mode==='q')c.y=0.5;return c;}
+function full(){const out=[];items.forEach((it,i)=>{if(it.axis&&mode){out.push([onAxis(it),i,1,1]);return;}
+ MIRRORS[mode].forEach(([sx,sy])=>out.push([copyOf(it,sx,sy),i,sx,sy]));});return out;}
 const status=t=>$('#status').textContent=t;
 function el(tag,a,p){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(p)p.append(e);return e;}
 const state=()=>JSON.stringify({items,mode,origin,dirty});
@@ -124,6 +128,7 @@ $('#cv').addEventListener('pointermove',ev=>{
  if(!drag)return;
  const dx=drag.sx*(p.x-drag.x)/T,dy=drag.sy*(p.y-drag.y)/T;drag.moved=true;
  drag.start.forEach(([k,ox,oy])=>{const it=items[k];it.x=((ox+dx)%1+1)%1;it.y=((oy+dy)%1+1)%1;
+  if(it.axis&&mode)Object.assign(it,onAxis(it));
   document.querySelectorAll('g[data-i="'+k+'"]').forEach(g=>place(g,copyOf(it,+g.dataset.sx,+g.dataset.sy)));});});
 $('#cv').addEventListener('pointerup',()=>{pan=null;
  if(box){if(box.p){                 // every motif with a copy whose centre is in the frame
@@ -147,6 +152,8 @@ $('#bigger').onclick=()=>change(it=>it.size=Math.min(0.9,it.size*1.1));
 $('#fliph').onclick=()=>change(it=>it.flip=!it.flip);
 // top-bottom mirror = left-right mirror + half a turn
 $('#flipv').onclick=()=>change(it=>{it.flip=!it.flip;it.angle=(it.angle+180)%360;});
+$('#centre').onclick=()=>{if(!mode){$('#msg').textContent='Centre is for the mirror modes: choose ↔, ↕ or ✚ first.';return;}
+ change(it=>{if(it.axis)delete it.axis;else{Object.assign(it,onAxis(it));it.axis=true;}});};
 $('#front').onclick=()=>change(it=>it.z=Math.max(...items.map(o=>o.z||0))+1);
 $('#back').onclick=()=>change(it=>it.z=Math.min(...items.map(o=>o.z||0))-1);
 $('#dup').onclick=()=>{if(!sels.length)return;snapshot();const made=[];
@@ -162,7 +169,7 @@ document.querySelectorAll('#mir button').forEach(b=>b.onclick=()=>{const m=b.dat
  hist.push(state());future=[];
  if(!mode||!untouched)origin=JSON.parse(JSON.stringify(before));
  mode=m;items=before;
- if(mode)items=items.filter(it=>(mode==='v'||it.x<0.5)&&(mode==='h'||it.y<0.5));
+ if(mode)items=items.filter(it=>it.axis||((mode==='v'||it.x<0.5)&&(mode==='h'||it.y<0.5)));
  else origin=null;
  dirty=false;sels=[];showMode();render();});
 document.addEventListener('keyup',ev=>{if(ev.key===' ')space=false;});
@@ -173,13 +180,13 @@ document.addEventListener('keydown',ev=>{if(ev.target.tagName==='INPUT')return;
  if(ctrl&&key==='z'){$('#undo').click();ev.preventDefault();return;}
  if(ctrl&&key==='a'){sels=items.map((it,i)=>i);render();ev.preventDefault();return;}
  if(ev.key==='Escape'){sels=[];render();return;}
- const k={Delete:'del',Backspace:'del',q:'left',e:'right',h:'fliph',v:'flipv',d:'dup','+':'bigger','=':'bigger','-':'smaller'}[ev.key];
+ const k={Delete:'del',Backspace:'del',q:'left',e:'right',h:'fliph',v:'flipv',d:'dup',c:'centre','+':'bigger','=':'bigger','-':'smaller'}[ev.key];
  if(ev.key===']'||ev.key==='['){zoomAt(ev.key===']'?1.3:1/1.3);return;}
  if(k&&!ctrl){$('#'+k).click();ev.preventDefault();return;}
  const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[ev.key];
  if(step&&sels.length){change(it=>{it.x=(it.x+step[0]*0.005+1)%1;it.y=(it.y+step[1]*0.005+1)%1;});ev.preventDefault();}});
 $('#save').onclick=async()=>{const b=$('#save');b.disabled=true;b.textContent='Saving...';
- try{const d=await fetch('/api/edit_items',{method:'POST',body:JSON.stringify({id,items:full().map(e=>e[0])})}).then(r=>r.json());
+ try{const d=await fetch('/api/edit_items',{method:'POST',body:JSON.stringify({id,items:full().map(e=>{const it=Object.assign({},e[0]);delete it.axis;return it;})})}).then(r=>r.json());
   if(d.error)throw new Error(d.error);$('#msg').textContent='Saved into the pattern. Its card and backgrounds show the change.';
   if(window.opener)window.opener.postMessage({edited:id},'*');}
  catch(e){$('#msg').textContent=e.message;}finally{b.disabled=false;b.textContent='Save';}};

@@ -291,6 +291,9 @@ Asked 8 Dec, next in the queue:
       Frame selection (empty ground, or Shift / Alt anywhere), Shift+click, Ctrl+A,
       Esc; the buttons, Replace and dragging act on all selected. Undo / Redo buttons,
       Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z.
+- [x] Mirror modes: one motif in the centre (Elena, 9 Dec). Done: Centre button (key C)
+      puts the selected motifs on the mirror axis (the centre in quarters), once and
+      not mirrored; dragging slides them along the axis; Centre again mirrors them.
 - [x] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:
