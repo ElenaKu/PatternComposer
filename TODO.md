@@ -275,6 +275,11 @@ Asked 8 Dec, next in the queue:
       top-bottom, copy, delete, front / back, replace with a motif of its folder, undo;
       keys Q E H V D + - Delete, arrows nudge. Save writes into the pattern: its card,
       backgrounds, colorways and exports follow.
+- [x] Mirror modes in the editor (Elena, 9 Dec): left-right, top-bottom and quarters.
+      Done: Mirror row on /edit (Off, ↔, ↕, ✚). The motifs of the first half (quarter)
+      are yours, the others their live mirror copies (drag, turn, resize or replace one
+      and its copies follow; a copy can be dragged too). Switching keeps the motifs of
+      the first half; Undo brings the rest back. Save writes all copies.
 - [x] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:
