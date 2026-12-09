@@ -53,8 +53,13 @@ def clean_layers(layers):
             paths.append(dict(d=d, stroke=stroke, fill=fill,
                               width=max(0.2, min(200.0, float(p.get('width', 4)))),
                               opacity=max(0.05, min(1.0, float(p.get('opacity', 1))))))
+        try:
+            opacity = max(0.05, min(1.0, float(layer.get('opacity', 1))))
+        except (TypeError, ValueError):
+            opacity = 1.0
         out.append(dict(kind=kind, name=str(layer.get('name', ''))[:40],
-                        visible=bool(layer.get('visible', True)), paths=paths))
+                        visible=bool(layer.get('visible', True)), paths=paths,
+                        opacity=opacity))
     return out
 
 
@@ -113,7 +118,8 @@ class DrawingMixin:
             parts.append(self.stamps_markup(group, gid + '_', defs) if stamp
                          else paths_markup(group, gid))
         name = re.sub(r'[^\w -]', '', layer['name']) or f'Layer {number}'
-        return (f'<g inkscape:groupmode="layer" inkscape:label="{name}">'
+        fade = f' opacity="{layer["opacity"]:g}"' if layer.get('opacity', 1) < 1 else ''
+        return (f'<g inkscape:groupmode="layer" inkscape:label="{name}"{fade}>'
                 + ''.join(parts) + '</g>')
 
     def drawing_svg(self, key, background, layers):
