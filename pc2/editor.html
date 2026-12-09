@@ -16,6 +16,7 @@ button:disabled{opacity:.45;cursor:default}
 #wrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden}
 svg{max-width:100%;max-height:100%;touch-action:none}
 .sel{outline:none}
+.mir{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.mir button.on{background:#2b2722;color:#fff;border-color:#2b2722}
 </style></head><body>
 <div id="side">
  <b>Edit</b>
@@ -34,6 +35,8 @@ svg{max-width:100%;max-height:100%;touch-action:none}
   <button id="front" title="To the front">Front</button>
   <button id="back" title="To the back">Back</button>
  </div>
+ <h4>Mirror</h4>
+ <div class="mir" id="mir"><button data-m="" class="on" title="No mirror">Off</button><button data-m="h" title="Left half mirrored into the right half: what you do on one side happens on the other">&#8596;</button><button data-m="v" title="Top half mirrored into the bottom half">&#8597;</button><button data-m="q" title="Quarters: the top-left quarter mirrored into the other three">&#10010;</button></div>
  <h4>Replace with</h4>
  <div id="motifs"></div>
  <button id="undo" style="margin-top:12px">Undo</button>
@@ -45,10 +48,18 @@ svg{max-width:100%;max-height:100%;touch-action:none}
 <script>
 const T=1000,NS='http://www.w3.org/2000/svg',$=s=>document.querySelector(s);
 const id=new URLSearchParams(location.search).get('id')||'';
-let data=null,items=[],sel=-1,hist=[],drag=null;
+let data=null,items=[],sel=-1,hist=[],drag=null,mode='';
+// mirror mode: items are the motifs of the first half (or quarter); their mirrored
+// copies are made from them, so every change shows on the other side at once
+const MIRRORS={'':[[1,1]],h:[[1,1],[-1,1]],v:[[1,1],[1,-1]],q:[[1,1],[-1,1],[1,-1],[-1,-1]]};
+function copyOf(it,sx,sy){const c=Object.assign({},it);
+ if(sx<0){c.x=(1-it.x)%1;c.flip=!c.flip;c.angle=(360-c.angle)%360;}
+ if(sy<0){c.y=(1-it.y)%1;c.flip=!c.flip;c.angle=(540-c.angle)%360;}
+ return c;}
+function full(){const out=[];items.forEach((it,i)=>MIRRORS[mode].forEach(([sx,sy])=>out.push([copyOf(it,sx,sy),i,sx,sy])));return out;}
 const status=t=>$('#status').textContent=t;
 function el(tag,a,p){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(p)p.append(e);return e;}
-function snapshot(){hist.push(JSON.stringify(items));if(hist.length>80)hist.shift();}
+function snapshot(){hist.push(JSON.stringify({items,mode}));if(hist.length>80)hist.shift();}
 function info(it){return data.motifs[it.motif]||{w:1,h:1};}
 function place(g,it){const m=info(it),s=it.size*T/Math.max(m.w,m.h);
  g.setAttribute('transform',`translate(${it.x*T} ${it.y*T}) rotate(${-it.angle}) scale(${it.flip?-1:1} 1) translate(${-m.w*s/2} ${-m.h*s/2})`);
@@ -57,29 +68,32 @@ function render(){const cv=$('#cv');cv.innerHTML='';
  const defs=el('defs',{},cv);
  el('rect',{x:-T,y:-T,width:3*T,height:3*T,fill:data.background||'#f6f1e7'},cv);
  const tints={};
- const order=items.map((it,i)=>i).sort((a,b)=>(items[a].z||0)-(items[b].z||0));
+ const shown=full();
+ const order=shown.map((e,k)=>k).sort((a,b)=>(shown[a][0].z||0)-(shown[b][0].z||0));
  for(const [dx,dy] of [[0,0],[-T,-T],[0,-T],[T,-T],[-T,0],[T,0],[-T,T],[0,T],[T,T]]){
   const layer=el('g',{transform:`translate(${dx} ${dy})`,opacity:dx||dy?0.55:1},cv);
-  order.forEach(i=>{const it=items[i];const g=el('g',{'data-i':i},layer);
+  order.forEach(k=>{const [it,i,sx,sy]=shown[k];const g=el('g',{'data-i':i,'data-sx':sx,'data-sy':sy},layer);
    const im=el('image',{href:'/motifpng/'+it.motif,preserveAspectRatio:'none'},g);
    if(it.tint){const key=it.tint.join('_');if(!tints[key]){tints[key]=1;const f=el('filter',{id:'t'+key},defs);
      el('feFlood',{'flood-color':`rgb(${it.tint.join(',')})`},f);el('feComposite',{in2:'SourceAlpha',operator:'in'},f);}
     im.setAttribute('filter',`url(#t${key})`);}
    place(g,it);g.style.cursor='grab';});}
  el('rect',{x:0,y:0,width:T,height:T,fill:'none',stroke:'#c4572e','stroke-dasharray':'6 6','stroke-width':2,'pointer-events':'none'},cv);
+ if(mode==='h'||mode==='q')el('line',{x1:T/2,y1:0,x2:T/2,y2:T,stroke:'#2b7a8c','stroke-dasharray':'10 6','stroke-width':2,'pointer-events':'none'},cv);
+ if(mode==='v'||mode==='q')el('line',{x1:0,y1:T/2,x2:T,y2:T/2,stroke:'#2b7a8c','stroke-dasharray':'10 6','stroke-width':2,'pointer-events':'none'},cv);
  if(sel>=0){const it=items[sel],m=info(it),s=it.size*T/Math.max(m.w,m.h);
   for(const [dx,dy] of [[0,0],[-T,0],[T,0],[0,-T],[0,T]]){
    el('ellipse',{cx:it.x*T+dx,cy:it.y*T+dy,rx:Math.max(m.w,m.h)*s*0.55,ry:Math.max(m.w,m.h)*s*0.55,fill:'none',stroke:'#c4572e','stroke-width':3,'pointer-events':'none',opacity:dx||dy?0.4:1},cv);}}
  document.querySelectorAll('#side .grid button').forEach(b=>b.disabled=sel<0);
- status(sel<0?'Click a motif to change it. '+items.length+' motifs on the tile.':(data.motifs[items[sel].motif]||{}).name+': turned '+Math.round(items[sel].angle)+'°, size '+items[sel].size.toFixed(3)+(items[sel].flip?', mirrored':''));}
+ status(sel<0?'Click a motif to change it. '+shown.length+' motifs on the tile'+(mode?', mirrored ('+items.length+' of your own, the rest are their mirror copies).':'.'):(data.motifs[items[sel].motif]||{}).name+': turned '+Math.round(items[sel].angle)+'°, size '+items[sel].size.toFixed(3)+(items[sel].flip?', mirrored':''));}
 function point(ev){const p=$('#cv').createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;return p.matrixTransform($('#cv').getScreenCTM().inverse());}
 $('#cv').addEventListener('pointerdown',ev=>{const g=ev.target.closest('g[data-i]');
  if(!g){sel=-1;render();return;}
- sel=+g.dataset.i;const p=point(ev);snapshot();drag={x:p.x,y:p.y,ox:items[sel].x,oy:items[sel].y,moved:false};
+ sel=+g.dataset.i;const p=point(ev);snapshot();drag={x:p.x,y:p.y,ox:items[sel].x,oy:items[sel].y,moved:false,sx:+g.dataset.sx||1,sy:+g.dataset.sy||1};
  $('#cv').setPointerCapture(ev.pointerId);render();});
 $('#cv').addEventListener('pointermove',ev=>{if(!drag||sel<0)return;const p=point(ev);
- const it=items[sel];it.x=((drag.ox+(p.x-drag.x)/T)%1+1)%1;it.y=((drag.oy+(p.y-drag.y)/T)%1+1)%1;drag.moved=true;
- document.querySelectorAll('g[data-i="'+sel+'"]').forEach(g=>place(g,it));});
+ const it=items[sel];it.x=((drag.ox+drag.sx*(p.x-drag.x)/T)%1+1)%1;it.y=((drag.oy+drag.sy*(p.y-drag.y)/T)%1+1)%1;drag.moved=true;
+ document.querySelectorAll('g[data-i="'+sel+'"]').forEach(g=>place(g,copyOf(it,+g.dataset.sx,+g.dataset.sy)));});
 $('#cv').addEventListener('pointerup',()=>{if(drag&&!drag.moved)hist.pop();drag=null;render();});
 function change(f){if(sel<0)return;snapshot();f(items[sel]);render();}
 $('#left').onclick=()=>change(it=>it.angle=(it.angle+15)%360);
@@ -94,7 +108,14 @@ $('#front').onclick=()=>change(it=>it.z=Math.max(...items.map(o=>o.z||0))+1);
 $('#back').onclick=()=>change(it=>it.z=Math.min(...items.map(o=>o.z||0))-1);
 $('#dup').onclick=()=>{if(sel<0)return;snapshot();const c=JSON.parse(JSON.stringify(items[sel]));c.x=(c.x+c.size*0.8)%1;c.z=(c.z||0)+0.5;items.push(c);sel=items.length-1;render();};
 $('#del').onclick=()=>{if(sel<0)return;snapshot();items.splice(sel,1);sel=-1;render();};
-$('#undo').onclick=()=>{if(!hist.length)return;items=JSON.parse(hist.pop());if(sel>=items.length)sel=-1;render();};
+$('#undo').onclick=()=>{if(!hist.length)return;const h=JSON.parse(hist.pop());items=h.items||h;mode=h.mode!=null?h.mode:mode;showMode();if(sel>=items.length)sel=-1;render();};
+function showMode(){document.querySelectorAll('#mir button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));}
+// switching: the motifs as they are now become plain motifs, then only those of
+// the first half (quarter) stay and get mirrored
+document.querySelectorAll('#mir button').forEach(b=>b.onclick=()=>{const m=b.dataset.m;if(m===mode)return;
+ snapshot();items=full().map(e=>e[0]);mode=m;
+ if(mode)items=items.filter(it=>(mode==='v'||it.x<0.5)&&(mode==='h'||it.y<0.5));
+ sel=-1;showMode();render();});
 document.addEventListener('keydown',ev=>{if(ev.target.tagName==='INPUT')return;
  const k={Delete:'del',Backspace:'del',q:'left',e:'right',h:'fliph',v:'flipv',d:'dup','+':'bigger','=':'bigger','-':'smaller'}[ev.key];
  if(ev.key==='z'&&(ev.ctrlKey||ev.metaKey)){$('#undo').click();ev.preventDefault();return;}
@@ -102,7 +123,7 @@ document.addEventListener('keydown',ev=>{if(ev.target.tagName==='INPUT')return;
  const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[ev.key];
  if(step&&sel>=0){change(it=>{it.x=(it.x+step[0]*0.005+1)%1;it.y=(it.y+step[1]*0.005+1)%1;});ev.preventDefault();}});
 $('#save').onclick=async()=>{const b=$('#save');b.disabled=true;b.textContent='Saving...';
- try{const d=await fetch('/api/edit_items',{method:'POST',body:JSON.stringify({id,items})}).then(r=>r.json());
+ try{const d=await fetch('/api/edit_items',{method:'POST',body:JSON.stringify({id,items:full().map(e=>e[0])})}).then(r=>r.json());
   if(d.error)throw new Error(d.error);$('#msg').textContent='Saved into the pattern. Its card and backgrounds show the change.';
   if(window.opener)window.opener.postMessage({edited:id},'*');}
  catch(e){$('#msg').textContent=e.message;}finally{b.disabled=false;b.textContent='Save';}};
