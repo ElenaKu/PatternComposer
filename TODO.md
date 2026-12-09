@@ -365,6 +365,10 @@ Elena's example: she wants to draw the background by hand under a composed patte
       Tint (one colour), Front, delete; Move tool drags a motif or a stroke. Stamps
       follow the Mirror setting, and dragging one copy moves the whole mirrored set.
       Saved as vectors (the motif SVG, every copy across an edge).
+- [x] Procreate-like drawing, step 3 (9 Dec): Motif brush. Click one or more motifs,
+      draw a line: a motif every Gap along it, turned with the line (Turn adds to it),
+      Jitter varies size, angle, position and mirroring; follows Mirror; Erase removes
+      the whole line of motifs. Line / rectangle / ellipse tabs are icons now.
 - Decided 7 Dec: the drawing is vector. Strokes are stored as SVG paths and go into
   the exported SVG; Elena's aim is vectors.
 - Decided 7 Dec: the graphic editor (layers and drawing) is in effect a separate
