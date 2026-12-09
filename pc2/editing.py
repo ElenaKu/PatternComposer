@@ -7,6 +7,12 @@ result: its preview, its backgrounds and its exports follow."""
 import math
 
 from .render import png_bytes
+from .strokes import stroke_color
+from .structure import lattice_cells
+from .svg_export import svg_strokes
+
+# lines the editor can thin out or add to: the number of lines per tile
+DENSE_KINDS = {'diamond': 1, 'ogee': 2, 'scale': 2}
 
 EDIT_FIELDS = ('motif', 'x', 'y', 'size', 'angle', 'flip', 'z', 'tint', 'role', 'layer')
 
@@ -29,10 +35,56 @@ class EditorMixin:
         choices = [m for m in self.motifs if m.group in groups][:60]
         motifs = self.motif_sizes([self.by_index[i] for i in used] + choices)
         bg = result.get('background')
-        return dict(items=[{k: it.get(k) for k in EDIT_FIELDS if k in it}
+        lines = self.edit_lines(result)
+        return dict(lines=lines, items=[{k: it.get(k) for k in EDIT_FIELDS if k in it}
                            for it in result['items']],
                     background='#%02x%02x%02x' % tuple(bg) if bg else None,
                     motifs=motifs, choices=[dict(id=m.index, name=m.name) for m in choices])
+
+    def edit_lines(self, result):
+        """The frame / vine / stripe lines of the pattern for the editor: shown
+        (spec or None) and the spec it can bring back (hidden ones, or a fresh
+        frame for a Lattice pattern without lines)."""
+        spec = result.get('strokes') or result.get('strokes_hidden')
+        if not spec and result.get('style') == 'lattice':
+            kind = (result.get('kind') or 'ogee').split()[0]
+            spec = lattice_cells(kind if kind in DENSE_KINDS else 'ogee', 1.0)[0]
+        if not spec:
+            return None
+        return dict(spec=spec, on=bool(result.get('strokes')),
+                    dense=spec['kind'] in DENSE_KINDS or spec['kind'] == 'lines')
+
+    def stroke_svg(self, key, spec):
+        """The lines drawn as SVG for the editor (tile 1000)."""
+        result = self.results[key]
+        spec = self.clean_lines(spec)
+        color = result.get('stroke_color') or self.line_colour(result, spec)
+        return dict(svg=svg_strokes(spec, color, 1000), spec=spec)
+
+    def line_colour(self, result, spec):
+        motifs = [self.by_index[i] for i in {it['motif'] for it in result['items']}
+                  if i in self.by_index]
+        for m in motifs:
+            m.load()
+        return tuple(stroke_color(tuple(result.get('background') or (255, 255, 255)),
+                                  motifs, spec['kind']))
+
+    @staticmethod
+    def clean_lines(spec):
+        """Checked line spec; m (or the number of stripe lines) may change."""
+        kind = spec.get('kind')
+        if kind in DENSE_KINDS:
+            m = int(max(DENSE_KINDS[kind], min(14, int(spec.get('m', 3)))))
+            out = dict(kind=kind, m=m, width=float(spec.get('width', 0.0045)))
+            if kind == 'ogee':
+                out['q'] = int(spec.get('q') or max(1, round(m / 2.6)))
+            return out
+        if kind == 'lines':
+            ys = [float(y) % 1.0 for y in spec.get('ys', [])][:40]
+            return dict(kind=kind, ys=ys or [0.5], width=float(spec.get('width', 0.0035)))
+        if kind == 'vine':
+            return dict(spec)
+        raise ValueError('Unknown kind of lines.')
 
     def motif_sizes(self, motifs):
         sizes = {}
@@ -66,9 +118,19 @@ class EditorMixin:
             motif.small_png = png_bytes(motif.small)
         return motif.small_png
 
-    def edit_items(self, key, items):
+    def edit_items(self, key, items, lines=None):
         """Write the edited items back into the result (checked)."""
         result = self.editable(key)
+        if lines is not None:           # the editor's lines: {spec, on}
+            spec = self.clean_lines(lines['spec'])
+            if lines.get('on'):
+                result['strokes'] = spec
+                result.pop('strokes_hidden', None)
+                if not result.get('stroke_color'):
+                    result['stroke_color'] = self.line_colour(result, spec)
+            else:
+                result['strokes'] = None
+                result['strokes_hidden'] = spec
         old = {it['motif']: it for it in result['items']}
         clean = []
         for it in (items or [])[:600]:
