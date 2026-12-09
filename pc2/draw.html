@@ -18,13 +18,16 @@ button.main{background:#c4552b;color:#fff;border-color:#c4552b}
 svg#cv{background:#fff;box-shadow:0 1px 6px #0002;touch-action:none;max-width:100%;max-height:100%;aspect-ratio:1;height:100%}
 input[type=color]{width:34px;height:26px;padding:0;border:1px solid #d9d3c8;border-radius:6px;background:none}
 input[type=range]{flex:1}
+#sym{gap:3px}#sym .tab{padding:3px 6px}
 </style></head><body>
 <div id="side">
  <h3>Tool</h3>
- <div class="tabs" id="tools"><div class="tab on" data-t="pen" title="Freehand pen">Pen</div><div class="tab" data-t="line">Line</div><div class="tab" data-t="rect">Rect</div><div class="tab" data-t="ellipse">Ellipse</div><div class="tab" data-t="erase" title="Click a stroke of the active layer to delete it">Erase</div></div>
+ <div class="tabs" id="tools"><div class="tab on" data-t="brush" title="Brush (B): the line gets thicker the harder you press the pen; with a mouse, slower is thicker. Stays a vector shape">Brush</div><div class="tab" data-t="pen" title="Pen (P): an even line">Pen</div><div class="tab" data-t="line">Line</div><div class="tab" data-t="rect">Rect</div><div class="tab" data-t="ellipse">Ellipse</div><div class="tab" data-t="erase" title="Erase (E): click a stroke of the active layer to delete it">Erase</div></div>
  <div class="row"><b>Colour</b><input type="color" id="colour" value="#3e4a3d"><label><input type="checkbox" id="fill"> fill</label></div>
  <div class="row"><b>Width</b><input type="range" id="width" min="1" max="60" value="6"><span id="widthv">6</span></div>
+ <div class="row" title="Smoothing: takes the shake out of the hand; more is calmer but follows the pen a little later"><b>Smooth</b><input type="range" id="smooth" min="0" max="0.9" step="0.05" value="0.5"></div>
  <div class="row"><b>Opacity</b><input type="range" id="opacity" min="0.1" max="1" step="0.05" value="1"></div>
+ <div class="row" title="Symmetry: everything you draw is repeated in the mirror or around the tile centre"><b>Mirror</b><div class="tabs" id="sym"><div class="tab on" data-s="off">Off</div><div class="tab" data-s="h" title="Left-right">&#8596;</div><div class="tab" data-s="v" title="Top-bottom">&#8597;</div><div class="tab" data-s="hv" title="Quarters">&#10010;</div><div class="tab" data-s="6" title="Six turns around the centre">6</div><div class="tab" data-s="8" title="Eight turns around the centre">8</div></div></div>
  <div class="row"><button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button></div>
  <h3>Layers <span style="text-transform:none;letter-spacing:0">(top first)</span></h3>
  <div id="layers"></div>
@@ -41,7 +44,7 @@ const id=new URLSearchParams(location.search).get('id')||'';
 const KEY='pc2draw_'+id;
 let state={layers:[{name:'Under the motifs',kind:'draw',visible:true,paths:[]},{name:'Motifs',kind:'motifs',visible:true},{name:'Layer 1',kind:'draw',visible:true,paths:[]}],bg:'#f6f1e7',bgOn:true};
 const GROUND=@GROUND@;if(GROUND)state.layers.unshift({name:'Mosaic',kind:'ground',visible:true});
-let active=2,tool='pen',hist=[],future=[],drawing=null;
+let active=2,tool='brush',sym='off',hist=[],future=[],drawing=null;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.layers)state=s;}catch(e){}
 active=state.layers.findIndex((l,i)=>l.kind==='draw'&&i>state.layers.findIndex(x=>x.kind==='motifs'));if(active<0)active=state.layers.findIndex(l=>l.kind==='draw');
 $('#bg').value=state.bg;$('#bgon').checked=state.bgOn;
@@ -56,10 +59,21 @@ function render(){const cv=$('#cv');cv.innerHTML='';
  state.layers.forEach((l,i)=>{if(!l.visible)return;const g=el('g',{},cv);
   if(l.kind!=='draw'){SHIFTS.forEach(([dx,dy])=>el('image',{href:'/drawtile/'+id+'?layer='+l.kind,x:dx,y:dy,width:T,height:T,preserveAspectRatio:'none'},g));return;}
   const inner=el('g',{id:'L'+i},g);l.paths.forEach(p=>pathEl(p,inner));
-  if(i===active&&drawing&&drawing.d)pathEl(drawing,inner);
+  if(i===active&&drawing&&drawing.d)symMats().forEach(m=>pathEl(Object.assign({},drawing,{d:symD(drawing.d,m)}),inner));
   SHIFTS.forEach(([dx,dy])=>{if(dx||dy)el('use',{href:'#L'+i,transform:`translate(${dx} ${dy})`},g);});});
  if($('#fade').checked)el('path',{d:`M${-T} ${-T}H${2*T}V${2*T}H${-T}Z M0 0V${T}H${T}V0Z`,fill:'#fff','fill-opacity':0.55,'fill-rule':'evenodd','pointer-events':'none'},cv);
- el('rect',{x:0,y:0,width:T,height:T,fill:'none',stroke:'#c4552b','stroke-width':2,'stroke-dasharray':'8 6','pointer-events':'none'},cv);}
+ el('rect',{x:0,y:0,width:T,height:T,fill:'none',stroke:'#c4552b','stroke-width':2,'stroke-dasharray':'8 6','pointer-events':'none'},cv);
+ guides(cv);}
+const C=T/2;
+function symMats(){const I=[1,0,0,1,0,0],H=[-1,0,0,1,T,0],V=[1,0,0,-1,0,T],HV=[-1,0,0,-1,T,T];
+ if(sym==='h')return [I,H];if(sym==='v')return [I,V];if(sym==='hv')return [I,H,V,HV];
+ const n=+sym;if(!n)return [I];const out=[];
+ for(let k=0;k<n;k++){const a=2*Math.PI*k/n,co=Math.cos(a),si=Math.sin(a);out.push([co,si,-si,co,C-co*C+si*C,C-si*C-co*C]);}return out;}
+function symD(d,m){if(m[0]===1&&m[3]===1&&!m[1]&&!m[2])return d;
+ return d.replace(/(-?\d*\.?\d+(?:e[-+]?\d+)?) (-?\d*\.?\d+(?:e[-+]?\d+)?)/g,(_,a,b)=>{const x=+a,y=+b;return r1(m[0]*x+m[2]*y+m[4])+' '+r1(m[1]*x+m[3]*y+m[5]);});}
+function guides(cv){if(sym==='off')return;const g=el('g',{stroke:'#4a7bd0','stroke-width':1.5,'stroke-dasharray':'4 6',opacity:0.7,'pointer-events':'none'},cv);
+ if(sym==='h'||sym==='hv')el('line',{x1:C,y1:0,x2:C,y2:T},g);if(sym==='v'||sym==='hv')el('line',{x1:0,y1:C,x2:T,y2:C},g);
+ const n=+sym;for(let k=0;k<n;k++){const a=2*Math.PI*k/n-Math.PI/2;el('line',{x1:C,y1:C,x2:C+C*Math.cos(a),y2:C+C*Math.sin(a)},g);}}
 function renderLayers(){const box=$('#layers');box.innerHTML='';
  state.layers.map((l,i)=>[l,i]).reverse().forEach(([l,i])=>{const d=document.createElement('div');d.className='layer'+(i===active?' on':'')+(l.kind!=='draw'?' motifs':'');
   d.innerHTML=`<i class="eye" title="Show / hide">${l.visible?'&#128065;':'&#8212;'}</i><span class="nm" ${l.kind==='draw'?'contenteditable':''}></span><i class="up" title="Up">&#8593;</i><i class="dn" title="Down">&#8595;</i>`+(l.kind==='draw'?'<i class="del" title="Delete this layer">&#215;</i>':'');
@@ -81,10 +95,29 @@ function smooth(ps){if(ps.length<3)return `M${r1(ps[0][0])} ${r1(ps[0][1])}L${r1
  const [lx,ly]=ps.at(-1);return d+`L${r1(lx)} ${r1(ly)}`;}
 function shapeD(a,b){const [x0,y0]=a,[x1,y1]=b;
  if(tool==='line')return `M${r1(x0)} ${r1(y0)}L${r1(x1)} ${r1(y1)}`;
- if(tool==='rect')return `M${r1(x0)} ${r1(y0)}H${r1(x1)}V${r1(y1)}H${r1(x0)}Z`;
+ if(tool==='rect')return `M${r1(x0)} ${r1(y0)}L${r1(x1)} ${r1(y0)}L${r1(x1)} ${r1(y1)}L${r1(x0)} ${r1(y1)}Z`;
  const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=Math.max(Math.abs(x1-x0)/2,0.5),ry=Math.max(Math.abs(y1-y0)/2,0.5);
- return `M${r1(cx-rx)} ${r1(cy)}A${r1(rx)} ${r1(ry)} 0 1 0 ${r1(cx+rx)} ${r1(cy)}A${r1(rx)} ${r1(ry)} 0 1 0 ${r1(cx-rx)} ${r1(cy)}Z`;}
+ return ellipseD(cx,cy,rx,ry);}
+function ellipseD(cx,cy,rx,ry){const k=0.5523,a=rx*k,b=ry*k,P=(x,y)=>r1(x)+' '+r1(y);
+ return `M${P(cx+rx,cy)}C${P(cx+rx,cy+b)} ${P(cx+a,cy+ry)} ${P(cx,cy+ry)}C${P(cx-a,cy+ry)} ${P(cx-rx,cy+b)} ${P(cx-rx,cy)}C${P(cx-rx,cy-b)} ${P(cx-a,cy-ry)} ${P(cx,cy-ry)}C${P(cx+a,cy-ry)} ${P(cx+rx,cy-b)} ${P(cx+rx,cy)}Z`;}
+// Brush: a filled outline around the line, its width from the pen pressure (or, with a mouse, the speed)
+function brushWidths(pts,W,done){const n=pts.length,s=[0];for(let i=1;i<n;i++)s.push(s[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+ const len=s[n-1],tap=Math.max(2*W,8);let w=null;
+ return pts.map((p,i)=>{const raw=W*(0.12+0.88*p[2]);w=w===null?raw:w+(raw-w)*0.35;
+  let f=0.3+0.7*Math.min(1,s[i]/tap);if(done)f*=0.3+0.7*Math.min(1,(len-s[i])/tap);return w*f;});}
+function closedD(ps){const m=(a,b)=>r1((a[0]+b[0])/2)+' '+r1((a[1]+b[1])/2),n=ps.length;let d='M'+m(ps[n-1],ps[0]);
+ for(let i=0;i<n;i++)d+='Q'+r1(ps[i][0])+' '+r1(ps[i][1])+' '+m(ps[i],ps[(i+1)%n]);return d+'Z';}
+function brushD(pts,W,done){const n=pts.length,ws=brushWidths(pts,W,done);
+ if(n<2)return ellipseD(pts[0][0],pts[0][1],Math.max(W*0.4,0.6),Math.max(W*0.4,0.6));
+ const L=[],R=[],cap=(c,h,nx,ny,tx,ty,sg)=>{const o=[];for(let k=1;k<6;k++){const a=Math.PI*k/6,co=Math.cos(a),si=Math.sin(a);o.push([c[0]+sg*h*(nx*co+tx*si),c[1]+sg*h*(ny*co+ty*si)]);}return o;};
+ let nx=0,ny=0,tx=0,ty=0,n0=null;
+ for(let i=0;i<n;i++){const a=pts[Math.max(i-1,0)],b=pts[Math.min(i+1,n-1)];const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
+  tx=dx/l;ty=dy/l;nx=-ty;ny=tx;if(!n0)n0=[nx,ny,tx,ty];const h=Math.max(ws[i]/2,0.3);
+  L.push([pts[i][0]+nx*h,pts[i][1]+ny*h]);R.push([pts[i][0]-nx*h,pts[i][1]-ny*h]);}
+ const he=Math.max(ws[n-1]/2,0.3),hs=Math.max(ws[0]/2,0.3);
+ return closedD(L.concat(cap(pts[n-1],he,nx,ny,tx,ty,1),R.reverse(),cap(pts[0],hs,n0[0],n0[1],n0[2],n0[3],-1)));}
 function style(){const c=$('#colour').value,f=$('#fill').checked;
+ if(tool==='brush')return {stroke:null,fill:c,width:+$('#width').value,opacity:+$('#opacity').value};
  return {stroke:(f&&tool!=='line'&&tool!=='pen')?null:c,fill:(f&&tool!=='line')?c:null,width:+$('#width').value,opacity:+$('#opacity').value};}
 const cv=$('#cv');
 cv.addEventListener('pointerdown',e=>{if(active<0)return;const p=pt(e);
@@ -92,20 +125,37 @@ cv.addEventListener('pointerdown',e=>{if(active<0)return;const p=pt(e);
  if(tool==='erase'){const l=state.layers[active];const g=document.getElementById('L'+active);if(!g)return;
   const paths=[...g.querySelectorAll('path')];
   for(let k=paths.length-1;k>=0;k--){const pe=paths[k];const dp=new DOMPoint(q[0],q[1]);
-   if(pe.isPointInStroke(dp)||pe.isPointInFill(dp)){snapshot();l.paths.splice(k,1);changed();status('Stroke deleted.');return;}}
+   if(pe.isPointInStroke(dp)||pe.isPointInFill(dp)){snapshot();const grp=l.paths[k].grp;
+    if(grp)l.paths=l.paths.filter(x=>x.grp!==grp);else l.paths.splice(k,1);changed();status('Stroke deleted.');return;}}
   status('Nothing of the active layer here.');return;}
- cv.setPointerCapture(e.pointerId);drawing=Object.assign({pts:[q],start:q,shift:[sx,sy]},style());});
-cv.addEventListener('pointermove',e=>{if(!drawing)return;const p=pt(e);const q=[p[0]-drawing.shift[0],p[1]-drawing.shift[1]];
- if(tool==='pen'){const l=drawing.pts.at(-1);if(Math.hypot(q[0]-l[0],q[1]-l[1])<2.5)return;drawing.pts.push(q);drawing.d=smooth(drawing.pts)+(drawing.fill?'Z':'');}
- else drawing.d=shapeD(drawing.start,q);render();});
-cv.addEventListener('pointerup',()=>{if(!drawing)return;const d=drawing;drawing=null;
- if(d.d){snapshot();state.layers[active].paths.push({d:d.d,stroke:d.stroke,fill:d.fill,width:d.width,opacity:d.opacity});changed();}else render();});
+ cv.setPointerCapture(e.pointerId);const pen=e.pointerType==='pen'&&e.pressure>0;
+ drawing=Object.assign({pts:[[q[0],q[1],pen?e.pressure:0.6]],start:q,shift:[sx,sy],sm:q,pen,t:e.timeStamp,p:0.6},style());
+ if(tool==='brush')drawing.d=brushD(drawing.pts,drawing.width,false);render();});
+function addPoint(e){const p=pt(e),dr=drawing,q=[p[0]-dr.shift[0],p[1]-dr.shift[1]];
+ if(tool!=='pen'&&tool!=='brush'){dr.d=shapeD(dr.start,q);return;}
+ const k=+$('#smooth').value;dr.sm=[dr.sm[0]+(q[0]-dr.sm[0])*(1-k),dr.sm[1]+(q[1]-dr.sm[1])*(1-k)];
+ const l=dr.pts.at(-1),dist=Math.hypot(dr.sm[0]-l[0],dr.sm[1]-l[1]);if(dist<2)return;
+ let pr;if(dr.pen)pr=e.pressure;else{const v=dist/Math.max(e.timeStamp-dr.t,1);dr.p+=(Math.max(0.3,Math.min(1,1.15-v*0.3))-dr.p)*0.3;pr=dr.p;}
+ dr.t=e.timeStamp;dr.pts.push([dr.sm[0],dr.sm[1],pr]);}
+function strokeD(dr,done){return tool==='brush'?brushD(dr.pts,dr.width,done):smooth(dr.pts)+(dr.fill?'Z':'');}
+cv.addEventListener('pointermove',e=>{if(!drawing)return;
+ const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];(evs.length?evs:[e]).forEach(addPoint);
+ if(tool==='pen'||tool==='brush'){if(drawing.pts.length>1||tool==='brush')drawing.d=strokeD(drawing,false);}render();});
+cv.addEventListener('pointerup',e=>{if(!drawing)return;const d=drawing;drawing=null;
+ if(tool==='pen'||tool==='brush'){const p=pt(e),q=[p[0]-d.shift[0],p[1]-d.shift[1]],l=d.pts.at(-1);
+  if(Math.hypot(q[0]-l[0],q[1]-l[1])>=2)d.pts.push([q[0],q[1],l[2]]);if(tool==='brush'||d.pts.length>1)d.d=strokeD(d,true);}
+ if(d.d){snapshot();const ms=symMats(),grp=ms.length>1?Date.now().toString(36):null;
+  ms.forEach(m=>{const o={d:symD(d.d,m),stroke:d.stroke,fill:d.fill,width:d.width,opacity:d.opacity};if(grp)o.grp=grp;state.layers[active].paths.push(o);});changed();}else render();});
 document.querySelectorAll('#tools .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tool=t.dataset.t;});
 $('#width').oninput=()=>$('#widthv').textContent=$('#width').value;
+document.querySelectorAll('#sym .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#sym .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');sym=t.dataset.s;render();});
+function pick(t){const x=document.querySelector(`#tools .tab[data-t="${t}"]`);if(x)x.click();}
 function undo(){if(!hist.length)return;future.push(JSON.stringify(state));state=JSON.parse(hist.pop());if(active>=state.layers.length)active=state.layers.findIndex(x=>x.kind==='draw');changed();}
 function redo(){if(!future.length)return;hist.push(JSON.stringify(state));state=JSON.parse(future.pop());changed();}
 $('#undo').onclick=undo;$('#redo').onclick=redo;
-document.addEventListener('keydown',e=>{if(e.target.isContentEditable)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
+document.addEventListener('keydown',e=>{if(e.target.isContentEditable)return;
+ if(!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k==='b')pick('brush');if(k==='p')pick('pen');if(k==='e')pick('erase');
+  if(k==='['||k===']'){const w=$('#width');w.value=Math.max(1,Math.min(60,+w.value+(k===']'?2:-2)));w.oninput();}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();}});
 $('#addlayer').onclick=()=>{snapshot();const n=state.layers.filter(x=>x.kind==='draw').length+1;state.layers.splice(active+1,0,{name:'Layer '+n,kind:'draw',visible:true,paths:[]});active=active+1;changed();};
 $('#bg').oninput=()=>{state.bg=$('#bg').value;keep();render();};$('#bgon').onchange=()=>{state.bgOn=$('#bgon').checked;keep();render();};

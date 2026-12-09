@@ -353,6 +353,13 @@ Elena's example: she wants to draw the background by hand under a composed patte
       it comes back on the opposite side. Save SVG + PNG writes composed_patterns/drawn:
       the strokes stay paths in Inkscape layers, the motifs stay vectors, plus the
       drawing as JSON.
+- [x] Procreate-like drawing, step 1 (9 Dec, web version, so no pen pressure): Brush
+      tool, a filled vector outline whose width follows the mouse speed (slower is
+      thicker) with tapered ends; Smooth slider (takes the shake out of the hand);
+      Mirror while drawing: left-right, top-bottom, quarters, 6 or 8 turns around the
+      tile centre (Erase removes all mirrored copies of a stroke at once). Keys B, P,
+      E, [ ]. Next steps: motifs from the folder as stamps on a layer, a motif brush
+      (motifs scattered along a stroke), two-finger zoom, eyedropper, layer opacity.
 - Decided 7 Dec: the drawing is vector. Strokes are stored as SVG paths and go into
   the exported SVG; Elena's aim is vectors.
 - Decided 7 Dec: the graphic editor (layers and drawing) is in effect a separate
