@@ -49,38 +49,6 @@ class CollectionViewMixin:
                 ids += self.on_colour(self.mark_result(mark), colors, len(picked) == 1)
         return dict(ids=ids)
 
-    def layer_marks(self, under_id, over_id):
-        """Two starred patterns as one: the motifs of over drawn on top of under,
-        which keeps its ground (background colour or drawn companion ground). The
-        new pattern is starred too."""
-        with self.lock:
-            marks = {m['id']: m for m in self.marks}
-            if under_id not in marks or over_id not in marks or under_id == over_id:
-                raise ValueError('Tick two different patterns.')
-            under = self.results[self.mark_result(marks[under_id])]
-            over = self.results[self.mark_result(marks[over_id])]
-            for r in (under, over):
-                if r.get('tiling') or r.get('repeat', 'xy') != 'xy' or r.get('picture'):
-                    raise ValueError('Layers work with square seamless tiles only (not Mosaic'
-                                     ' tilings, borders or placements).')
-            top = max([it.get('z', 0) for it in under['items']] or [0]) + 1
-            items = [dict(it) for it in under['items']] + \
-                [dict(it, z=top + it.get('z', 0)) for it in over['items']]
-            result = dict(under, items=items, layered=f'{over_id} over {under_id}',
-                          motifs=list(dict.fromkeys(it['motif'] for it in items)),
-                          strokes=under.get('strokes'), detail=None)
-            for k in ('preview', 'file_name', 'suggested', 'variant_keys', 'mark_id', 'base',
-                      'defects', 'reference'):
-                result.pop(k, None)
-            if not under.get('companion'):
-                result.pop('companion', None)
-            self.preview(result)
-            self.counter += 1
-            key = f'layer{self.counter}'
-            self.results[key] = result
-        self.toggle_mark(key)
-        return dict(id=result['mark_id'], count=len(self.marks))
-
     def export_collection(self, roles, colors=(), job=None):
         """roles: {mark id: hero / companion / geometric}. Every piece as a 5000 px PNG
         (300 dpi) + SVG (+ EPS with Inkscape) on its background, plus a preview sheet,
