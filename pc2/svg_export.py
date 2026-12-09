@@ -261,9 +261,10 @@ def svg_geo(spec, tile):
     return ''.join(out)
 
 
-def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
+def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0, prefix=''):
     """The tile as an SVG document (text) + how many motifs stayed vectors.
-    scale: see scale_plan (the tile repeated n x n, or a larger print)."""
+    scale: see scale_plan (the tile repeated n x n, or a larger print).
+    prefix: put before every id, so two renders can share one document."""
     defs, body, vector = [], [], [0, 0]
     width = height = tile
     if result.get('geo') and not result.get('items'):
@@ -316,7 +317,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
             item = items[i]
             motif = motifs_by_index[item['motif']]
             if motif.index not in ids:
-                ids[motif.index] = f'm{motif.index}_'
+                ids[motif.index] = f'{prefix}m{motif.index}_'
                 text, is_vector = svg_motif(motif, ids[motif.index])
                 defs.append(text)
                 vector[0 if is_vector else 1] += 1
@@ -333,7 +334,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0):
                     turn = f' rotate({num(-item["angle"])})' if item['angle'] else ''
                     tint = item.get('tint')
                     if tint:                # a one-colour silhouette
-                        fid = 'tint' + svg_hex(tint)[1:]
+                        fid = prefix + 'tint' + svg_hex(tint)[1:]
                         if fid not in ids:
                             ids[fid] = fid
                             defs.append(f'<filter id="{fid}"><feFlood flood-color="'

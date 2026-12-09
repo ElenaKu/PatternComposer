@@ -18,16 +18,25 @@ button.main{background:#c4552b;color:#fff;border-color:#c4552b}
 svg#cv{background:#fff;box-shadow:0 1px 6px #0002;touch-action:none;max-width:100%;max-height:100%;aspect-ratio:1;height:100%}
 input[type=color]{width:34px;height:26px;padding:0;border:1px solid #d9d3c8;border-radius:6px;background:none}
 input[type=range]{flex:1}
-#sym{gap:3px}#sym .tab{padding:3px 6px}
+#sym{gap:2px}#sym .tab{padding:2px 5px}
+#motifs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;max-height:132px;overflow:auto}
+#motifs img{width:100%;aspect-ratio:1;object-fit:contain;border:1px solid #e4dfd6;border-radius:6px;cursor:pointer;background:#faf8f4;padding:2px}
+#motifs img.on{border-color:#c4552b;box-shadow:0 0 0 1px #c4552b}
+.tiny{padding:3px 8px}
 </style></head><body>
 <div id="side">
  <h3>Tool</h3>
- <div class="tabs" id="tools"><div class="tab on" data-t="brush" title="Brush (B): the line gets thicker the harder you press the pen; with a mouse, slower is thicker. Stays a vector shape">Brush</div><div class="tab" data-t="pen" title="Pen (P): an even line">Pen</div><div class="tab" data-t="line">Line</div><div class="tab" data-t="rect">Rect</div><div class="tab" data-t="ellipse">Ellipse</div><div class="tab" data-t="erase" title="Erase (E): click a stroke of the active layer to delete it">Erase</div></div>
+ <div class="tabs" id="tools"><div class="tab on" data-t="brush" title="Brush (B): the line gets thicker the harder you press the pen; with a mouse, slower is thicker. Stays a vector shape">Brush</div><div class="tab" data-t="pen" title="Pen (P): an even line">Pen</div><div class="tab" data-t="line">Line</div><div class="tab" data-t="rect">Rect</div><div class="tab" data-t="ellipse">Ellipse</div><div class="tab" data-t="move" title="Move (V): drag a motif or a stroke of the active layer; a motif can then be resized, turned, mirrored, tinted">Move</div><div class="tab" data-t="erase" title="Erase (E): click a stroke of the active layer to delete it">Erase</div></div>
  <div class="row"><b>Colour</b><input type="color" id="colour" value="#3e4a3d"><label><input type="checkbox" id="fill"> fill</label></div>
  <div class="row"><b>Width</b><input type="range" id="width" min="1" max="60" value="6"><span id="widthv">6</span></div>
  <div class="row" title="Smoothing: takes the shake out of the hand; more is calmer but follows the pen a little later"><b>Smooth</b><input type="range" id="smooth" min="0" max="0.9" step="0.05" value="0.5"></div>
  <div class="row"><b>Opacity</b><input type="range" id="opacity" min="0.1" max="1" step="0.05" value="1"></div>
  <div class="row" title="Symmetry: everything you draw is repeated in the mirror or around the tile centre"><b>Mirror</b><div class="tabs" id="sym"><div class="tab on" data-s="off">Off</div><div class="tab" data-s="h" title="Left-right">&#8596;</div><div class="tab" data-s="v" title="Top-bottom">&#8597;</div><div class="tab" data-s="hv" title="Quarters">&#10010;</div><div class="tab" data-s="6" title="Six turns around the centre">6</div><div class="tab" data-s="8" title="Eight turns around the centre">8</div></div></div>
+ <h3>Motifs <span style="text-transform:none;letter-spacing:0">(click one, then the tile)</span></h3>
+ <div id="motifs"></div>
+ <div class="row" id="stamprow" style="display:none"><b>Size</b><input type="range" id="ssize" min="0.03" max="0.8" step="0.01" value="0.2"></div>
+ <div class="row" id="turnrow" style="display:none"><b>Turn</b><input type="range" id="sturn" min="-180" max="180" step="1" value="0"></div>
+ <div class="row" id="selrow" style="display:none"><button class="tiny" id="sflip" title="Mirror left-right">&#8644;</button><button class="tiny" id="stint" title="Paint the motif in the current colour / back to its own colours">Tint</button><button class="tiny" id="sfront" title="Bring to the front of the layer">Front</button><button class="tiny" id="sdel" title="Delete (Del)">&#215;</button></div>
  <div class="row"><button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button></div>
  <h3>Layers <span style="text-transform:none;letter-spacing:0">(top first)</span></h3>
  <div id="layers"></div>
@@ -44,7 +53,7 @@ const id=new URLSearchParams(location.search).get('id')||'';
 const KEY='pc2draw_'+id;
 let state={layers:[{name:'Under the motifs',kind:'draw',visible:true,paths:[]},{name:'Motifs',kind:'motifs',visible:true},{name:'Layer 1',kind:'draw',visible:true,paths:[]}],bg:'#f6f1e7',bgOn:true};
 const GROUND=@GROUND@;if(GROUND)state.layers.unshift({name:'Mosaic',kind:'ground',visible:true});
-let active=2,tool='brush',sym='off',hist=[],future=[],drawing=null;
+let active=2,tool='brush',sym='off',stampM=null,sel=-1,DIM={},hist=[],future=[],drawing=null;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.layers)state=s;}catch(e){}
 active=state.layers.findIndex((l,i)=>l.kind==='draw'&&i>state.layers.findIndex(x=>x.kind==='motifs'));if(active<0)active=state.layers.findIndex(l=>l.kind==='draw');
 $('#bg').value=state.bg;$('#bgon').checked=state.bgOn;
@@ -58,18 +67,48 @@ function render(){const cv=$('#cv');cv.innerHTML='';
  if(state.bgOn)el('rect',{x:-T,y:-T,width:3*T,height:3*T,fill:state.bg},cv);
  state.layers.forEach((l,i)=>{if(!l.visible)return;const g=el('g',{},cv);
   if(l.kind!=='draw'){SHIFTS.forEach(([dx,dy])=>el('image',{href:'/drawtile/'+id+'?layer='+l.kind,x:dx,y:dy,width:T,height:T,preserveAspectRatio:'none'},g));return;}
-  const inner=el('g',{id:'L'+i},g);l.paths.forEach(p=>pathEl(p,inner));
+  const inner=el('g',{id:'L'+i},g);l.paths.forEach(p=>p.m!==undefined?stampEl(p,inner):pathEl(p,inner));
   if(i===active&&drawing&&drawing.d)symMats().forEach(m=>pathEl(Object.assign({},drawing,{d:symD(drawing.d,m)}),inner));
   SHIFTS.forEach(([dx,dy])=>{if(dx||dy)el('use',{href:'#L'+i,transform:`translate(${dx} ${dy})`},g);});});
  if($('#fade').checked)el('path',{d:`M${-T} ${-T}H${2*T}V${2*T}H${-T}Z M0 0V${T}H${T}V0Z`,fill:'#fff','fill-opacity':0.55,'fill-rule':'evenodd','pointer-events':'none'},cv);
  el('rect',{x:0,y:0,width:T,height:T,fill:'none',stroke:'#c4552b','stroke-width':2,'stroke-dasharray':'8 6','pointer-events':'none'},cv);
- guides(cv);}
+ guides(cv);selFrame(cv);}
+// Motifs stamped on a layer: {m, x, y (drawing units), s (longest side, share of the tile), a (turn, degrees), f (mirrored), tint}
+function dims(m){if(DIM[m])return DIM[m];DIM[m]=[1,1];const im=new Image();im.onload=()=>{const k=Math.max(im.naturalWidth,im.naturalHeight)||1;DIM[m]=[im.naturalWidth/k,im.naturalHeight/k];render();};im.src='/motifpng/'+m;return DIM[m];}
+function stampEl(p,parent){const [w,h]=dims(p.m),W=w*p.s*T,H=h*p.s*T;
+ const a={href:'/motifpng/'+p.m,x:-W/2,y:-H/2,width:W,height:H,transform:`translate(${r1(p.x)} ${r1(p.y)}) rotate(${r1(p.a)}) scale(${p.f?-1:1} 1)`};
+ if(p.tint){const fid='t'+p.tint.slice(1);if(!document.getElementById(fid)){const f=el('filter',{id:fid},$('#cv'));el('feFlood',{'flood-color':p.tint},f);el('feComposite',{in2:'SourceAlpha',operator:'in'},f);}a.filter=`url(#${fid})`;}
+ return el('image',a,parent);}
+function stampHit(p,q){const [w,h]=dims(p.m),W=w*p.s*T,H=h*p.s*T,r=-p.a*Math.PI/180;
+ for(const [dx,dy] of SHIFTS){const x=q[0]+dx-p.x,y=q[1]+dy-p.y,lx=x*Math.cos(r)-y*Math.sin(r),ly=x*Math.sin(r)+y*Math.cos(r);if(Math.abs(lx)<=W/2&&Math.abs(ly)<=H/2)return true;}return false;}
+function hitItem(q){const l=state.layers[active];const g=document.getElementById('L'+active);if(!g)return -1;
+ for(let k=l.paths.length-1;k>=0;k--){const p=l.paths[k];if(p.m!==undefined){if(stampHit(p,q))return k;continue;}
+  const pe=g.children[k],dp=new DOMPoint(q[0],q[1]);if(pe&&(pe.isPointInStroke(dp)||pe.isPointInFill(dp)))return k;}return -1;}
+function selItem(){const l=state.layers[active];return l&&l.paths&&sel>=0?l.paths[sel]:null;}
+function selFrame(cv){const p=selItem();if(!p)return;let b;
+ if(p.m!==undefined){const [w,h]=dims(p.m);el('rect',{x:-w*p.s*T/2-4,y:-h*p.s*T/2-4,width:w*p.s*T+8,height:h*p.s*T+8,fill:'none',stroke:'#4a7bd0','stroke-width':2,'stroke-dasharray':'6 4','pointer-events':'none',transform:`translate(${p.x} ${p.y}) rotate(${p.a})`},cv);return;}
+ const g=document.getElementById('L'+active);const pe=g&&g.children[sel];if(!pe)return;b=pe.getBBox();
+ el('rect',{x:b.x-6,y:b.y-6,width:b.width+12,height:b.height+12,fill:'none',stroke:'#4a7bd0','stroke-width':2,'stroke-dasharray':'6 4','pointer-events':'none'},cv);}
+function ui(){const p=selItem(),st=p&&p.m!==undefined;
+ $('#stamprow').style.display=$('#turnrow').style.display=(st||tool==='stamp')?'':'none';$('#selrow').style.display=p?'':'none';
+ ['#sflip','#stint'].forEach(b=>$(b).style.display=st?'':'none');
+ if(st){$('#ssize').value=p.s;$('#sturn').value=((p.a+540)%360)-180;$('#stint').textContent=p.tint?'Own colours':'Tint';}
+ document.querySelectorAll('#motifs img').forEach(im=>im.classList.toggle('on',tool==='stamp'&&+im.dataset.m===stampM));}
+// a motif under a symmetry: where it goes, how it turns, whether it is mirrored
+function apply(m,x,y){return [m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];}
+function invert(m){const det=m[0]*m[3]-m[1]*m[2];const a=m[3]/det,b=-m[1]/det,c=-m[2]/det,d=m[0]/det;return [a,b,c,d,-(a*m[4]+c*m[5]),-(b*m[4]+d*m[5])];}
+function stampUnder(m,p){const [x,y]=apply(m,p.x,p.y),r=p.a*Math.PI/180,F=p.f?-1:1;
+ // L = M * R(a) * F ; result R(a') * F'
+ const R=[[Math.cos(r),-Math.sin(r)],[Math.sin(r),Math.cos(r)]],M=[[m[0],m[2]],[m[1],m[3]]];
+ const L=[[0,0],[0,0]];for(let i=0;i<2;i++)for(let j=0;j<2;j++)L[i][j]=(M[i][0]*R[0][j]+M[i][1]*R[1][j])*(j===0?F:1);
+ const det=m[0]*m[3]-m[1]*m[2],f=det<0?!p.f:p.f,G=f?-1:1;
+ return Object.assign({},p,{x:((x%T)+T)%T,y:((y%T)+T)%T,a:r1(Math.atan2(L[1][0]*G,L[0][0]*G)*180/Math.PI),f});}
 const C=T/2;
 function symMats(){const I=[1,0,0,1,0,0],H=[-1,0,0,1,T,0],V=[1,0,0,-1,0,T],HV=[-1,0,0,-1,T,T];
  if(sym==='h')return [I,H];if(sym==='v')return [I,V];if(sym==='hv')return [I,H,V,HV];
  const n=+sym;if(!n)return [I];const out=[];
  for(let k=0;k<n;k++){const a=2*Math.PI*k/n,co=Math.cos(a),si=Math.sin(a);out.push([co,si,-si,co,C-co*C+si*C,C-si*C-co*C]);}return out;}
-function symD(d,m){if(m[0]===1&&m[3]===1&&!m[1]&&!m[2])return d;
+function symD(d,m){if(m[0]===1&&m[3]===1&&!m[1]&&!m[2]&&!m[4]&&!m[5])return d;
  return d.replace(/(-?\d*\.?\d+(?:e[-+]?\d+)?) (-?\d*\.?\d+(?:e[-+]?\d+)?)/g,(_,a,b)=>{const x=+a,y=+b;return r1(m[0]*x+m[2]*y+m[4])+' '+r1(m[1]*x+m[3]*y+m[5]);});}
 function guides(cv){if(sym==='off')return;const g=el('g',{stroke:'#4a7bd0','stroke-width':1.5,'stroke-dasharray':'4 6',opacity:0.7,'pointer-events':'none'},cv);
  if(sym==='h'||sym==='hv')el('line',{x1:C,y1:0,x2:C,y2:T},g);if(sym==='v'||sym==='hv')el('line',{x1:0,y1:C,x2:T,y2:C},g);
@@ -78,7 +117,7 @@ function renderLayers(){const box=$('#layers');box.innerHTML='';
  state.layers.map((l,i)=>[l,i]).reverse().forEach(([l,i])=>{const d=document.createElement('div');d.className='layer'+(i===active?' on':'')+(l.kind!=='draw'?' motifs':'');
   d.innerHTML=`<i class="eye" title="Show / hide">${l.visible?'&#128065;':'&#8212;'}</i><span class="nm" ${l.kind==='draw'?'contenteditable':''}></span><i class="up" title="Up">&#8593;</i><i class="dn" title="Down">&#8595;</i>`+(l.kind==='draw'?'<i class="del" title="Delete this layer">&#215;</i>':'');
   d.querySelector('.nm').textContent=l.name+(l.kind==='draw'?'':' (composed)');
-  d.onclick=()=>{if(l.kind==='draw'){active=i;renderLayers();}};
+  d.onclick=()=>{if(l.kind==='draw'){active=i;sel=-1;render();renderLayers();ui();}};
   d.querySelector('.nm').onblur=e=>{if(l.kind==='draw'){l.name=e.target.textContent.trim()||l.name;keep();}};
   d.querySelector('.eye').onclick=e=>{e.stopPropagation();snapshot();l.visible=!l.visible;changed();};
   d.querySelector('.up').onclick=e=>{e.stopPropagation();move(i,1);};d.querySelector('.dn').onclick=e=>{e.stopPropagation();move(i,-1);};
@@ -87,7 +126,7 @@ function renderLayers(){const box=$('#layers');box.innerHTML='';
   box.append(d);});}
 function move(i,dir){const j=i+dir;if(j<0||j>=state.layers.length)return;snapshot();
  [state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];if(active===i)active=j;else if(active===j)active=i;changed();}
-function changed(){keep();render();renderLayers();}
+function changed(){keep();render();renderLayers();ui();}
 function pt(e){const m=$('#cv').getScreenCTM().inverse();const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m);return [p.x,p.y];}
 const r1=v=>Math.round(v*10)/10;
 function smooth(ps){if(ps.length<3)return `M${r1(ps[0][0])} ${r1(ps[0][1])}L${r1(ps.at(-1)[0])} ${r1(ps.at(-1)[1])}`;
@@ -122,12 +161,16 @@ function style(){const c=$('#colour').value,f=$('#fill').checked;
 const cv=$('#cv');
 cv.addEventListener('pointerdown',e=>{if(active<0)return;const p=pt(e);
  const sx=Math.floor(p[0]/T)*T,sy=Math.floor(p[1]/T)*T,q=[p[0]-sx,p[1]-sy];
- if(tool==='erase'){const l=state.layers[active];const g=document.getElementById('L'+active);if(!g)return;
-  const paths=[...g.querySelectorAll('path')];
-  for(let k=paths.length-1;k>=0;k--){const pe=paths[k];const dp=new DOMPoint(q[0],q[1]);
-   if(pe.isPointInStroke(dp)||pe.isPointInFill(dp)){snapshot();const grp=l.paths[k].grp;
-    if(grp)l.paths=l.paths.filter(x=>x.grp!==grp);else l.paths.splice(k,1);changed();status('Stroke deleted.');return;}}
-  status('Nothing of the active layer here.');return;}
+ if(tool==='erase'){const l=state.layers[active],k=hitItem(q);
+  if(k<0){status('Nothing of the active layer here.');return;}
+  snapshot();const grp=l.paths[k].grp;if(grp)l.paths=l.paths.filter(x=>x.grp!==grp);else l.paths.splice(k,1);sel=-1;changed();status('Deleted.');return;}
+ if(tool==='stamp'){if(stampM===null)return;snapshot();const l=state.layers[active],ms=symMats(),grp=ms.length>1?Date.now().toString(36):null;
+  const base={m:stampM,x:((q[0]%T)+T)%T,y:((q[1]%T)+T)%T,s:+$('#ssize').value,a:+$('#sturn').value,f:false,tint:null};
+  const idx=ms.map((m,k)=>{const o=stampUnder(m,base);if(grp){o.grp=grp;o.sy=sym;o.k=k;}l.paths.push(o);return l.paths.length-1;});
+  sel=idx[0];cv.setPointerCapture(e.pointerId);drawing={drag:true,from:q,orig:JSON.parse(JSON.stringify(l.paths)),shift:[sx,sy]};changed();return;}
+ if(tool==='move'){const k=hitItem(q);sel=k;if(k<0){changed();status('Nothing of the active layer here.');return;}
+  const p=state.layers[active].paths[k];if(p.d&&/[HVAhva]/.test(p.d)){changed();status('This older shape cannot be moved; draw it again.');return;}
+  snapshot();cv.setPointerCapture(e.pointerId);drawing={drag:true,from:q,orig:JSON.parse(JSON.stringify(state.layers[active].paths)),shift:[sx,sy]};changed();return;}
  cv.setPointerCapture(e.pointerId);const pen=e.pointerType==='pen'&&e.pressure>0;
  drawing=Object.assign({pts:[[q[0],q[1],pen?e.pressure:0.6]],start:q,shift:[sx,sy],sm:q,pen,t:e.timeStamp,p:0.6},style());
  if(tool==='brush')drawing.d=brushD(drawing.pts,drawing.width,false);render();});
@@ -138,23 +181,46 @@ function addPoint(e){const p=pt(e),dr=drawing,q=[p[0]-dr.shift[0],p[1]-dr.shift[
  let pr;if(dr.pen)pr=e.pressure;else{const v=dist/Math.max(e.timeStamp-dr.t,1);dr.p+=(Math.max(0.3,Math.min(1,1.15-v*0.3))-dr.p)*0.3;pr=dr.p;}
  dr.t=e.timeStamp;dr.pts.push([dr.sm[0],dr.sm[1],pr]);}
 function strokeD(dr,done){return tool==='brush'?brushD(dr.pts,dr.width,done):smooth(dr.pts)+(dr.fill?'Z':'');}
+function dragTo(q){const l=state.layers[active],p0=drawing.orig[sel],dx=q[0]-drawing.from[0],dy=q[1]-drawing.from[1];if(!p0)return;
+ if(p0.m===undefined){l.paths[sel]=Object.assign({},p0,{d:symD(p0.d,[1,0,0,1,dx,dy])});return;}
+ const moved=Object.assign({},p0,{x:((p0.x+dx)%T+T)%T,y:((p0.y+dy)%T+T)%T});l.paths[sel]=moved;
+ if(!p0.grp||p0.sy===undefined)return;const ms=(()=>{const keep=sym;sym=p0.sy;const r=symMats();sym=keep;return r;})();
+ // the other copies of the group follow, by the same symmetry
+ const [bx,by]=apply(invert(ms[p0.k]),p0.x+dx,p0.y+dy);
+ drawing.orig.forEach((o,j)=>{if(j!==sel&&o.grp===p0.grp&&o.k!==undefined){const [x,y]=apply(ms[o.k],bx,by);l.paths[j]=Object.assign({},o,{x:((x%T)+T)%T,y:((y%T)+T)%T});}});}
 cv.addEventListener('pointermove',e=>{if(!drawing)return;
+ if(drawing.drag){const p=pt(e);dragTo([p[0]-drawing.shift[0],p[1]-drawing.shift[1]]);render();return;}
  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];(evs.length?evs:[e]).forEach(addPoint);
  if(tool==='pen'||tool==='brush'){if(drawing.pts.length>1||tool==='brush')drawing.d=strokeD(drawing,false);}render();});
 cv.addEventListener('pointerup',e=>{if(!drawing)return;const d=drawing;drawing=null;
+ if(d.drag){changed();return;}
  if(tool==='pen'||tool==='brush'){const p=pt(e),q=[p[0]-d.shift[0],p[1]-d.shift[1]],l=d.pts.at(-1);
   if(Math.hypot(q[0]-l[0],q[1]-l[1])>=2)d.pts.push([q[0],q[1],l[2]]);if(tool==='brush'||d.pts.length>1)d.d=strokeD(d,true);}
  if(d.d){snapshot();const ms=symMats(),grp=ms.length>1?Date.now().toString(36):null;
   ms.forEach(m=>{const o={d:symD(d.d,m),stroke:d.stroke,fill:d.fill,width:d.width,opacity:d.opacity};if(grp)o.grp=grp;state.layers[active].paths.push(o);});changed();}else render();});
-document.querySelectorAll('#tools .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tool=t.dataset.t;});
+document.querySelectorAll('#tools .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tool=t.dataset.t;if(tool!=='move')sel=-1;status(TIPS[tool]||'');render();ui();});
+const TIPS={brush:'Brush: slower is thicker, the ends taper. A stroke that crosses an edge comes back on the opposite side.',pen:'Pen: an even line.',move:'Move: drag a motif or a stroke of the active layer; click a motif to resize, turn, mirror or tint it.',erase:'Erase: click a stroke or a motif of the active layer.'};
+// the motifs of the folder, as stamps
+fetch('/api/motifs').then(r=>r.json()).then(ms=>{const box=$('#motifs');ms.forEach(m=>{const im=document.createElement('img');im.src='/motifpng/'+m.id;im.title=m.name;im.dataset.m=m.id;im.loading='lazy';
+ im.onclick=()=>{stampM=m.id;tool='stamp';sel=-1;document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));status(`Click the tile to place ${m.name}; drag to move it. Size and Turn below.`);render();ui();};box.append(im);});}).catch(()=>{});
+function editSel(fn){const l=state.layers[active],p=selItem();if(!p||p.m===undefined)return;fn(p,l.paths.filter(o=>p.grp&&o.grp===p.grp&&o!==p));keep();render();}
+let editing=false;function once(){if(!editing){snapshot();editing=true;}}
+$('#ssize').oninput=()=>{const v=+$('#ssize').value;once();editSel((p,sib)=>{p.s=v;sib.forEach(o=>o.s=v);});};
+$('#sturn').oninput=()=>{const v=+$('#sturn').value;once();editSel((p,sib)=>{const d=v-p.a;p.a=v;sib.forEach(o=>o.a+=(o.f===p.f?d:-d));});};
+['#ssize','#sturn'].forEach(s=>$(s).onchange=()=>{editing=false;});
+$('#sflip').onclick=()=>{snapshot();editSel((p,sib)=>{p.f=!p.f;sib.forEach(o=>o.f=!o.f);});};
+$('#stint').onclick=()=>{snapshot();const c=$('#colour').value;editSel((p,sib)=>{const t=p.tint?null:c;p.tint=t;sib.forEach(o=>o.tint=t);});ui();};
+$('#sfront').onclick=()=>{const l=state.layers[active],p=selItem();if(!p)return;snapshot();l.paths.splice(sel,1);l.paths.push(p);sel=l.paths.length-1;changed();};
+function delSel(){const l=state.layers[active],p=selItem();if(!p)return;snapshot();if(p.grp)l.paths=l.paths.filter(o=>o.grp!==p.grp);else l.paths.splice(sel,1);sel=-1;changed();}
+$('#sdel').onclick=delSel;
 $('#width').oninput=()=>$('#widthv').textContent=$('#width').value;
 document.querySelectorAll('#sym .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#sym .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');sym=t.dataset.s;render();});
 function pick(t){const x=document.querySelector(`#tools .tab[data-t="${t}"]`);if(x)x.click();}
-function undo(){if(!hist.length)return;future.push(JSON.stringify(state));state=JSON.parse(hist.pop());if(active>=state.layers.length)active=state.layers.findIndex(x=>x.kind==='draw');changed();}
-function redo(){if(!future.length)return;hist.push(JSON.stringify(state));state=JSON.parse(future.pop());changed();}
+function undo(){if(!hist.length)return;sel=-1;future.push(JSON.stringify(state));state=JSON.parse(hist.pop());if(active>=state.layers.length)active=state.layers.findIndex(x=>x.kind==='draw');changed();}
+function redo(){if(!future.length)return;sel=-1;hist.push(JSON.stringify(state));state=JSON.parse(future.pop());changed();}
 $('#undo').onclick=undo;$('#redo').onclick=redo;
 document.addEventListener('keydown',e=>{if(e.target.isContentEditable)return;
- if(!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k==='b')pick('brush');if(k==='p')pick('pen');if(k==='e')pick('erase');
+ if(!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k==='b')pick('brush');if(k==='p')pick('pen');if(k==='e')pick('erase');if(k==='v')pick('move');if((e.key==='Delete'||e.key==='Backspace')&&sel>=0){e.preventDefault();delSel();}
   if(k==='['||k===']'){const w=$('#width');w.value=Math.max(1,Math.min(60,+w.value+(k===']'?2:-2)));w.oninput();}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();}});
 $('#addlayer').onclick=()=>{snapshot();const n=state.layers.filter(x=>x.kind==='draw').length+1;state.layers.splice(active+1,0,{name:'Layer '+n,kind:'draw',visible:true,paths:[]});active=active+1;changed();};

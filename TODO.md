@@ -360,6 +360,11 @@ Elena's example: she wants to draw the background by hand under a composed patte
       tile centre (Erase removes all mirrored copies of a stroke at once). Keys B, P,
       E, [ ]. Next steps: motifs from the folder as stamps on a layer, a motif brush
       (motifs scattered along a stroke), two-finger zoom, eyedropper, layer opacity.
+- [x] Procreate-like drawing, step 2 (9 Dec): the folder's motifs as stamps. Motifs
+      strip in Draw: click a motif, then the tile; Size and Turn sliders, mirror,
+      Tint (one colour), Front, delete; Move tool drags a motif or a stroke. Stamps
+      follow the Mirror setting, and dragging one copy moves the whole mirrored set.
+      Saved as vectors (the motif SVG, every copy across an edge).
 - Decided 7 Dec: the drawing is vector. Strokes are stored as SVG paths and go into
   the exported SVG; Elena's aim is vectors.
 - Decided 7 Dec: the graphic editor (layers and drawing) is in effect a separate
