@@ -309,6 +309,7 @@ ROUTES = {
     '/api/save_svg': lambda c, d: dict(path=c.save_svg(d['id'], export_scale(d))),
     '/api/mark': lambda c, d: c.toggle_mark(str(d['id'])),
     '/api/unmark': lambda c, d: c.unmark(str(d['id'])),
+    '/api/layer_marks': lambda c, d: c.layer_marks(str(d['under']), str(d['over'])),
     '/api/marks_backgrounds': lambda c, d: c.marks_backgrounds(
         [str(i) for i in d['ids']], d.get('colors') or ()),
     '/api/marks': lambda c, d: (dict(count=len(c.marks)) if d.get('count_only')

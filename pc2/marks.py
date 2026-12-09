@@ -36,9 +36,9 @@ class MarksMixin:
                     # a companion keeps its drawn ground and its background colour
                     vector_ground=result.get('vector_ground'),
                     ground_hex=result.get('ground_hex'),
-                    background=list(result['background']) if result.get('companion')
-                    and result.get('background') else None,
-                    companion=result.get('companion'))
+                    background=list(result['background']) if (result.get('companion')
+                    or result.get('layered')) and result.get('background') else None,
+                    companion=result.get('companion'), layered=result.get('layered'))
 
     def mark_result(self, mark):
         """The starred pattern as a result (key 'mark<id>'), drawn from its recipe."""
@@ -68,9 +68,11 @@ class MarksMixin:
                       stroke_color=tuple(color) if color else None, mesh=None,
                       motifs=list(dict.fromkeys(it['motif'] for it in items)),
                       mark_id=mark['id'])
-        if recipe.get('companion'):     # a starred companion: its own ground
+        if recipe.get('layered'):       # two patterns as layers: keeps its ground
+            result['layered'] = recipe['layered']
+        if recipe.get('companion') or recipe.get('layered'):
             result.update(vector_ground=recipe.get('vector_ground'),
-                          ground_hex=recipe.get('ground_hex'), companion=recipe['companion'],
+                          ground_hex=recipe.get('ground_hex'), companion=recipe.get('companion'),
                           background=tuple(recipe['background'])
                           if recipe.get('background') else None)
             if not result['vector_ground']:
@@ -124,7 +126,8 @@ class MarksMixin:
                 continue
             output.append(dict(id=mark['id'], tile=key, source=sources.get(mark['id']),
                                repeat=self.results[key].get('repeat', 'xy'),
-                               companion=bool(self.results[key].get('companion'))))
+                               companion=bool(self.results[key].get('companion')),
+                               layered=bool(self.results[key].get('layered'))))
         return dict(marks=output, warning=missing[0] if missing else '')
 
     def export_marks(self, index, colors=None):
