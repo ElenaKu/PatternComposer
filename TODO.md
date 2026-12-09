@@ -280,6 +280,10 @@ Asked 8 Dec, next in the queue:
       are yours, the others their live mirror copies (drag, turn, resize or replace one
       and its copies follow; a copy can be dragged too). Switching keeps the motifs of
       the first half; Undo brings the rest back. Save writes all copies.
+- [x] Editor: replace every copy of the selected motif (Elena, 9 Dec) and zoom.
+      Done: tick "All of this motif in the pattern" under Replace with, then a click on a
+      motif replaces all of them. Zoom: mouse wheel (at the cursor), − / 100% / + at the
+      top right, keys [ and ]; drag the empty ground to move around.
 - [x] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:
