@@ -26,7 +26,7 @@ input[type=range]{flex:1}
 </style></head><body>
 <div id="side">
  <h3>Tool</h3>
- <div class="tabs" id="tools"><div class="tab on" data-t="brush" title="Brush (B): the line gets thicker the harder you press the pen; with a mouse, slower is thicker. Stays a vector shape">Brush</div><div class="tab" data-t="pen" title="Pen (P): an even line">Pen</div><div class="tab" data-t="line">Line</div><div class="tab" data-t="rect">Rect</div><div class="tab" data-t="ellipse">Ellipse</div><div class="tab" data-t="move" title="Move (V): drag a motif or a stroke of the active layer; a motif can then be resized, turned, mirrored, tinted">Move</div><div class="tab" data-t="erase" title="Erase (E): click a stroke of the active layer to delete it">Erase</div></div>
+ <div class="tabs" id="tools"><div class="tab on" data-t="brush" title="Brush (B): the line gets thicker the harder you press the pen; with a mouse, slower is thicker. Stays a vector shape">Brush</div><div class="tab" data-t="pen" title="Pen (P): an even line">Pen</div><div class="tab" data-t="line" title="Line">&#9585;</div><div class="tab" data-t="rect" title="Rectangle">&#9645;</div><div class="tab" data-t="ellipse" title="Ellipse">&#9711;</div><div class="tab" data-t="mbrush" title="Motif brush (M): click one or more motifs below, then draw a line: the motifs are laid along it, turned with the line, a little different in size and angle">Motif brush</div><div class="tab" data-t="move" title="Move (V): drag a motif or a stroke of the active layer; a motif can then be resized, turned, mirrored, tinted">Move</div><div class="tab" data-t="erase" title="Erase (E): click a stroke of the active layer to delete it">Erase</div></div>
  <div class="row"><b>Colour</b><input type="color" id="colour" value="#3e4a3d"><label><input type="checkbox" id="fill"> fill</label></div>
  <div class="row"><b>Width</b><input type="range" id="width" min="1" max="60" value="6"><span id="widthv">6</span></div>
  <div class="row" title="Smoothing: takes the shake out of the hand; more is calmer but follows the pen a little later"><b>Smooth</b><input type="range" id="smooth" min="0" max="0.9" step="0.05" value="0.5"></div>
@@ -36,6 +36,8 @@ input[type=range]{flex:1}
  <div id="motifs"></div>
  <div class="row" id="stamprow" style="display:none"><b>Size</b><input type="range" id="ssize" min="0.03" max="0.8" step="0.01" value="0.2"></div>
  <div class="row" id="turnrow" style="display:none"><b>Turn</b><input type="range" id="sturn" min="-180" max="180" step="1" value="0"></div>
+ <div class="row" id="gaprow" style="display:none" title="Distance between the motifs along the line (1 = their size)"><b>Gap</b><input type="range" id="mgap" min="0.3" max="2.5" step="0.05" value="0.9"></div>
+ <div class="row" id="jitrow" style="display:none" title="How much size, angle and position vary from motif to motif"><b>Jitter</b><input type="range" id="mjit" min="0" max="1" step="0.05" value="0.4"></div>
  <div class="row" id="selrow" style="display:none"><button class="tiny" id="sflip" title="Mirror left-right">&#8644;</button><button class="tiny" id="stint" title="Paint the motif in the current colour / back to its own colours">Tint</button><button class="tiny" id="sfront" title="Bring to the front of the layer">Front</button><button class="tiny" id="sdel" title="Delete (Del)">&#215;</button></div>
  <div class="row"><button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button></div>
  <h3>Layers <span style="text-transform:none;letter-spacing:0">(top first)</span></h3>
@@ -53,7 +55,7 @@ const id=new URLSearchParams(location.search).get('id')||'';
 const KEY='pc2draw_'+id;
 let state={layers:[{name:'Under the motifs',kind:'draw',visible:true,paths:[]},{name:'Motifs',kind:'motifs',visible:true},{name:'Layer 1',kind:'draw',visible:true,paths:[]}],bg:'#f6f1e7',bgOn:true};
 const GROUND=@GROUND@;if(GROUND)state.layers.unshift({name:'Mosaic',kind:'ground',visible:true});
-let active=2,tool='brush',sym='off',stampM=null,sel=-1,DIM={},hist=[],future=[],drawing=null;
+let active=2,tool='brush',sym='off',stampM=null,mbSet=new Set(),sel=-1,DIM={},hist=[],future=[],drawing=null;
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.layers)state=s;}catch(e){}
 active=state.layers.findIndex((l,i)=>l.kind==='draw'&&i>state.layers.findIndex(x=>x.kind==='motifs'));if(active<0)active=state.layers.findIndex(l=>l.kind==='draw');
 $('#bg').value=state.bg;$('#bgon').checked=state.bgOn;
@@ -90,10 +92,11 @@ function selFrame(cv){const p=selItem();if(!p)return;let b;
  const g=document.getElementById('L'+active);const pe=g&&g.children[sel];if(!pe)return;b=pe.getBBox();
  el('rect',{x:b.x-6,y:b.y-6,width:b.width+12,height:b.height+12,fill:'none',stroke:'#4a7bd0','stroke-width':2,'stroke-dasharray':'6 4','pointer-events':'none'},cv);}
 function ui(){const p=selItem(),st=p&&p.m!==undefined;
- $('#stamprow').style.display=$('#turnrow').style.display=(st||tool==='stamp')?'':'none';$('#selrow').style.display=p?'':'none';
+ $('#stamprow').style.display=$('#turnrow').style.display=(st||tool==='stamp'||tool==='mbrush')?'':'none';
+ $('#gaprow').style.display=$('#jitrow').style.display=tool==='mbrush'?'':'none';$('#selrow').style.display=p?'':'none';
  ['#sflip','#stint'].forEach(b=>$(b).style.display=st?'':'none');
  if(st){$('#ssize').value=p.s;$('#sturn').value=((p.a+540)%360)-180;$('#stint').textContent=p.tint?'Own colours':'Tint';}
- document.querySelectorAll('#motifs img').forEach(im=>im.classList.toggle('on',tool==='stamp'&&+im.dataset.m===stampM));}
+ document.querySelectorAll('#motifs img').forEach(im=>im.classList.toggle('on',tool==='mbrush'?mbSet.has(+im.dataset.m):tool==='stamp'&&+im.dataset.m===stampM));}
 // a motif under a symmetry: where it goes, how it turns, whether it is mirrored
 function apply(m,x,y){return [m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];}
 function invert(m){const det=m[0]*m[3]-m[1]*m[2];const a=m[3]/det,b=-m[1]/det,c=-m[2]/det,d=m[0]/det;return [a,b,c,d,-(a*m[4]+c*m[5]),-(b*m[4]+d*m[5])];}
@@ -163,7 +166,9 @@ cv.addEventListener('pointerdown',e=>{if(active<0)return;const p=pt(e);
  const sx=Math.floor(p[0]/T)*T,sy=Math.floor(p[1]/T)*T,q=[p[0]-sx,p[1]-sy];
  if(tool==='erase'){const l=state.layers[active],k=hitItem(q);
   if(k<0){status('Nothing of the active layer here.');return;}
-  snapshot();const grp=l.paths[k].grp;if(grp)l.paths=l.paths.filter(x=>x.grp!==grp);else l.paths.splice(k,1);sel=-1;changed();status('Deleted.');return;}
+  snapshot();const {grp,sk}=l.paths[k];if(sk)l.paths=l.paths.filter(x=>x.sk!==sk);else if(grp)l.paths=l.paths.filter(x=>x.grp!==grp);else l.paths.splice(k,1);sel=-1;changed();status('Deleted.');return;}
+ if(tool==='mbrush'){if(!mbSet.size){status('Click motifs below to put them in the brush.');return;}snapshot();cv.setPointerCapture(e.pointerId);
+  drawing={mb:true,last:q,sm:q,acc:null,sk:'s'+Date.now().toString(36),shift:[sx,sy],prev:null,n:0};return;}
  if(tool==='stamp'){if(stampM===null)return;snapshot();const l=state.layers[active],ms=symMats(),grp=ms.length>1?Date.now().toString(36):null;
   const base={m:stampM,x:((q[0]%T)+T)%T,y:((q[1]%T)+T)%T,s:+$('#ssize').value,a:+$('#sturn').value,f:false,tint:null};
   const idx=ms.map((m,k)=>{const o=stampUnder(m,base);if(grp){o.grp=grp;o.sy=sym;o.k=k;}l.paths.push(o);return l.paths.length-1;});
@@ -181,6 +186,19 @@ function addPoint(e){const p=pt(e),dr=drawing,q=[p[0]-dr.shift[0],p[1]-dr.shift[
  let pr;if(dr.pen)pr=e.pressure;else{const v=dist/Math.max(e.timeStamp-dr.t,1);dr.p+=(Math.max(0.3,Math.min(1,1.15-v*0.3))-dr.p)*0.3;pr=dr.p;}
  dr.t=e.timeStamp;dr.pts.push([dr.sm[0],dr.sm[1],pr]);}
 function strokeD(dr,done){return tool==='brush'?brushD(dr.pts,dr.width,done):smooth(dr.pts)+(dr.fill?'Z':'');}
+// the motif brush: a motif every Gap along the line, turned with it
+function mbPlace(pnt,dir){const dr=drawing,l=state.layers[active],j=+$('#mjit').value,ids=[...mbSet];
+ let m=ids[Math.floor(Math.random()*ids.length)];if(ids.length>1&&m===dr.prev)m=ids[(ids.indexOf(m)+1)%ids.length];dr.prev=m;
+ const size=+$('#ssize').value*(1+(Math.random()*2-1)*0.35*j),off=(Math.random()*2-1)*0.4*j*size*T,nx=-dir[1],ny=dir[0];
+ const a=Math.atan2(dir[1],dir[0])*180/Math.PI+90+(+$('#sturn').value)+(Math.random()*2-1)*40*j;
+ const base={m,x:(((pnt[0]+nx*off)%T)+T)%T,y:(((pnt[1]+ny*off)%T)+T)%T,s:r1(size*1000)/1000,a:r1(a),f:Math.random()<0.5*j,tint:null};
+ const ms=symMats(),grp=Date.now().toString(36)+(dr.n++);
+ ms.forEach((mm,k)=>{const o=stampUnder(mm,base);o.sk=dr.sk;if(ms.length>1){o.grp=grp;o.sy=sym;o.k=k;}l.paths.push(o);});}
+function mbTo(q){const dr=drawing,k=+$('#smooth').value;dr.sm=[dr.sm[0]+(q[0]-dr.sm[0])*(1-k),dr.sm[1]+(q[1]-dr.sm[1])*(1-k)];q=dr.sm;
+ const gap=Math.max(4,+$('#mgap').value*+$('#ssize').value*T),d=Math.hypot(q[0]-dr.last[0],q[1]-dr.last[1]);if(d<0.5)return;
+ const dir=[(q[0]-dr.last[0])/d,(q[1]-dr.last[1])/d];if(dr.acc===null)dr.acc=gap;let t=0;
+ while(dr.acc+(d-t)>=gap){t+=gap-dr.acc;dr.acc=0;mbPlace([dr.last[0]+dir[0]*t,dr.last[1]+dir[1]*t],dir);}
+ dr.acc+=d-t;dr.last=q;}
 function dragTo(q){const l=state.layers[active],p0=drawing.orig[sel],dx=q[0]-drawing.from[0],dy=q[1]-drawing.from[1];if(!p0)return;
  if(p0.m===undefined){l.paths[sel]=Object.assign({},p0,{d:symD(p0.d,[1,0,0,1,dx,dy])});return;}
  const moved=Object.assign({},p0,{x:((p0.x+dx)%T+T)%T,y:((p0.y+dy)%T+T)%T});l.paths[sel]=moved;
@@ -189,20 +207,23 @@ function dragTo(q){const l=state.layers[active],p0=drawing.orig[sel],dx=q[0]-dra
  const [bx,by]=apply(invert(ms[p0.k]),p0.x+dx,p0.y+dy);
  drawing.orig.forEach((o,j)=>{if(j!==sel&&o.grp===p0.grp&&o.k!==undefined){const [x,y]=apply(ms[o.k],bx,by);l.paths[j]=Object.assign({},o,{x:((x%T)+T)%T,y:((y%T)+T)%T});}});}
 cv.addEventListener('pointermove',e=>{if(!drawing)return;
+ if(drawing.mb){const p=pt(e);mbTo([p[0]-drawing.shift[0],p[1]-drawing.shift[1]]);render();return;}
  if(drawing.drag){const p=pt(e);dragTo([p[0]-drawing.shift[0],p[1]-drawing.shift[1]]);render();return;}
  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];(evs.length?evs:[e]).forEach(addPoint);
  if(tool==='pen'||tool==='brush'){if(drawing.pts.length>1||tool==='brush')drawing.d=strokeD(drawing,false);}render();});
 cv.addEventListener('pointerup',e=>{if(!drawing)return;const d=drawing;drawing=null;
  if(d.drag){changed();return;}
+ if(d.mb){if(!state.layers[active].paths.some(x=>x.sk===d.sk))hist.pop();changed();return;}
  if(tool==='pen'||tool==='brush'){const p=pt(e),q=[p[0]-d.shift[0],p[1]-d.shift[1]],l=d.pts.at(-1);
   if(Math.hypot(q[0]-l[0],q[1]-l[1])>=2)d.pts.push([q[0],q[1],l[2]]);if(tool==='brush'||d.pts.length>1)d.d=strokeD(d,true);}
  if(d.d){snapshot();const ms=symMats(),grp=ms.length>1?Date.now().toString(36):null;
   ms.forEach(m=>{const o={d:symD(d.d,m),stroke:d.stroke,fill:d.fill,width:d.width,opacity:d.opacity};if(grp)o.grp=grp;state.layers[active].paths.push(o);});changed();}else render();});
-document.querySelectorAll('#tools .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tool=t.dataset.t;if(tool!=='move')sel=-1;status(TIPS[tool]||'');render();ui();});
-const TIPS={brush:'Brush: slower is thicker, the ends taper. A stroke that crosses an edge comes back on the opposite side.',pen:'Pen: an even line.',move:'Move: drag a motif or a stroke of the active layer; click a motif to resize, turn, mirror or tint it.',erase:'Erase: click a stroke or a motif of the active layer.'};
+document.querySelectorAll('#tools .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tool=t.dataset.t;if(tool!=='move')sel=-1;if(tool==='mbrush'&&!mbSet.size&&stampM!==null)mbSet.add(stampM);status(TIPS[tool]||'');render();ui();});
+const TIPS={brush:'Brush: slower is thicker, the ends taper. A stroke that crosses an edge comes back on the opposite side.',pen:'Pen: an even line.',mbrush:'Motif brush: click one or more motifs below, then draw a line on the tile. Erase removes a whole line of motifs.',move:'Move: drag a motif or a stroke of the active layer; click a motif to resize, turn, mirror or tint it.',erase:'Erase: click a stroke or a motif of the active layer.'};
 // the motifs of the folder, as stamps
 fetch('/api/motifs').then(r=>r.json()).then(ms=>{const box=$('#motifs');ms.forEach(m=>{const im=document.createElement('img');im.src='/motifpng/'+m.id;im.title=m.name;im.dataset.m=m.id;im.loading='lazy';
- im.onclick=()=>{stampM=m.id;tool='stamp';sel=-1;document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));status(`Click the tile to place ${m.name}; drag to move it. Size and Turn below.`);render();ui();};box.append(im);});}).catch(()=>{});
+ im.onclick=()=>{if(tool==='mbrush'){mbSet.has(m.id)?mbSet.delete(m.id):mbSet.add(m.id);status(mbSet.size?`Motif brush: ${mbSet.size} motif(s). Draw a line on the tile.`:'Click motifs to put them in the brush.');ui();return;}
+  stampM=m.id;tool='stamp';sel=-1;document.querySelectorAll('#tools .tab').forEach(x=>x.classList.remove('on'));status(`Click the tile to place ${m.name}; drag to move it. Size and Turn below.`);render();ui();};box.append(im);});}).catch(()=>{});
 function editSel(fn){const l=state.layers[active],p=selItem();if(!p||p.m===undefined)return;fn(p,l.paths.filter(o=>p.grp&&o.grp===p.grp&&o!==p));keep();render();}
 let editing=false;function once(){if(!editing){snapshot();editing=true;}}
 $('#ssize').oninput=()=>{const v=+$('#ssize').value;once();editSel((p,sib)=>{p.s=v;sib.forEach(o=>o.s=v);});};
@@ -220,7 +241,7 @@ function undo(){if(!hist.length)return;sel=-1;future.push(JSON.stringify(state))
 function redo(){if(!future.length)return;sel=-1;hist.push(JSON.stringify(state));state=JSON.parse(future.pop());changed();}
 $('#undo').onclick=undo;$('#redo').onclick=redo;
 document.addEventListener('keydown',e=>{if(e.target.isContentEditable)return;
- if(!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k==='b')pick('brush');if(k==='p')pick('pen');if(k==='e')pick('erase');if(k==='v')pick('move');if((e.key==='Delete'||e.key==='Backspace')&&sel>=0){e.preventDefault();delSel();}
+ if(!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k==='b')pick('brush');if(k==='p')pick('pen');if(k==='e')pick('erase');if(k==='v')pick('move');if(k==='m')pick('mbrush');if((e.key==='Delete'||e.key==='Backspace')&&sel>=0){e.preventDefault();delSel();}
   if(k==='['||k===']'){const w=$('#width');w.value=Math.max(1,Math.min(60,+w.value+(k===']'?2:-2)));w.oninput();}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();}});
 $('#addlayer').onclick=()=>{snapshot();const n=state.layers.filter(x=>x.kind==='draw').length+1;state.layers.splice(active+1,0,{name:'Layer '+n,kind:'draw',visible:true,paths:[]});active=active+1;changed();};
