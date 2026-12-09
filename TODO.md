@@ -302,6 +302,10 @@ Asked 8 Dec, next in the queue:
       ticked. Export as collection: 5000 px PNG + SVG (+ EPS) per piece on the first colour
       + preview.jpg + collection.json in composed_patterns/collections/collection_NNN.
       Companion cards (Companions button) now have their own star and keep their ground.
+- [x] Layers in My collection (Elena, 9 Dec): one pattern as a layer over another.
+      Done: tick two, press Layer: a new starred pattern, the motifs of one drawn over
+      the other, which keeps its background or drawn companion ground (a companion goes
+      underneath first); Layer again swaps them. Square seamless tiles only.
 - [x] Creative Fabrica pack with many patterns: the first preview (cover) shows only the
       first 6 patterns in its 3 x 2 grid, the second one shows small pictures of all of
       them (Elena, 8 Dec, with 30 patterns selected). To ask: should the cover grid grow
