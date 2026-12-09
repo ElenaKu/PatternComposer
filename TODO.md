@@ -283,7 +283,14 @@ Asked 8 Dec, next in the queue:
 - [x] Editor: replace every copy of the selected motif (Elena, 9 Dec) and zoom.
       Done: tick "All of this motif in the pattern" under Replace with, then a click on a
       motif replaces all of them. Zoom: mouse wheel (at the cursor), − / 100% / + at the
-      top right, keys [ and ]; drag the empty ground to move around.
+      top right, keys [ and ]; drag with Space held or the middle mouse button to move.
+- [x] Editor (Elena, 9 Dec, video "происходит что то не то"): switching mirrors back and
+      forth kept cutting motifs away and left a hole in the middle. Now every switch
+      starts from the pattern as it was before the first mirror, until something is
+      changed in a mirror mode; Off with no changes gives the original back.
+      Frame selection (empty ground, or Shift / Alt anywhere), Shift+click, Ctrl+A,
+      Esc; the buttons, Replace and dragging act on all selected. Undo / Redo buttons,
+      Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z.
 - [x] A viewer of the starred patterns (My collection), written as a part that can later
       run as a separate program: see all of them, pick several, make a Creative Fabrica
       or an Adobe Stock folder from the picked ones; and build a collection from them:
