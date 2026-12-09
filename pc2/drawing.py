@@ -34,6 +34,17 @@ def clean_layers(layers):
         kind = layer.get('kind') if layer.get('kind') in ('motifs', 'ground') else 'draw'
         paths = []
         for p in (layer.get('paths') or [])[:5000] if kind == 'draw' else []:
+            if 'm' in p:                    # a motif stamped on the layer
+                try:
+                    tint = p.get('tint') if HEX.match(str(p.get('tint', ''))) else None
+                    paths.append(dict(m=int(p['m']), x=float(p['x']) % DRAW_T,
+                                      y=float(p['y']) % DRAW_T,
+                                      s=max(0.01, min(1.5, float(p.get('s', 0.2)))),
+                                      a=float(p.get('a', 0)) % 360, f=bool(p.get('f')),
+                                      tint=tint))
+                except (TypeError, ValueError, KeyError):
+                    pass
+                continue
             d = str(p.get('d', ''))
             if not PATH_D.match(d):
                 continue
@@ -55,22 +66,56 @@ def path_markup(p):
     return f'<path d="{p["d"]}" {style}/>'
 
 
-def layer_markup(layer, number):
-    """One drawn layer: every path nine times (seamless), in drawing units."""
-    if not layer['visible'] or not layer['paths']:
-        return ''
-    gid = f'pc_draw{number}'
-    inner = '\n'.join(path_markup(p) for p in layer['paths'])
+def paths_markup(paths, gid):
+    """Strokes nine times (seamless), in drawing units, scaled to the tile."""
+    inner = '\n'.join(path_markup(p) for p in paths)
     k = TILE_PX / DRAW_T
     shifts = ''.join(f'<use xlink:href="#{gid}" transform="translate({dx} {dy})"/>'
                      for dx in (-DRAW_T, 0, DRAW_T) for dy in (-DRAW_T, 0, DRAW_T)
                      if dx or dy)
-    name = re.sub(r'[^\w -]', '', layer['name']) or f'Layer {number}'
-    return (f'<g inkscape:groupmode="layer" inkscape:label="{name}" '
-            f'transform="scale({k:g})"><g id="{gid}">{inner}</g>{shifts}</g>')
+    return f'<g transform="scale({k:g})"><g id="{gid}">{inner}</g>{shifts}</g>'
+
+
+def hex_rgb(value):
+    return [int(value[i:i + 2], 16) for i in (1, 3, 5)]
 
 
 class DrawingMixin:
+    def stamps_markup(self, stamps, prefix, defs):
+        """Motifs stamped on a layer, as the composed motifs are drawn (vectors,
+        every copy that shows across an edge). Their definitions go into defs."""
+        items = [dict(motif=p['m'], x=p['x'] / DRAW_T, y=p['y'] / DRAW_T, size=p['s'],
+                      angle=-p['a'], flip=p['f'], z=i, role='medium',
+                      **(dict(tint=hex_rgb(p['tint'])) if p['tint'] else {}))
+                 for i, p in enumerate(stamps) if p['m'] in self.by_index]
+        if not items:
+            return ''
+        svg = render_svg_result(dict(items=items, background=None), self.by_index,
+                                prefix=prefix)[0]
+        head = '</clipPath>\n'
+        defs.append(svg[svg.index(head) + len(head):svg.index('</defs>')])
+        start = svg.index('clip-path="url(#pc_tile)">\n') + len('clip-path="url(#pc_tile)">\n')
+        return svg[start:svg.rindex('\n</g>')]
+
+    def layer_markup(self, layer, number, defs):
+        """One drawn layer: strokes and stamped motifs in their order."""
+        if not layer['visible'] or not layer['paths']:
+            return ''
+        runs, parts = [], []
+        for p in layer['paths']:
+            stamp = 'm' in p
+            if runs and runs[-1][0] == stamp:
+                runs[-1][1].append(p)
+            else:
+                runs.append((stamp, [p]))
+        for r, (stamp, group) in enumerate(runs):
+            gid = f'pc_draw{number}_{r}'
+            parts.append(self.stamps_markup(group, gid + '_', defs) if stamp
+                         else paths_markup(group, gid))
+        name = re.sub(r'[^\w -]', '', layer['name']) or f'Layer {number}'
+        return (f'<g inkscape:groupmode="layer" inkscape:label="{name}">'
+                + ''.join(parts) + '</g>')
+
     def drawing_svg(self, key, background, layers):
         """The whole drawing as an SVG document (text)."""
         full = self.results[key]
@@ -80,7 +125,7 @@ class DrawingMixin:
             len('<g id="pc_one" clip-path="url(#pc_tile)">\n')
         end = svg.rindex('\n</g>')
         motifs = svg[start:end]
-        parts = []
+        parts, defs = [], []
         if background and HEX.match(background):
             parts.append(f'<rect width="{TILE_PX}" height="{TILE_PX}" fill="{background}"/>')
         for n, layer in enumerate(layers, 1):
@@ -98,8 +143,11 @@ class DrawingMixin:
                     parts.append('<g inkscape:groupmode="layer" inkscape:label="Motifs">'
                                  + motifs + '</g>')
             else:
-                parts.append(layer_markup(layer, n))
+                parts.append(self.layer_markup(layer, n, defs))
         svg = svg[:start] + '\n'.join(p for p in parts if p) + svg[end:]
+        if defs:
+            cut = svg.index('</defs>')
+            svg = svg[:cut] + '\n'.join(defs) + svg[cut:]
         return svg.replace('<svg xmlns=', '<svg xmlns:inkscape='
                            '"http://www.inkscape.org/namespaces/inkscape" xmlns=', 1)
 
