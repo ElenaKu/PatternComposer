@@ -38,7 +38,7 @@ from .layout import assign_roles, role_rank
 from .marks import MarksMixin
 from .mosaic import INNER_OF, score_mosaic, sliver_share, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
-from .sprigs import SPRIG_KINDS, build_sprigs
+from .sprigs import ROSETTE_KINDS, SPRIG_KINDS, build_rosettes, build_sprigs
 from .placed import (BLOCK_LATTICES, build_blocks, build_border, build_medallion,
                      build_placement)
 from .render import png_bytes, render_result
@@ -340,6 +340,10 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
             # one sprig turned four ways, heads meeting in fours (Elena, 8 Dec)
             kinds([(kind, lambda rng, k=kind: build_sprigs(roles, rng, k, scale, rotation))
                    for kind in SPRIG_KINDS], 3)
+        elif style_name == 'rosettes':
+            # four sprigs round a point + single upright sprigs between (Elena, 14 Dec)
+            kinds([(kind, lambda rng, k=kind: build_rosettes(roles, rng, k, scale, rotation))
+                   for kind in ROSETTE_KINDS], 3)
         elif style_name == 'lattice':
             kinds([(kind, lambda rng, k=kind: build_lattice(roles, rng, k, scale, rotation))
                    for kind in LATTICES], CANDIDATES // 4)

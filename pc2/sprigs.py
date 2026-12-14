@@ -113,3 +113,109 @@ def build_sprigs(roles, rng, kind='cross', scale=1.0, rotation='auto'):
     layout.math = dict(rule='sprigs', kind=kind, cells=n, step=round(s, 3),
                        mains=len(mains), size=round(best[0] / s, 2))
     return layout
+
+
+# Rosettes (Elena, 14 Dec, two prints made from one motif each: morning glory
+# sprigs and a lily): copies of one motif turned round a point, stem ends in
+# the middle (curling into one another), heads facing out, a rosette; between
+# the rosettes the same motif stands alone, upright. Rosettes and single
+# motifs take turns like the squares of a checkerboard (a half drop of rosettes).
+#   kind -> (copies in a rosette, direction of the first head from the centre,
+#            extra turn of every head off its spoke = how much the rosette whirls)
+ROSETTE_KINDS = {'four': (4, 45.0, 25.0), 'six': (6, 90.0, 0.0), 'eight': (8, 90.0, 0.0)}
+ROSETTE_TEXT = {'four': 'four copies, heads out on the diagonals, a little whirl',
+                'six': 'six copies, heads out like petals',
+                'eight': 'eight copies overlapping, heads out like petals'}
+
+
+_STEMS = {}
+
+
+def stem_head_angle(motif, flip):
+    """Direction (degrees, counter-clockwise, 0 = right) from the stem end to the
+    head, for rosettes, where a wrong guess turns every copy inside out. The
+    stem end is the thinnest end of the silhouette: of 72 directions, the one
+    whose outermost slab (12 % of the length that way) holds the least paint.
+    Motifs are usually drawn upright, so straight down wins a near tie."""
+    key = (id(motif), flip)
+    if key not in _STEMS:
+        alpha = np.asarray(motif.alpha_thumb, float)
+        if flip:
+            alpha = alpha[:, ::-1]
+        ys, xs = np.nonzero(alpha > 90)
+        if len(xs) < 10:
+            _STEMS[key] = 90.0
+        else:
+            x, y = xs - xs.mean(), ys.mean() - ys          # y up
+            ends = {}
+            for deg in range(0, 360, 5):
+                proj = x * math.cos(math.radians(deg)) + y * math.sin(math.radians(deg))
+                lo, hi = proj.min(), proj.max()
+                ends[deg] = np.count_nonzero(proj > hi - 0.12 * (hi - lo))
+            low = min(ends.values())
+            stem = 270 if ends[270] <= 1.5 * low else min(ends, key=ends.get)
+            _STEMS[key] = float((stem + 180) % 360)
+        _STEMS[(id(motif), 'keep')] = motif             # keep id() from being reused
+    return _STEMS[key]
+
+
+def build_rosettes(roles, rng, kind='four', scale=1.0, rotation='auto'):
+    mains, fillers = main_pools(roles)
+    if not mains:
+        return Layout('rosettes')
+    copies, first, twist = ROSETTE_KINDS[kind]
+    # the rosette is one motif; a second selected motif stands alone between them
+    rose, single = mains[0], mains[1] if len(mains) > 1 else mains[0]
+    n = int(np.clip(2 * round(1.0 / scale), 2, 8))      # cells per side, always even
+    s = 1.0 / n
+    flip = rng.random() < 0.5 if rotation != 'off' else False
+    base_rose, base_single = stem_head_angle(rose, flip), stem_head_angle(single, flip)
+    near = 1.0 / gap_factor()
+    best = None
+    # r: motif centre from the rosette centre, in motif sizes; the smaller r,
+    # the more the copies overlap in the middle (stem ends curl into one another)
+    for r in (0.36, 0.42, 0.30, 0.48):
+        for size in np.arange(0.95, 0.30, -0.03) * s * near:
+            groups = []
+            for i in range(n):
+                for j in range(n):
+                    cx, cy = (i + 0.5) * s, (j + 0.5) * s
+                    if (i + j) % 2:
+                        # single motif, head up
+                        angle = int(round(90.0 - base_single)) % 360
+                        groups.append([(single, cx, cy, size * 0.95, angle)])
+                        continue
+                    group = []
+                    for q in range(copies):
+                        a = first + 360.0 * q / copies
+                        ux, uy = math.cos(math.radians(a)), -math.sin(math.radians(a))
+                        angle = int(round(a + twist - base_rose)) % 360
+                        group.append((rose, (cx + ux * r * size) % 1.0,
+                                      (cy + uy * r * size) % 1.0, size, angle))
+                    groups.append(group)
+            trial = Layout('rosettes')
+            ok = True
+            for group in groups:
+                # copies of one rosette may overlap, rosettes and singles may not
+                if not all(trial.fits(m.mask(max(3, round(sz * GRID)), angle, flip, 1), x, y)
+                           for m, x, y, sz, angle in group):
+                    ok = False
+                    break
+                for k, (m, x, y, sz, angle) in enumerate(group):
+                    trial.add(m, 'medium', x, y, sz, angle, flip, 1, z=float(k))
+            if ok:
+                if best is None or size > best[0]:
+                    best = (size, trial, r)
+                break
+    if best is None:
+        return Layout('rosettes')
+    layout = best[1]
+    if fillers:
+        # small accents at the cell corners, where two rosettes and two singles meet
+        points = [(i * s, j * s) for i in range(n) for j in range(n)]
+        add_accents(layout, fillers, points, s, rng.randrange(len(fillers)),
+                    sizes=(0.26, 0.20, 0.16))
+    layout.math = dict(rule='rosettes', kind=kind, cells=n, step=round(s, 3),
+                       size=round(best[0] / s, 2), r=best[2],
+                       motifs=1 if single is rose else 2)
+    return layout
