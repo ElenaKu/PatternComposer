@@ -4,7 +4,7 @@
 from collections import Counter
 
 from .defects import describe_defects
-from .sprigs import SPRIG_TEXT
+from .sprigs import ROSETTE_TEXT, SPRIG_TEXT
 from .config import (KALEIDO, KALEIDO_TEXT, KIND_LABELS, LAYOUTS, R2, STYLES, WALLPAPER,
                      WALLPAPER_TEXT)
 from .score import MOSAIC_WEIGHTS, WEIGHTS
@@ -147,6 +147,12 @@ def _placement(result):
         return (f"Sprigs: {SPRIG_TEXT[math_['kind']]}; quarter-turns (p4) on "
                 f"{math_['cells']} x {math_['cells']} cells, every motif "
                 f"{math_['size']:.2f} of a cell, nothing cut")
+    if rule == 'rosettes':
+        return (f"Rosettes: one motif turned round a point, stem ends in the middle, "
+                f"{ROSETTE_TEXT[math_['kind']]}; a single upright "
+                + ('copy' if math_['motifs'] == 1 else 'second motif')
+                + f" between them, checkerboard of {math_['cells']} x {math_['cells']} cells, "
+                f"motif {math_['size']:.2f} of a cell")
     if rule == 'framework':
         return (f"Framework: {math_['kind']}, {math_['m']} across; one motif in each of "
                 f"{math_['cells']} cells" + (f", {math_['accents']} accents on the crossings"
