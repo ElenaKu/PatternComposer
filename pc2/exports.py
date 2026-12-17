@@ -133,10 +133,25 @@ Creative Fabrica / Adobe Stock sets."""
             folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
         cf_contents(swatches, colors, motifs, len(keys), formats, len(motifs)).save(
             folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
-        # the same as preview 1 for every background on its own (and the transparent
-        # ones on the checkerboard), named like the files in the ZIP
-        for name, swatch in named:
-            cf_cover([swatch], colors, 'SEAMLESS PATTERN PACK', formats).save(
+        # the same as preview 1 for every background: the main pattern and its
+        # companions made on that background (Elena, 17 Dec); without companions the
+        # pattern fills the picture. Transparent ones on the checkerboard. Named like
+        # the files in the ZIP; a companion has no preview of its own.
+        for i, (name, swatch) in enumerate(named):
+            key = keys[i] if i < len(keys) else None
+            if key is not None and self.results[key].get('companion'):
+                continue
+            group = [swatch]
+            if key is not None:
+                main = self.results[key]
+                own = [j for j, k in enumerate(keys) if self.results[k].get('companion')
+                       and self.results[k].get('base') == key]
+                if not own:     # starred companions (My collection): the same ground
+                    own = [j for j, k in enumerate(keys) if self.results[k].get('companion')
+                           and not self.results[k].get('base') in keys
+                           and tuple(self.results[k]['background']) == tuple(main['background'])]
+                group += [named[j][1] for j in own]
+            cf_cover(group, colors, 'SEAMLESS PATTERN PACK', formats, keep_order=True).save(
                 folder / f'{name}_preview.jpg', quality=92, dpi=(300, 300))
         if job is not None:
             job.step()

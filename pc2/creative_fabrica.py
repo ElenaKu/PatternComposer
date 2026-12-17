@@ -218,7 +218,7 @@ def varied(swatches, count):
     return [swatches[i] for i in sorted(chosen)]
 
 
-def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
+def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW, keep_order=False):
     """Preview 1: the patterns in a 3 x 2 grid, a white band with the title, a round badge
     with the file formats."""
     width, height = size
@@ -229,7 +229,10 @@ def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
         canvas.paste(repeated(swatches[0], size, width // 2).convert('RGBA'), (0, 0))
         return cover_band(canvas, colors, title, formats)
     cols, rows = 3, 2
-    swatches = varied(swatches, cols * rows)
+    if keep_order:  # one background: the main pattern first, then its companions
+        swatches = swatches[:cols * rows]
+    else:
+        swatches = varied(swatches, cols * rows)
     cell = (width // cols, height // rows)
     for i in range(cols * rows):
         tile = swatches[i % len(swatches)]
