@@ -8,6 +8,9 @@ h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05e
 .thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .t{aspect-ratio:1;border:2px solid transparent;border-radius:8px;background:#f1eee8 center/82% no-repeat;cursor:pointer;position:relative}
 .t.on{border-color:#c2552d;background-color:#fbe9e1}
+.t.wait::after{content:'';position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px;border:2px solid #d8d1c5;border-top-color:#c2552d;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#motload{display:flex;align-items:center;gap:8px;color:#7a7266;padding:10px 2px}#motload i{width:16px;height:16px;border:2px solid #d8d1c5;border-top-color:#c2552d;border-radius:50%;animation:spin .8s linear infinite}
 .mode{position:absolute;right:2px;top:2px;min-width:22px;padding:0 4px;border-radius:6px;background:#fffc;color:#b5ad9f;font-size:12px;line-height:18px;text-align:center;opacity:0}
 .t:hover .mode,.mode.set{opacity:1}.mode.set{background:#26221d;color:#fff}
 .t.auto{outline:2px dashed #c2552d;outline-offset:-2px}
@@ -183,16 +186,24 @@ function refresh(){$('#layerrow').style.display=[...picked].some(i=>layered.has(
  $('#go').textContent=$('#cards').children.length?'More':'Compose';}
 // thumbnails load when they scroll into view: a large folder does not fill the
 // browser's few connections, so the result previews never wait behind them
-const thumbSeen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const d=e.target;
- d.style.backgroundImage='url('+d.dataset.thumb+')';thumbSeen.unobserve(d);}}),{rootMargin:'300px'});
-fetch('/api/motifs').then(r=>r.json()).then(list=>{const groups={};
+// a thumbnail being drawn shows a small spinner until its picture has arrived
+const thumbSeen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const d=e.target;thumbSeen.unobserve(d);
+ const img=new Image();img.onload=()=>{d.style.backgroundImage='url('+d.dataset.thumb+')';d.classList.remove('wait');};
+ img.onerror=()=>d.classList.remove('wait');img.src=d.dataset.thumb;}}),{rootMargin:'300px'});
+// while the folder is read (slow on Google Drive) the list says so, with how far it got
+const motLoad=document.createElement('div');motLoad.id='motload';motLoad.innerHTML='<i></i><span>Loading motifs\u2026</span>';$('#gallery').append(motLoad);
+let motLoaded=false;const motPoll=()=>{if(motLoaded)return;fetch('/api/motifs_progress').then(r=>r.json()).then(p=>{
+ if(!motLoaded&&p.total)motLoad.lastChild.textContent='Loading motifs\u2026 '+p.done+' of '+p.total;setTimeout(motPoll,500);}).catch(()=>{});};
+if(!SITE)setTimeout(motPoll,400);
+fetch('/api/motifs').then(r=>r.json()).catch(e=>{motLoaded=true;motLoad.lastChild.textContent='Motifs could not be loaded: '+e.message;motLoad.firstChild.remove();throw e;}).then(list=>{const groups={};motLoaded=true;motLoad.remove();
+ if(!SITE&&!list.length)status('No motifs in this folder: choose another one (folder line at the top).',true);
  if(SITE&&!list.length)status('Upload your motifs (SVG or PNG with a transparent background), pick some, choose a layout, press Compose.');
  list.forEach(m=>{if(m.layered)layered.add(m.id);});
  list.forEach(m=>(groups[m.group]=groups[m.group]||[]).push(m));
  for(const g in groups){const h=document.createElement('h3');h.textContent=(g||'motifs')+' ('+groups[g].length+')';
   const box=document.createElement('div');box.className='thumbs';
   groups[g].forEach(m=>{const d=document.createElement('div');d.className='t';d.title=m.name;d.dataset.id=m.id;names[m.id]=m.name;
-   d.dataset.thumb='/thumb/'+m.id;thumbSeen.observe(d);
+   d.dataset.thumb='/thumb/'+m.id;d.classList.add('wait');thumbSeen.observe(d);
    const b=document.createElement('span');b.className='mode';showMode(b,m.mode);d.append(b);
    const z=document.createElement('span');z.className='msize';z.innerHTML='<i>\u2212</i><b></b><i>+</i>';showSize(z,m.size||1);d.append(z);
    const resize=async step=>{const i=SIZES.indexOf(+z.dataset.v),next=SIZES[Math.max(0,Math.min(SIZES.length-1,(i<0?3:i)+step))];
