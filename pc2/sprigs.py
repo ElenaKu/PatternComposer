@@ -123,9 +123,24 @@ def build_sprigs(roles, rng, kind='cross', scale=1.0, rotation='auto'):
 #   kind -> (copies in a rosette, direction of the first head from the centre,
 #            extra turn of every head off its spoke = how much the rosette whirls)
 ROSETTE_KINDS = {'four': (4, 45.0, 25.0), 'six': (6, 90.0, 0.0), 'eight': (8, 90.0, 0.0)}
-ROSETTE_TEXT = {'four': 'four copies, heads out on the diagonals, a little whirl',
-                'six': 'six copies, heads out like petals',
-                'eight': 'eight copies overlapping, heads out like petals'}
+ROSETTE_TEXT = {'four': 'four copies on the diagonals, a little whirl',
+                'six': 'six copies like petals',
+                'eight': 'eight copies overlapping, like petals'}
+# Which end of the motif faces the middle (Elena, 17 Dec: not always the stem).
+#   facing -> (turn of the head off its spoke for every copy (a list: copies take
+#              turns), distances of the motif centre from the rosette centre to try,
+#              in motif sizes)
+ROSETTE_FACINGS = {
+    'out': ((0.0,), (0.36, 0.42, 0.30, 0.48)),           # stems in, heads out
+    'in': ((180.0,), (0.46, 0.54, 0.40, 0.62)),          # heads in, stems out
+    'side': ((90.0,), (0.50, 0.60, 0.44, 0.70)),         # lying round the ring, a wreath
+    'mixed': ((0.0, 180.0), (0.42, 0.50, 0.36, 0.58)),   # stem in, head in, by turns
+}
+FACING_TEXT = {'out': 'stem ends in the middle, heads out',
+               'in': 'heads in the middle, stems out',
+               'side': 'lying sideways round the middle like a wreath',
+               'mixed': 'every other copy turned head in'}
+FACING_LABELS = {'out': '', 'in': 'heads in', 'side': 'wreath', 'mixed': 'in-out'}
 
 
 _STEMS = {}
@@ -159,11 +174,14 @@ def stem_head_angle(motif, flip):
     return _STEMS[key]
 
 
-def build_rosettes(roles, rng, kind='four', scale=1.0, rotation='auto'):
+def build_rosettes(roles, rng, kind='four', scale=1.0, rotation='auto', facing='out'):
     mains, fillers = main_pools(roles)
     if not mains:
         return Layout('rosettes')
     copies, first, twist = ROSETTE_KINDS[kind]
+    turns, radii = ROSETTE_FACINGS[facing]
+    if facing == 'side' and rng.random() < 0.5:
+        turns = (-90.0,)                                 # the wreath runs the other way
     # the rosette is one motif; a second selected motif stands alone between them
     rose, single = mains[0], mains[1] if len(mains) > 1 else mains[0]
     n = int(np.clip(2 * round(1.0 / scale), 2, 8))      # cells per side, always even
@@ -174,7 +192,7 @@ def build_rosettes(roles, rng, kind='four', scale=1.0, rotation='auto'):
     best = None
     # r: motif centre from the rosette centre, in motif sizes; the smaller r,
     # the more the copies overlap in the middle (stem ends curl into one another)
-    for r in (0.36, 0.42, 0.30, 0.48):
+    for r in radii:
         for size in np.arange(0.95, 0.30, -0.03) * s * near:
             groups = []
             for i in range(n):
@@ -189,7 +207,8 @@ def build_rosettes(roles, rng, kind='four', scale=1.0, rotation='auto'):
                     for q in range(copies):
                         a = first + 360.0 * q / copies
                         ux, uy = math.cos(math.radians(a)), -math.sin(math.radians(a))
-                        angle = int(round(a + twist - base_rose)) % 360
+                        turn = turns[q % len(turns)]
+                        angle = int(round(a + twist + turn - base_rose)) % 360
                         group.append((rose, (cx + ux * r * size) % 1.0,
                                       (cy + uy * r * size) % 1.0, size, angle))
                     groups.append(group)
@@ -215,7 +234,7 @@ def build_rosettes(roles, rng, kind='four', scale=1.0, rotation='auto'):
         points = [(i * s, j * s) for i in range(n) for j in range(n)]
         add_accents(layout, fillers, points, s, rng.randrange(len(fillers)),
                     sizes=(0.26, 0.20, 0.16))
-    layout.math = dict(rule='rosettes', kind=kind, cells=n, step=round(s, 3),
+    layout.math = dict(rule='rosettes', kind=kind, facing=facing, cells=n, step=round(s, 3),
                        size=round(best[0] / s, 2), r=best[2],
                        motifs=1 if single is rose else 2)
     return layout
