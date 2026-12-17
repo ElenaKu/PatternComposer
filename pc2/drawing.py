@@ -154,6 +154,8 @@ class DrawingMixin:
         if defs:
             cut = svg.index('</defs>')
             svg = svg[:cut] + '\n'.join(defs) + svg[cut:]
+        if 'xmlns:inkscape=' in svg[:svg.index('>', svg.index('<svg'))]:
+            return svg                  # a merge of layers names it already
         return svg.replace('<svg xmlns=', '<svg xmlns:inkscape='
                            '"http://www.inkscape.org/namespaces/inkscape" xmlns=', 1)
 

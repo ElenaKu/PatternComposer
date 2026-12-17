@@ -816,3 +816,43 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
                                ink=self.results[cache[rgb]].get('ink', '') if lines else None))
         return dict(variants=output, repeat=base.get('repeat', 'xy'),
                     marked=base.get('mark_id') in self.marked_ids())
+
+    def merge(self, keys, names=None):
+        """Several patterns as one: each a layer, the first at the bottom (its
+        ground stays the ground), the others over it without their grounds."""
+        from .render import ground_only
+        keys = [str(k) for k in keys]
+        if len(keys) < 2:
+            raise ValueError('Pick at least two patterns to merge.')
+        names = [str(n) for n in (names or [])][:len(keys)]
+        layers = []
+        for i, key in enumerate(keys):
+            result = self.results[key]
+            name = names[i] if i < len(names) else key
+            if result.get('tiling') or result.get('picture'):
+                raise ValueError(f'{name}: a mosaic cannot be a layer.')
+            if i and ground_only(result):
+                raise ValueError(f'{name} is all ground and would cover the layers under it: '
+                                 'it can only be the first (bottom) layer.')
+            layer = dict(result)
+            for k in ('preview', 'file_name', 'suggested', 'variant_keys', 'colorway_turn',
+                      'mark_id', 'stem_name', 'defects', 'reference'):
+                layer.pop(k, None)
+            layers.append(layer)
+        repeats = {layer.get('repeat', 'xy') for layer in layers}
+        motifs = list(dict.fromkeys(i for layer in layers for i in layer.get('motifs') or
+                                    (it['motif'] for it in layer['items'])))
+        background = layers[0].get('background')
+        result = dict(style='layers', layers=layers, layer_names=names, items=[],
+                      motifs=motifs, background=tuple(background)
+                      if isinstance(background, (tuple, list)) else None,
+                      repeat='none' if 'none' in repeats else 'x' if 'x' in repeats else 'xy',
+                      score=layers[-1].get('score', 0), detail={}, kind=None)
+        self.preview(result)
+        self.counter += 1
+        key = f'{keys[-1]}-ly{self.counter}'
+        self.results[key] = result
+        bg = result['background']
+        return dict(id=key, label='layers: ' + ' + '.join(names or keys),
+                    hex='#%02x%02x%02x' % tuple(int(v) for v in bg) if bg else '',
+                    colorway=True, repeat=result['repeat'])

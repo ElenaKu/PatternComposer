@@ -209,7 +209,50 @@ def png_bytes(image, **options):
     return buffer.getvalue()
 
 
+def ground_only(result):
+    """A drawn geometric coordinate with no motifs: all ground, nothing to lift off."""
+    return bool(result.get('geo')) and not result.get('items')
+
+
+def bottom_kept(result):
+    """Is the first layer of a merge drawn whole, with its own ground (its mesh,
+    drawn coordinate...)? Yes while the merge keeps that ground's colour."""
+    first, background = result['layers'][0], result.get('background')
+    if ground_only(first):
+        return True
+    own = first.get('background')
+    return background is not None and own is not None and not isinstance(own, Image.Image) \
+        and tuple(own) == tuple(background)
+
+
+def without_ground(result):
+    """The same pattern with its ground taken away (a layer of a merge)."""
+    if result.get('vector_ground'):
+        return dict(result, ground_hex='none')
+    return dict(result, background=None, mesh=None, geo=None, mosaic_ground=None)
+
+
+def render_layers(result, motifs_by_index, width):
+    """A merge: the background colour, then every layer without its own ground,
+    the first at the bottom (see bottom_kept)."""
+    layers, background = result['layers'], result.get('background')
+    if bottom_kept(result):
+        canvas = render_result(layers[0], motifs_by_index, width).convert('RGBA')
+        layers = layers[1:]
+    else:
+        canvas = Image.new('RGBA', (width, width),
+                           tuple(background) + (255,) if background else (0, 0, 0, 0))
+    for layer in layers:
+        image = render_result(without_ground(layer), motifs_by_index, width).convert('RGBA')
+        if image.size != canvas.size:
+            image = image.resize(canvas.size, Image.LANCZOS)
+        canvas.alpha_composite(image)
+    return canvas if background is None and not bottom_kept(result) else canvas.convert('RGB')
+
+
 def render_result(result, motifs_by_index, width):
+    if result.get('layers'):            # several patterns merged, one over another
+        return render_layers(result, motifs_by_index, width)
     if result.get('vector_ground'):     # a drawn companion (pc2/companions.py)
         from .companions import render_ground
         ground = render_ground(result['vector_ground'], result['ground_hex'], width)

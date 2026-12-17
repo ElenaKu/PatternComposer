@@ -322,6 +322,7 @@ ROUTES = {
     '/api/colorway_from_picture': lambda c, d: dict(palettes=swatch_palettes(
         d['picture'], d.get('name') or 'picture')),
     '/api/companions': lambda c, d: c.companions(str(d['id'])),
+    '/api/merge': lambda c, d: c.merge(str_ids(d), d.get('names')),
     '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
                                                             d.get('layers'))),
