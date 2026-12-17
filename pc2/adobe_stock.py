@@ -298,6 +298,73 @@ def lab_to_rgb_safe(lab):
     return tuple(int(min(255, max(0, round(gamma(c) * 255)))) for c in (r, g, bl))
 
 
+def xml_text(text):
+    return (str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+            .replace('"', '&quot;'))
+
+
+def stock_xmp(title, keywords):
+    """An XMP packet (UTF-8) with the title and the keywords, as Illustrator and
+    exiftool write it: Adobe Stock reads them when the file is uploaded."""
+    alt = f'<rdf:Alt><rdf:li xml:lang="x-default">{xml_text(title)}</rdf:li></rdf:Alt>'
+    bag = ''.join(f'<rdf:li>{xml_text(k)}</rdf:li>' for k in keywords)
+    return ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+            '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
+            f'<dc:title>{alt}</dc:title>\n<dc:description>{alt}</dc:description>\n'
+            f'<dc:subject><rdf:Bag>{bag}</rdf:Bag></dc:subject>\n'
+            '</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n'
+            + (' ' * 99 + '\n') * 10 + '<?xpacket end="w"?>').encode('utf-8')
+
+
+def eps_with_metadata(eps, title, keywords):
+    """The EPS with the title and keywords inside it (an XMP packet after the prolog,
+    wrapped so that PostScript reads it as data), so the one EPS file is the whole
+    Adobe Stock upload: no JPEG or CSV next to it."""
+    packet = stock_xmp(title, keywords)
+    code = (b'%begin_xml_code\n'
+            b'/pdfmark where {pop true} {false} ifelse\n'
+            b'/currentdistillerparams where {pop currentdistillerparams\n'
+            b'/CoreDistVersion get 5000 ge } {false} ifelse\n'
+            b'and not {userdict /pdfmark /cleartomark load put} if\n'
+            b'[/NamespacePush pdfmark\n'
+            b'[/_objdef {pc_metadata_stream} /type /stream /OBJ pdfmark\n'
+            b'[{pc_metadata_stream} 2 dict begin /Type /Metadata def\n'
+            b'  /Subtype /XML def currentdict end /PUT pdfmark\n'
+            + f'/MetadataString {len(packet)} string def\n'.encode() +
+            b'/TempString 100 string def\n'
+            b'/ConsumeMetadata {\n'
+            b'currentfile TempString readline pop pop\n'
+            b'currentfile MetadataString readstring pop pop\n'
+            b'} bind def\n'
+            b'ConsumeMetadata\n'
+            + f'%begin_xml_packet: {len(packet)}\n'.encode() + packet +
+            b'\n%end_xml_packet\n'
+            b'[{pc_metadata_stream} MetadataString /PUT pdfmark\n'
+            b'[/Document 1 dict begin\n'
+            b'  /Metadata {pc_metadata_stream} def currentdict end /BDC pdfmark\n'
+            b'[/NamespacePop pdfmark\n'
+            b'%end_xml_code\n')
+    ascii_title = title.encode('ascii', 'replace').decode().replace('\n', ' ')
+    eps = re.sub(rb'^%%Title:[^\n]*\n', b'', eps, count=1, flags=re.M)
+    end = eps.index(b'%%EndComments')
+    eps = (eps[:end] + f'%%Title: {ascii_title}\n'.encode() + b'%ADO_ContainsXMP: MainFirst\n'
+           + eps[end:])
+    prolog = eps.find(b'%%EndProlog')
+    at = eps.index(b'\n', prolog if prolog >= 0 else eps.index(b'%%EndComments')) + 1
+    return eps[:at] + code + eps[at:]
+
+
+def svg_with_metadata(svg, title, keywords):
+    """The SVG with a <title> and the same XMP (dc:title, dc:subject) in <metadata>."""
+    xmp = stock_xmp(title, keywords).decode('utf-8')
+    rdf = xmp[xmp.index('<rdf:RDF'):xmp.index('</rdf:RDF>') + 10]
+    at = svg.index('>', svg.index('<svg')) + 1
+    return (svg[:at] + f'\n<title>{xml_text(title)}</title>\n<metadata>{rdf}</metadata>'
+            + svg[at:])
+
+
 def write_stock_csv(path, filename, title, keywords):
     """Adobe Stock CSV upload (Filename, Title, Keywords, Category, Releases), UTF-8:
     one row per set; a row for the same file name is replaced."""

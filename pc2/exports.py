@@ -6,15 +6,22 @@ import zipfile
 
 from PIL import Image
 
-from .adobe_stock import (STOCK_COUNT, stock_eps, stock_layout, stock_metadata,
-    stock_shadow_svg, stock_tile, write_stock_csv)
+from .adobe_stock import (STOCK_COUNT, eps_with_metadata, stock_eps, stock_layout,
+    stock_metadata, stock_shadow_svg, stock_tile, svg_with_metadata, write_stock_csv)
 from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
 from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
-    motif_files, numbered_folder, shadowed, svg_to_eps)
+    motif_files, numbered_folder, svg_to_eps)
 from .hero_collection import collection_board
 from .jobs import parallel
 from .render import png_bytes, render_result, render_scaled, scale_suffix
 from .svg_export import SVG_NS, XLINK_NS, render_svg_result
+
+
+def next_stock_name(out):
+    """pattern_NNN: the next number after every pattern_NNN file or folder in out."""
+    taken = [int(m.group(1)) for m in (re.fullmatch(r'pattern_(\d+)(?:\.\w+)?', p.name, re.I)
+                                       for p in out.iterdir()) if m]
+    return f'pattern_{max(taken, default=0) + 1:03d}'
 
 
 class ExportsMixin:
@@ -115,10 +122,12 @@ Creative Fabrica / Adobe Stock sets."""
         return str(folder)
 
     def adobe_stock(self, ids, job=None):
-        """An Adobe Stock pattern set: every background tile side by side (or in a
-        grid) on one white artboard with soft shadows and no text, as an EPS (vector,
-        via Inkscape) + a JPEG of the same picture, and a row in adobe_stock.csv
-        (bulk metadata: title and keywords made from the pattern)."""
+        """An Adobe Stock pattern set as ONE file: every background tile side by side
+        (or in a grid) on one white artboard with soft shadows and no text, as an EPS
+        (vector, via Inkscape; SVG without Inkscape) with the title and keywords
+        inside it (XMP), saved as composed_patterns/adobe_stock/pattern_NNN.eps.
+        Adobe Stock makes its own preview, so no JPEG; adobe_stock.csv keeps the
+        same title and keywords as a spare (CSV upload)."""
         with self.lock:
             keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
             if not keys:
@@ -128,79 +137,74 @@ Creative Fabrica / Adobe Stock sets."""
             base = self.results.get(first.get('base'), first)
             out = self.root / OUTPUT_DIR / 'adobe_stock'
             out.mkdir(parents=True, exist_ok=True)
-            folder = numbered_folder(out)
+            inkscape = find_inkscape()
+            stem = next_stock_name(out)
+            path = out / (stem + ('.eps' if inkscape else '.svg'))
+            path.touch()                # taken: a second set at once gets the next number
             results = [self.results[k] for k in keys]
             motifs = [self.by_index[m] for m in dict.fromkeys(base['motifs'])]
             for m in motifs:
                 m.load()
-        stem = folder.name
         started = time.time()
-        tile, places, size = stock_layout(len(results))
-        if job is not None:
-            job.total = 2 * len(results) + 1
-        inkscape = find_inkscape()
-        # vector: every tile as a group (ids made unique per tile). For the EPS
-        # every vector motif is drawn ONCE as a PostScript procedure and each copy
-        # just calls it, so the file stays small (Inkscape alone writes every copy
-        # out in full: hundreds of MB for detailed line art)
-        parts, rasters, copies = [], 0, []
+        try:
+            tile, places, size = stock_layout(len(results))
+            title, keywords, ai = stock_metadata(base, motifs, [r['background'] for r in results])
+            if job is not None:
+                job.total = len(results) + 1
+            # vector: every tile as a group (ids made unique per tile). For the EPS
+            # every vector motif is drawn ONCE as a PostScript procedure and each copy
+            # just calls it, so the file stays small (Inkscape alone writes every copy
+            # out in full: hundreds of MB for detailed line art)
+            parts, rasters, copies = [], 0, []
 
-        def vector(entry):
-            i, (result, (x, y)) = entry
-            svg = render_svg_result(result, self.by_index, CF_PX)[0]
-            group, uses, unit = stock_tile(svg, f't{i}_', x, y, tile, self.by_index,
-                                           keep_uses=not inkscape)
-            return svg.count('<image'), stock_shadow_svg(x, y, tile) + group, \
-                ((x, y, tile), uses)
-        for count, part, copy in parallel(vector, list(enumerate(zip(results, places), 1)),
-                                          job):
-            rasters += count
-            parts.append(part)
-            copies.append(copy)
-        w, h = size
-        svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
-               f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
-               f'width="{w}pt" height="{h}pt" viewBox="0 0 {w} {h}">\n'
-               f'<rect width="{w}" height="{h}" fill="#ffffff"/>\n' + '\n'.join(parts)
-               + '\n</svg>\n')
-        notes = []
-        if inkscape:
-            eps = stock_eps(inkscape, svg, h, copies, self.by_index)
-            (folder / f'{stem}.eps').write_bytes(eps)
-            print(f'  Adobe Stock EPS {len(eps) / 2 ** 20:.1f} MB ({time.time() - started:.0f}s)')
-            if len(eps) > 45 * 2 ** 20:
-                notes.append(f'EPS is {len(eps) / 2 ** 20:.0f} MB, Adobe Stock takes 45 MB'
-                             ' at most: use fewer backgrounds or simpler motifs')
-        else:
-            (folder / f'{stem}.svg').write_text(svg, encoding='utf-8')
-            notes.append('no EPS: install Inkscape from inkscape.org and restart; the SVG'
-                         ' is saved instead (Adobe Stock takes SVG too)')
-        if rasters:
-            notes.append('the vector file has embedded pictures (PNG motifs, Mesh or Mosaic):'
-                         ' Adobe Stock rejects vectors with rasters, use SVG motifs and plain'
-                         ' backgrounds')
-        # the same picture as a JPEG (sRGB)
-        canvas = Image.new('RGBA', size, (255, 255, 255, 255))
-
-        def picture(result):
-            image = render_result(result, self.by_index, tile).convert('RGB')
-            if image.size != (tile, tile):
-                image = image.resize((tile, tile), Image.LANCZOS)
-            return image
-        for image, (x, y) in zip(parallel(picture, results, job), places):
-            shadowed(canvas, image, (x, y), blur=round(tile * 0.025), offset=round(tile * 0.015))
-        canvas.convert('RGB').save(folder / f'{stem}.jpg', quality=92, dpi=(300, 300))
-        # metadata: one row per set in adobe_stock.csv (the Adobe Stock CSV upload)
-        title, keywords, ai = stock_metadata(base, motifs, [r['background'] for r in results])
-        filename = f'{stem}.eps' if inkscape else f'{stem}.svg'
-        with self.lock:                 # one file shared by every set
-            write_stock_csv(out / 'adobe_stock.csv', filename, title, keywords)
-        if job is not None:
-            job.step()
-        print(f'  saved Adobe Stock set {folder} in {time.time() - started:.0f}s')
-        note = '; '.join(notes)
-        return dict(path=str(folder), title=title, ai=ai,
-                    note=note)
+            def vector(entry):
+                i, (result, (x, y)) = entry
+                svg = render_svg_result(result, self.by_index, CF_PX)[0]
+                group, uses, unit = stock_tile(svg, f't{i}_', x, y, tile, self.by_index,
+                                               keep_uses=not inkscape)
+                return svg.count('<image'), stock_shadow_svg(x, y, tile) + group, \
+                    ((x, y, tile), uses)
+            for count, part, copy in parallel(vector, list(enumerate(zip(results, places), 1)),
+                                              job):
+                rasters += count
+                parts.append(part)
+                copies.append(copy)
+            w, h = size
+            svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+                   f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
+                   f'width="{w}pt" height="{h}pt" viewBox="0 0 {w} {h}">\n'
+                   f'<rect width="{w}" height="{h}" fill="#ffffff"/>\n' + '\n'.join(parts)
+                   + '\n</svg>\n')
+            notes = []
+            if inkscape:
+                eps = eps_with_metadata(stock_eps(inkscape, svg, h, copies, self.by_index),
+                                        title, keywords)
+                path.write_bytes(eps)
+                print(f'  Adobe Stock EPS {len(eps) / 2 ** 20:.1f} MB ({time.time() - started:.0f}s)')
+                if len(eps) > 45 * 2 ** 20:
+                    notes.append(f'EPS is {len(eps) / 2 ** 20:.0f} MB, Adobe Stock takes 45 MB'
+                                 ' at most: use fewer backgrounds or simpler motifs')
+            else:
+                path.write_text(svg_with_metadata(svg, title, keywords), encoding='utf-8')
+                notes.append('no EPS: install Inkscape from inkscape.org and restart; the SVG'
+                             ' is saved instead (Adobe Stock takes SVG too)')
+            if rasters:
+                notes.append('the vector file has embedded pictures (PNG motifs, Mesh or Mosaic):'
+                             ' Adobe Stock rejects vectors with rasters, use SVG motifs and plain'
+                             ' backgrounds')
+            # the title and keywords are inside the file; the CSV row is a spare
+            with self.lock:                 # one file shared by every set
+                write_stock_csv(out / 'adobe_stock.csv', path.name, title, keywords)
+            if job is not None:
+                job.step()
+            print(f'  saved Adobe Stock set {path} in {time.time() - started:.0f}s')
+            note = '; '.join(notes)
+            return dict(path=str(path), title=title, ai=ai,
+                        note=note)
+        except BaseException:
+            if path.is_file() and not path.stat().st_size:
+                path.unlink()          # free the number taken above
+            raise
 
     def save_collection(self, key, only=None):
         """Every piece as a 4096 px tile (PNG + SVG) + the collection board + palette.
