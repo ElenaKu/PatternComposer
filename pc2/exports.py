@@ -10,7 +10,7 @@ from .adobe_stock import (STOCK_COUNT, eps_with_metadata, stock_eps, stock_layou
     stock_metadata, stock_shadow_svg, stock_tile, svg_with_metadata, write_stock_csv)
 from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
 from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
-    motif_files, numbered_folder, svg_to_eps)
+    motif_files, numbered_folder, shadowed, svg_to_eps)
 from .hero_collection import collection_board
 from .jobs import parallel
 from .render import png_bytes, render_result, render_scaled, scale_suffix
@@ -132,8 +132,9 @@ Creative Fabrica / Adobe Stock sets."""
         (or in a grid) on one white artboard with soft shadows and no text, as an EPS
         (vector, via Inkscape; SVG without Inkscape) with the title and keywords
         inside it (XMP), saved as composed_patterns/adobe_stock/pattern_NNN.eps.
-        Adobe Stock makes its own preview, so no JPEG; adobe_stock.csv keeps the
-        same title and keywords as a spare (CSV upload)."""
+        A JPEG preview of the same picture goes to adobe_stock/previews/ (for you,
+        not for the upload); adobe_stock.csv keeps the same title and keywords as a
+        spare (CSV upload)."""
         with self.lock:
             keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
             if not keys:
@@ -156,7 +157,7 @@ Creative Fabrica / Adobe Stock sets."""
             tile, places, size = stock_layout(len(results))
             title, keywords, ai = stock_metadata(base, motifs, [r['background'] for r in results])
             if job is not None:
-                job.total = len(results) + 1
+                job.total = 2 * len(results) + 1
             # vector: every tile as a group (ids made unique per tile). For the EPS
             # every vector motif is drawn ONCE as a PostScript procedure and each copy
             # just calls it, so the file stays small (Inkscape alone writes every copy
@@ -198,6 +199,21 @@ Creative Fabrica / Adobe Stock sets."""
                 notes.append('the vector file has embedded pictures (PNG motifs, Mesh or Mosaic):'
                              ' Adobe Stock rejects vectors with rasters, use SVG motifs and plain'
                              ' backgrounds')
+            # a JPEG preview of the same picture (sRGB), apart from the upload file
+            canvas = Image.new('RGBA', size, (255, 255, 255, 255))
+
+            def picture(result):
+                image = render_result(result, self.by_index, tile).convert('RGB')
+                if image.size != (tile, tile):
+                    image = image.resize((tile, tile), Image.LANCZOS)
+                return image
+            for image, (x, y) in zip(parallel(picture, results, job), places):
+                shadowed(canvas, image, (x, y), blur=round(tile * 0.025),
+                         offset=round(tile * 0.015))
+            previews = out / 'previews'
+            previews.mkdir(exist_ok=True)
+            preview = previews / f'{stem}.jpg'
+            canvas.convert('RGB').save(preview, quality=92, dpi=(300, 300))
             # the title and keywords are inside the file; the CSV row is a spare
             with self.lock:                 # one file shared by every set
                 write_stock_csv(out / 'adobe_stock.csv', path.name, title, keywords)
@@ -205,7 +221,7 @@ Creative Fabrica / Adobe Stock sets."""
                 job.step()
             print(f'  saved Adobe Stock set {path} in {time.time() - started:.0f}s')
             note = '; '.join(notes)
-            return dict(path=str(path), title=title, ai=ai,
+            return dict(path=str(path), preview=str(preview), title=title, ai=ai,
                         note=note)
         except BaseException:
             if path.is_file() and not path.stat().st_size:
