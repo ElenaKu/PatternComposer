@@ -436,9 +436,18 @@ def make_handler(visitors):
                                                                'application/octet-stream')
                         self.send(path.read_bytes(), kind, filename=path.name)
                 elif self.path == '/api/motifs':
-                    self.send([dict(id=m.index, name=m.name, group=m.group, mode=m.mode,
-                                    size=m.size, layered=m.layered)
-                               for m in composer.motifs])
+                    # each SVG is read once here (layers): slow on a cloud drive, so the
+                    # page asks /api/motifs_progress meanwhile and shows "12 of 80"
+                    listing, total = [], len(composer.motifs)
+                    composer.listing = (0, total)
+                    for m in composer.motifs:
+                        listing.append(dict(id=m.index, name=m.name, group=m.group,
+                                            mode=m.mode, size=m.size, layered=m.layered))
+                        composer.listing = (len(listing), total)
+                    self.send(listing)
+                elif self.path == '/api/motifs_progress':
+                    done, total = getattr(composer, 'listing', (0, len(composer.motifs)))
+                    self.send(dict(done=done, total=total))
                 elif self.path.startswith('/thumb/'):
                     # no lock: a thumbnail never waits for a Compose or an export
                     motif = composer.by_index[int(self.path.split('/')[-1])]
