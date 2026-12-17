@@ -321,7 +321,7 @@ ROUTES = {
     '/api/mosaic_picture': lambda c, d: c.set_mosaic_picture(d.get('picture')),
     '/api/colorway_from_picture': lambda c, d: dict(palettes=swatch_palettes(
         d['picture'], d.get('name') or 'picture')),
-    '/api/companions': lambda c, d: c.companions(str(d['id'])),
+    '/api/companions': lambda c, d: c.companions(str(d['id']), d.get('family')),
     '/api/colorways': lambda c, d: c.colorways(str(d['id']), d.get('picture'), d.get('palette')),
     '/api/draw_save': lambda c, d: dict(path=c.save_drawing(str(d['id']), d.get('background'),
                                                             d.get('layers'))),
