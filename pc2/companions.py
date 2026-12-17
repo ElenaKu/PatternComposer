@@ -306,13 +306,14 @@ def ground_svg(markup, ground, px=None):
             f'{T:g}" height="{T:g}" fill="{ground}"/><g id="cg">{markup}</g>{uses}</g></svg>')
 
 
-def ground_body(markup, ground, tile):
-    """The ground inside another SVG (tile px units), for Save SVG."""
+def ground_body(markup, ground, tile, prefix=''):
+    """The ground inside another SVG (tile px units), for Save SVG; prefix keeps
+    its id apart from others in one document (several layers)."""
     k = tile / T
-    uses = ''.join(f'<use xlink:href="#pc_cg" transform="translate({dx} {dy})"/>'
+    uses = ''.join(f'<use xlink:href="#{prefix}pc_cg" transform="translate({dx} {dy})"/>'
                    for dx in (-T, 0, T) for dy in (-T, 0, T) if dx or dy)
     return (f'<g transform="scale({k:g})"><rect width="{T:g}" height="{T:g}" '
-            f'fill="{ground}"/><g id="pc_cg">{markup}</g>{uses}</g>')
+            f'fill="{ground}"/><g id="{prefix}pc_cg">{markup}</g>{uses}</g>')
 
 
 def render_ground(markup, ground, width):
@@ -322,7 +323,8 @@ def render_ground(markup, ground, width):
         data = resvg_py.svg_to_bytes(svg_string=svg)
     except TypeError:
         data = resvg_py.svg_to_bytes(svg)
-    return Image.open(io.BytesIO(bytes(data))).convert('RGB')
+    # ground 'none': only the drawing, on a transparent tile (a layer of a merge)
+    return Image.open(io.BytesIO(bytes(data))).convert('RGBA' if ground == 'none' else 'RGB')
 
 
 def motif_element(motif, colour, step, lattice='half drop', rng=None):

@@ -4,6 +4,7 @@ that cross an edge are repeated on the opposite side and everything is
 clipped to the tile, so the repeat is seamless like the PNG.
 """
 
+import html
 import io
 import math
 import re
@@ -15,7 +16,7 @@ from PIL import Image
 from .backgrounds import mesh_background
 from .config import MASTER_PX, ROLE_ORDER, TILE_PX, TILINGS
 from .motifs import strip_backdrop, svg_box
-from .render import render_result, scale_plan
+from .render import bottom_kept, render_result, scale_plan, without_ground
 from .strokes import stroke_paths
 
 
@@ -27,6 +28,9 @@ SVG_ROOT_SKIP = ('width', 'height', 'viewBox', 'x', 'y', 'version', 'id', 'style
                  'preserveAspectRatio', 'baseProfile', 'enable-background')
 SVG_MESH_PX = 2048          # a mesh background is a smooth image: this is plenty
 SVG_DPI = 300               # print size of the SVG = the 300 dpi PNG
+
+
+INKSCAPE = ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"'
 
 
 def num(v):
@@ -261,11 +265,11 @@ def svg_geo(spec, tile):
     return ''.join(out)
 
 
-def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0, prefix=''):
-    """The tile as an SVG document (text) + how many motifs stayed vectors.
-    scale: see scale_plan (the tile repeated n x n, or a larger print).
-    prefix: put before every id, so two renders can share one document."""
-    defs, body, vector = [], [], [0, 0]
+def svg_body(result, motifs_by_index, tile, prefix, defs, vector):
+    """The drawing of one pattern (its defs go into defs): (body, width, height)."""
+    if result.get('layers'):            # several patterns merged (nested in a merge too)
+        return svg_layers(result, motifs_by_index, tile, prefix, defs, vector), tile, tile
+    body = []
     width = height = tile
     if result.get('geo') and not result.get('items'):
         body.append(svg_geo(result['geo'], tile))
@@ -286,7 +290,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0, prefix='
                         f'xlink:href="{data_uri(ground)}"/>')
         elif result.get('vector_ground'):     # a drawn companion
             from .companions import ground_body
-            body.append(ground_body(result['vector_ground'], result['ground_hex'], tile))
+            body.append(ground_body(result['vector_ground'], result['ground_hex'], tile, prefix))
         elif result.get('geo'):         # a drawn ground with motifs on it
             body.append(svg_geo(result['geo'], tile))
         elif result['background'] is None:
@@ -348,6 +352,36 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0, prefix='
                                 f'translate({num(-w0 / 2)} {num(-h0 / 2)})"/>'))
         # Diagonal (zy): every copy in order of its height, lower on top
         body.extend(u[3] for u in sorted(uses))
+    return body, width, height
+
+
+def svg_layers(result, motifs_by_index, tile, prefix, defs, vector):
+    """A merge: the background, then every pattern without its own ground, each
+    one an Inkscape / Illustrator layer named after it."""
+    layers, background = result['layers'], result.get('background')
+    names = result.get('layer_names') or []
+    body = []
+    group = lambda i, name, inside: (
+        f'<g id="{prefix}layer{i}" inkscape:groupmode="layer" inkscape:label="'
+        f'{html.escape(name, quote=True)}">\n' + '\n'.join(inside) + '\n</g>')
+    kept = bottom_kept(result)
+    if background is not None and not kept:
+        body.append(group(0, 'background', [f'<rect width="{tile}" height="{tile}" '
+                                            f'fill="{svg_hex(background)}"/>']))
+    for i, layer in enumerate(layers, 1):
+        own = layer if i == 1 and kept else without_ground(layer)
+        inside, _, _ = svg_body(own, motifs_by_index, tile, f'{prefix}L{i}_', defs, vector)
+        name = names[i - 1] if i - 1 < len(names) else f'layer {i}'
+        body.append(group(i, f'{i} {name}', inside))
+    return body
+
+
+def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0, prefix=''):
+    """The tile as an SVG document (text) + how many motifs stayed vectors.
+    scale: see scale_plan (the tile repeated n x n, or a larger print).
+    prefix: put before every id, so two renders can share one document."""
+    defs, vector = [], [0, 0]
+    body, width, height = svg_body(result, motifs_by_index, tile, prefix, defs, vector)
     copies, size = scale_plan(result, scale)
     mm = lambda px: num(px / SVG_DPI * 25.4 * size)
     content = '<g id="pc_one" clip-path="url(#pc_tile)">\n' + '\n'.join(body) + '\n</g>'
@@ -355,7 +389,7 @@ def render_svg_result(result, motifs_by_index, tile=TILE_PX, scale=1.0, prefix='
                        for r in range(copies) for c in range(copies) if r or c)
     full_w, full_h = width * copies, height * copies
     svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
-           f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" version="1.1" '
+           f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}"{INKSCAPE if result.get("layers") else ""} version="1.1" '
            f'width="{mm(width)}mm" height="{mm(height)}mm" viewBox="0 0 {full_w} {full_h}">\n'
            f'<defs><clipPath id="pc_tile"><rect width="{width}" height="{height}"/></clipPath>\n'
            + '\n'.join(defs) + '</defs>\n' + content + '\n</svg>\n')
