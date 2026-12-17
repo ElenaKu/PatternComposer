@@ -18,6 +18,7 @@ import time
 
 import numpy as np
 
+from . import fast
 from .config import GRID, ROLE_ORDER, STYLES
 from .layout import Layout
 from .score import score_layout, visual_weight
@@ -27,6 +28,7 @@ RAIL_EPS = 0.012            # centres closer than this to a line count as on it
 RAIL_LENGTH = 1.0           # the line is checked over one tile length
 SHOWN = 0.25                # from this value on a defect is named
 REPAIR_SECONDS = 0.5
+REPAIR_TRIES = 100          # changes measured per repair (or the seconds, if less)
 SCORE_SLACK = 1.5
 NAMES = {'rails': 'lines', 'holes': 'holes', 'clumps': 'clumps', 'beacon': 'repeat shows'}
 
@@ -58,6 +60,20 @@ def rails(items):
     n = len(pts)
     if n < 4:
         return 0.0, 0, 0.0, None
+    if fast.FAST:
+        count, i, deg = fast.rails(np.ascontiguousarray(pts), RAIL_EPS, RAIL_LENGTH / 2)
+        best = (int(count), (float(pts[i, 0]), float(pts[i, 1]), int(deg)) if i >= 0 else None)
+    else:
+        best = _rails_slow(pts)
+    expected = 2 * RAIL_EPS * RAIL_LENGTH * n
+    count = best[0] - 1                         # the others on the line through one
+    value = float(np.clip((count - expected - 2 * math.sqrt(expected) - 1) / 3, 0, 1.5)) \
+        if count >= 3 else 0.0
+    return value, best[0], expected + 1, best[1]
+
+
+def _rails_slow(pts):
+    """rails() search without the compiled code: (count, (x, y, angle))."""
     shifts = np.array([(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)], float)
     tiled = (pts[None] + shifts[:, None]).reshape(-1, 2)
     best = (0, None)
@@ -70,11 +86,7 @@ def rails(items):
         i = int(counts.argmax())
         if counts[i] > best[0]:
             best = (int(counts[i]), (float(pts[i, 0]), float(pts[i, 1]), deg))
-    expected = 2 * RAIL_EPS * RAIL_LENGTH * n
-    count = best[0] - 1                         # the others on the line through one
-    value = float(np.clip((count - expected - 2 * math.sqrt(expected) - 1) / 3, 0, 1.5)) \
-        if count >= 3 else 0.0
-    return value, best[0], expected + 1, best[1]
+    return best
 
 
 def beacon(items, motifs_by_index):
@@ -140,7 +152,8 @@ def describe_defects(d):
     return head + ' — ' + '; '.join(parts)
 
 
-def repair(items, motifs_by_index, rng, template, free=True, seconds=REPAIR_SECONDS):
+def repair(items, motifs_by_index, rng, template, free=True, seconds=REPAIR_SECONDS,
+           tries=REPAIR_TRIES):
     """(items, defects, score, what was fixed): motifs moved (free layouts) or
     small motifs added in the holes (ordered layouts) while the defects go down."""
     grow = template.params.get('grow') or 1.0
@@ -164,7 +177,8 @@ def repair(items, motifs_by_index, rng, template, free=True, seconds=REPAIR_SECO
                           it['angle'], it['flip'])
         return base.fits(mask, it['x'], it['y'])
 
-    while time.time() - started < seconds:
+    tried = 0
+    while tried < tries and time.time() - started < seconds:
         cur_total, cur, cur_d, _ = best
         new = None
         if free:
@@ -252,6 +266,7 @@ def repair(items, motifs_by_index, rng, template, free=True, seconds=REPAIR_SECO
             continue
         lay = build(new, motifs_by_index, template)
         d = measure(new, lay.occupied, motifs_by_index, hole_ok, free)
+        tried += 1
         if total(d) < cur_total - 1e-6:
             value = score_layout(lay, motifs_by_index)[0]
             if value >= start_score - SCORE_SLACK:

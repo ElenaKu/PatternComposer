@@ -97,6 +97,7 @@ weight, colours) and the companions that go with it, with the numbers behind the
 
 Install:
     pip install pillow numpy scipy resvg-py      (resvg-py only for SVG motifs)
+    pip install numba                            (optional: Compose about twice as fast)
     Inkscape 1.x (inkscape.org) only for the EPS files of the Creative Fabrica pack
 
 Usage:

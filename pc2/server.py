@@ -28,6 +28,7 @@ from .swatches import palettes as swatch_palettes
 from .config import DENSITY_RANGE, DROP_RANGE, PORT, ROTATIONS
 from .motif_report import analysis
 from .motifs import fit
+from . import fast
 from .polish import warm_up
 from .render import EXPORT_SCALES, png_bytes
 from .structure import MORRIS_WAVE
@@ -545,6 +546,7 @@ def main(usage=''):
             port = int(args[args.index('--port') + 1])
         server = ThreadingHTTPServer(('0.0.0.0', port), make_handler(Visitors()))
         print(f'PatternComposer 2 website, version {VERSION}, port {port}')
+        print(fast.status())
         warm_up()
         try:
             server.serve_forever()
@@ -584,6 +586,7 @@ def main(usage=''):
             port += 1
     url = f'http://127.0.0.1:{port}/'
     print(f'PatternComposer 2, version {VERSION}')
+    print(fast.status())
     print(f'Open {url}   (Ctrl+C to stop)')
     warm_up()
     threading.Timer(0.6, lambda: webbrowser.open(url)).start()

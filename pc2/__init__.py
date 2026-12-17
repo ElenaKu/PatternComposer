@@ -4,6 +4,7 @@
   colour            sRGB <-> CIE Lab
   motifs            loading SVG / PNG motifs, masks, layers
   torus             wrap-around grid helpers (every tile is seamless)
+  fast              compiled inner loops (Numba): distances, score parts, placing
   layout            motif roles, angles, symmetry orbits, the Layout class
   scatter           Dense / Airy / Packed / Spaced / Tossed, golden ladder, Fractal,
                     hidden ends, filling holes

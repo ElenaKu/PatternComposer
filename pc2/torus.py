@@ -9,6 +9,7 @@ from collections import OrderedDict
 import numpy as np
 from scipy import ndimage
 
+from . import fast
 from .config import GRID
 
 
@@ -52,7 +53,7 @@ def free_distance(occupied):
         if known is not None:
             _DISTANCES.move_to_end(key)
             return known.copy()
-    distance = grown_distance(occupied)
+    distance = fast.torus_edt(occupied) if fast.FAST else grown_distance(occupied)
     if distance is None:
         distance = edt_wrapped(occupied)
     if occupied.dtype == bool and occupied.shape == (GRID, GRID):
@@ -141,3 +142,19 @@ def wrap_blur(field, sigma=GRID * 0.11):
         f = np.fft.rfft(ring)
         _BLUR[key] = np.fft.fft(ring)[:, None] * f[None, :]
     return np.fft.irfft2(np.fft.rfft2(field) * _BLUR[key], s=field.shape)
+
+
+def wrap_blur_std(field, sigma=GRID * 0.11):
+    """wrap_blur(field).std() without going back from the frequencies: by
+    Parseval the spread of the blurred grid is the power of its non-zero
+    frequencies (one FFT instead of two; equal to rounding)."""
+    n = field.shape[0]
+    if (n, sigma) not in _BLUR:
+        wrap_blur(np.zeros((n, n)), sigma)
+    spectrum = np.fft.rfft2(field) * _BLUR[(n, sigma)]
+    power = spectrum.real ** 2 + spectrum.imag ** 2
+    power[0, 0] = 0.0                       # the mean
+    # the half spectrum: every column but the first (and the last, n even) twice
+    last = power.shape[1] - (1 if n % 2 == 0 else 0)
+    total = power[:, 0].sum() + 2 * power[:, 1:last].sum() + power[:, last:].sum()
+    return math.sqrt(total) / field.size

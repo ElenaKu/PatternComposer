@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageOps
 from scipy import ndimage
 
-from . import config
+from . import config, fast
 from .config import GRID, MAX_HIDDEN, ROLE_ORDER
 from .layout import Layout, gap_factor
 from .structure import shuffled_cycle
@@ -206,8 +206,13 @@ def build_botanical(roles, rng, scale=1.0, rotation='auto'):
         """Put `motif` with its stem end under item `host`, growing outwards."""
         item = layout.items[host]
         mine = layout.owner == host
-        pad = GRID // 4
-        depth = ndimage.distance_transform_edt(np.pad(mine, pad, mode='wrap'))[pad:-pad, pad:-pad]
+        # how deep inside the host every cell lies (only 1.5 .. 4.5 is used, so
+        # the wrapped distance and a quarter tile of wrapped border agree there)
+        depth = fast.torus_edt(~mine) if fast.FAST else None
+        if depth is None:
+            pad = GRID // 4
+            depth = ndimage.distance_transform_edt(np.pad(mine, pad, mode='wrap'))[pad:-pad,
+                                                                                    pad:-pad]
         ys, xs = np.nonzero((depth >= 1.5) & (depth <= 4.5))
         if not len(ys):
             return None
