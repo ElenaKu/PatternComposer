@@ -185,6 +185,11 @@ def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
     with the file formats."""
     width, height = size
     canvas = Image.new('RGBA', size, (255, 255, 255, 255))
+    if len(swatches) == 1:
+        # one background: the pattern itself fills the picture (about two repeats
+        # across, seamless), the same band and badge on top
+        canvas.paste(repeated(swatches[0], size, width // 2).convert('RGBA'), (0, 0))
+        return cover_band(canvas, colors, title, formats)
     cols, rows = 3, 2
     swatches = varied(swatches, cols * rows)
     cell = (width // cols, height // rows)
@@ -198,6 +203,27 @@ def cf_cover(swatches, colors, title, formats, size=CF_PREVIEW):
         tile = tile.crop(((side - cell[0]) // 2, (side - cell[1]) // 2,
                           (side - cell[0]) // 2 + cell[0], (side - cell[1]) // 2 + cell[1]))
         canvas.paste(tile.convert('RGBA'), ((i % cols) * cell[0], (i // cols) * cell[1]))
+    return cover_band(canvas, colors, title, formats)
+
+
+def repeated(tile, size, side):
+    """The seamless tile scaled to side px wide and repeated over size, centred."""
+    tile = tile.convert('RGB').resize((side, max(1, round(side * tile.height / tile.width))),
+                                      Image.LANCZOS)
+    width, height = size
+    out = Image.new('RGB', size)
+    x0 = (width // 2 - side // 2) % side - side
+    y0 = (height // 2 - tile.height // 2) % tile.height - tile.height
+    for y in range(y0, height, tile.height):
+        for x in range(x0, width, side):
+            out.paste(tile, (x, y))
+    return out
+
+
+def cover_band(canvas, colors, title, formats):
+    """The white title band and the round formats badge of preview 1."""
+    size = canvas.size
+    width, height = size
     ink = cf_ink(colors)
     band_h = round(height * 0.24)
     top = (height - band_h) // 2

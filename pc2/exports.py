@@ -82,7 +82,7 @@ Creative Fabrica / Adobe Stock sets."""
                     svg_to_eps(inkscape, svg) if svg and inkscape else None,
                     png_bytes(png, dpi=(300, 300), compress_level=6))
 
-        swatches, colors, coloured = [], [], []
+        swatches, colors, coloured, named = [], [], [], []
         with zipfile.ZipFile(archive, 'w') as pack:
             for name, svg, eps, png, swatch, color in parallel(background, jobs, job):
                 pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
@@ -90,6 +90,7 @@ Creative Fabrica / Adobe Stock sets."""
                     pack.writestr(f'{name}.eps', eps, zipfile.ZIP_DEFLATED)
                 pack.writestr(f'{name}.png', png, zipfile.ZIP_STORED)
                 swatches.append(swatch)
+                named.append((name, swatch))
                 if color is not None:
                     colors.append(color)
                     coloured.append(swatch)
@@ -106,6 +107,11 @@ Creative Fabrica / Adobe Stock sets."""
             folder / f'{folder.name}_preview_1.jpg', quality=92, dpi=(300, 300))
         cf_contents(swatches, colors, motifs, len(keys), formats, len(motifs)).save(
             folder / f'{folder.name}_preview_2.jpg', quality=92, dpi=(300, 300))
+        # the same as preview 1 for every background on its own (and the transparent
+        # ones on the checkerboard), named like the files in the ZIP
+        for name, swatch in named:
+            cf_cover([swatch], colors, 'SEAMLESS PATTERN PACK', formats).save(
+                folder / f'{name}_preview.jpg', quality=92, dpi=(300, 300))
         if job is not None:
             job.step()
         print(f'  saved Creative Fabrica pack {folder} in {time.time() - started:.0f}s')
