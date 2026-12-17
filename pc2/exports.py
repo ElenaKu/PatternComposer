@@ -6,7 +6,7 @@ import zipfile
 
 from PIL import Image
 
-from .adobe_stock import (STOCK_COUNT, eps_with_metadata, stock_eps, stock_layout,
+from .adobe_stock import (eps_with_metadata, stock_eps, stock_layout,
     stock_metadata, stock_shadow_svg, stock_tile, svg_with_metadata, write_stock_csv)
 from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
 from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
@@ -139,7 +139,6 @@ Creative Fabrica / Adobe Stock sets."""
             keys = [k for k in ids if self.results.get(k) and self.results[k]['background']]
             if not keys:
                 raise ValueError('No backgrounds: add colours to My colours first.')
-            keys = keys[:STOCK_COUNT]       # a set of 3 in a row, like the listings
             first = self.results[keys[0]]
             base = self.results.get(first.get('base'), first)
             out = self.root / OUTPUT_DIR / 'adobe_stock'
