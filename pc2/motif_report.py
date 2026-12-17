@@ -17,11 +17,10 @@ Shape (from the motif's silhouette, longest side SMALL_PX):
               top-bottom, turned half round
 
 Companions:
-  now         what Compose draws today (pc2/companions.py): contrast in shape.
-              The family's weight is 0.15 + trait^2; the percentage is its
-              share of all weights.
-  kinship     the other way round, a proposal to judge by eye: a companion
-              drawn the way the motif is drawn. Every family has a curve and a
+  now         what Compose draws (pc2/companions.py): the families with
+              kinship KIN_FLOOR and more, weight ((kinship - KIN_FLOOR + 10)
+              / 50)^2; the percentage is its share of all weights.
+  kinship     a companion drawn the way the motif is drawn. Every family has a curve and a
               body value (FAMILY_CHARACTER); kinship = 100 * (1 - (CURVE_SHARE
               * |curve difference| + (1 - CURVE_SHARE) * |body difference|)).
 """
@@ -34,7 +33,9 @@ from PIL import Image
 from scipy import ndimage
 
 from .analytics import measure
-from .companions import FAMILIES, Pen, T, TRAIT_TEXT, draw_family_plain, ground_svg, traits
+from .companions import (CURVE_SHARE, FAMILIES, FAMILY_CHARACTER, KIN_FLOOR, Pen, T,
+                         TRAIT_TEXT, draw_family_plain, ground_svg, kin_weights,
+                         kinship, traits)
 from .colour import lch_to_rgb
 from .layout import assign_roles
 from .score import HUE_SCHEMES, NEUTRAL_CHROMA
@@ -42,15 +43,6 @@ from .score import HUE_SCHEMES, NEUTRAL_CHROMA
 STRAIGHT_TURN = 1.2         # kappa * L below this: straight
 CORNER_TURN = 40.0          # kappa * L above this: a corner / tiny detail
 BODY_FULL = 0.20            # thickness / L that counts as a full, solid body
-CURVE_SHARE = 0.65          # share of the curve difference in the kinship
-# family -> (curve 0 straight .. 1 curved, body 0 hairline .. 1 solid areas)
-FAMILY_CHARACTER = {
-    'stripes': (0.0, 0.55), 'check': (0.0, 0.6), 'herringbone': (0.0, 0.35),
-    'dots': (1.0, 0.55), 'scales': (1.0, 0.25), 'rings': (1.0, 0.25),
-    'rhombuses': (0.0, 0.9), 'wide stripes': (0.0, 1.0), 'plain stripes': (0.0, 0.8),
-    'hatching': (0.0, 0.1), 'thin grid': (0.0, 0.1), 'speckle': (1.0, 0.1),
-    'waves': (1.0, 0.3), 'arcs': (1.0, 0.25), 'soft spots': (1.0, 0.85),
-}
 LEGEND_INK = ('#4a4339', '#8a7f6e', '#b9ae9b')
 LEGEND_GROUND = '#f6f1e7'
 
@@ -188,23 +180,13 @@ def character_words(shape, stats):
     return f'{line}, {body}, {air}, {detail}'
 
 
-def companions_now(t):
-    """What Compose picks today: every family with its trait and its share of
-    the weights (pc2/companions.pick_families)."""
-    pool = {f: k for f, k in FAMILIES.items() if f != 'motif dots'}
-    weights = {f: 0.15 + t[k] ** 2 for f, k in pool.items()}
-    total = sum(weights.values())
-    return sorted((dict(family=f, trait=pool[f], chance=round(100 * w / total, 1))
-                   for f, w in weights.items()), key=lambda e: -e['chance'])
-
-
-def kinship(curve, body):
-    out = []
-    for family, (fc, fb) in FAMILY_CHARACTER.items():
-        score = 100.0 * (1.0 - (CURVE_SHARE * abs(curve - fc)
-                                + (1.0 - CURVE_SHARE) * abs(body - fb)))
-        out.append(dict(family=family, score=round(score), curve=fc, body=fb))
-    return sorted(out, key=lambda e: -e['score'])
+def companions_now(curve, body):
+    """What Compose picks: the families akin enough (pc2/companions.kin_weights)
+    with their share of the weights."""
+    pool = kin_weights(curve, body)
+    total = sum(w for _, w in pool.values()) or 1
+    return sorted((dict(family=f, trait='kinship %d' % k, chance=round(100 * w / total, 1))
+                   for f, (k, w) in pool.items()), key=lambda e: -e['chance'])
 
 
 def report(motif):
@@ -228,7 +210,7 @@ def report(motif):
         weight=dict(weight=stats['weight'], contrast=stats['contrast']),
         colour=colour_numbers(motif, stats),
         traits={k: round(float(v), 2) for k, v in t.items()},
-        now=companions_now(t),
+        now=companions_now(shape['curve'], shape['body']),
         kin=kinship(shape['curve'], shape['body']),
     )
     motif.report = dict(of=motif.master, row=row)
@@ -274,7 +256,7 @@ def group_summary(composer, group):
                        for m in motifs},
                 large=[m.index for m in large], curve=round(curve, 2), body=round(body, 2),
                 traits={k: round(float(v), 2) for k, v in t.items()},
-                now=companions_now(t), kin=kinship(curve, body))
+                now=companions_now(shape['curve'], shape['body']), kin=kinship(curve, body))
 
 
 def legend():
@@ -294,7 +276,7 @@ def legend():
         fc, fb = FAMILY_CHARACTER[family]
         out.append(dict(family=family, trait=trait, rule=TRAIT_TEXT[trait], curve=fc,
                         body=fb, svg=ground_svg(markup, LEGEND_GROUND, 120)))
-    return dict(families=out, constants=dict(straight=STRAIGHT_TURN, corner=CORNER_TURN,
+    return dict(families=out, constants=dict(kin_floor=KIN_FLOOR, straight=STRAIGHT_TURN, corner=CORNER_TURN,
                                              body=BODY_FULL, curve_share=CURVE_SHARE))
 
 

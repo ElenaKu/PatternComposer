@@ -1,11 +1,17 @@
 """Companions matched to the hero: simple patterns picked from the motifs.
 
-Rule: contrast in shape, kinship in colour and scale.
+Rule: kinship - a companion drawn the way the motifs are drawn, in their
+colours and scale.
 
-  family      from the measurements of the large motifs (analytics.measure):
-              round -> straight lines, long / directed -> dots and rings,
-              lacy -> solid areas, solid / heavy -> fine lines and speckle,
-              angular -> waves, arcs, soft spots
+  family      from the line character of the large motifs (curve 0 ruler-drawn
+              .. 1 all curves, body 0 hairline .. 1 solid areas, measured by
+              motif_report.shape_numbers): every family has its own curve and
+              body (FAMILY_CHARACTER), kinship = 100 * (1 - (CURVE_SHARE *
+              |curve difference| + (1 - CURVE_SHARE) * |body difference|)).
+              Families under KIN_FLOOR are left out (no tartan check for thin
+              curly flowers), the others drawn more often the closer they are.
+              (Until Dec 2026 the rule was contrast in shape: round motif ->
+              straight lines; TRAIT_TEXT keeps those words for the analysis.)
   colours     the hero pattern's own colours, in its proportions (a colour with
               30 % of the paint in the hero gets 30 % in the stripes)
   scale       the repeat step is 0.618 or 0.382 of the large motif's size
@@ -36,6 +42,16 @@ FAMILIES = {
     'hatching': 'solid', 'thin grid': 'solid', 'speckle': 'solid',
     'waves': 'angular', 'arcs': 'angular', 'soft spots': 'angular',
     'motif dots': 'any',
+}
+CURVE_SHARE = 0.65          # share of the curve difference in the kinship
+KIN_FLOOR = 60              # families less akin than this are not drawn
+# family -> (curve 0 straight .. 1 curved, body 0 hairline .. 1 solid areas)
+FAMILY_CHARACTER = {
+    'stripes': (0.0, 0.55), 'check': (0.0, 0.6), 'herringbone': (0.0, 0.35),
+    'dots': (1.0, 0.55), 'scales': (1.0, 0.25), 'rings': (1.0, 0.25),
+    'rhombuses': (0.0, 0.9), 'wide stripes': (0.0, 1.0), 'plain stripes': (0.0, 0.8),
+    'hatching': (0.0, 0.1), 'thin grid': (0.0, 0.1), 'speckle': (1.0, 0.1),
+    'waves': (1.0, 0.3), 'arcs': (1.0, 0.25), 'soft spots': (1.0, 0.85),
 }
 TRAIT_TEXT = {'round': 'round motif -> straight lines', 'long': 'long, directed motif -> '
               'dots and rings', 'lacy': 'lacy, thin motif -> solid colour areas',
@@ -83,23 +99,59 @@ def hero_colours(result, by_index, limit=4):
     return [(lab_to_rgb(f[0]), f[1] / total) for f in found]
 
 
+def kinship(curve, body):
+    """[{family, score 0..100, curve, body}], most akin first."""
+    out = []
+    for family, (fc, fb) in FAMILY_CHARACTER.items():
+        score = 100.0 * (1.0 - (CURVE_SHARE * abs(curve - fc)
+                                + (1.0 - CURVE_SHARE) * abs(body - fb)))
+        out.append(dict(family=family, score=round(score), curve=fc, body=fb))
+    return sorted(out, key=lambda e: -e['score'])
+
+
+def line_character(motifs):
+    """(curve, body) of the motifs: mean of their silhouettes' numbers."""
+    from .motif_report import shape_numbers
+    found = []
+    for m in motifs:
+        m.load()
+        cached = getattr(m, 'line_character', None)
+        if not cached or cached[0] is not m.master:
+            shape = shape_numbers(m)
+            cached = (m.master, shape['curve'], shape['body'])
+            m.line_character = cached
+        found.append(cached[1:])
+    return (float(np.mean([c for c, _ in found])), float(np.mean([b for _, b in found])))
+
+
+def kin_weights(curve, body):
+    """{family: (score, weight)}: the families akin enough to be drawn (at least
+    the four most akin); the weight grows with the kinship."""
+    kin = kinship(curve, body)
+    kept = [k for k in kin if k['score'] >= KIN_FLOOR]
+    if len(kept) < 4:
+        kept = kin[:4]
+    return {k['family']: (k['score'], (max(1, k['score'] - KIN_FLOOR + 10) / 50.0) ** 2)
+            for k in kept}
+
+
 def pick_families(motifs, count=3, rng=None, recent=()):
-    """[(family, trait)]: count families drawn at random, a family more likely the
-    stronger its trait is in the large motifs; families shown lately (recent) are
-    left out while others remain, so every click and every card gets new ones."""
+    """[(family, kinship score)]: count families drawn at random from those drawn
+    the way the large motifs are drawn, a family more likely the more akin it is;
+    families shown lately (recent) are left out while others remain, so every
+    click and every card gets new ones. Also returns (curve, body)."""
     rng = rng or random.Random()
-    t = traits(motifs)
-    pool = {f: k for f, k in FAMILIES.items() if f != 'motif dots'}
-    fresh = {f: k for f, k in pool.items() if f not in recent}
+    curve, body = line_character(motifs)
+    pool = kin_weights(curve, body)
+    fresh = {f: v for f, v in pool.items() if f not in recent}
     if len(fresh) < count:
-        fresh = pool
+        fresh = dict(pool)
     picks = []
     while len(picks) < count and fresh:
         names = list(fresh)
-        weights = [0.15 + t[fresh[f]] ** 2 for f in names]
-        f = rng.choices(names, weights)[0]
-        picks.append((f, fresh.pop(f)))
-    return picks, t
+        f = rng.choices(names, [fresh[n][1] for n in names])[0]
+        picks.append((f, fresh.pop(f)[0]))
+    return picks, (curve, body)
 
 
 # --------------------------------------------------------------------------
@@ -358,13 +410,14 @@ def companions(result, by_index, motifs, ground, rng=None, recent=(), only=None)
     large = [by_index[i] for i in dict.fromkeys(
         it['motif'] for it in result['items'] if it['size'] >= big[-1])]
     large = [by_index.get(getattr(m, 'source', m.index), m) for m in large] or motifs
-    families, t = pick_families(large, 3, rng, recent)
+    families, (curve, body) = pick_families(large, 3, rng, recent)
     if only:
-        families = [(only, FAMILIES[only])] if only in FAMILIES and only != 'motif element' else []
+        scores = {k['family']: k['score'] for k in kinship(curve, body)}
+        families = [(only, scores[only])] if only in scores else []
     colours = hero_colours(result, by_index)
     ground_hex = hexc(ground)
     out = []
-    for n, (family, trait) in enumerate(families):
+    for n, (family, score) in enumerate(families):
         ratio = rng.choice((GOLDEN, GOLDEN ** 2))
         step = max(0.06, min(0.5, hero_size * ratio)) * T
         mixed = colours[:1] + rng.sample(colours[1:], len(colours) - 1)
@@ -374,7 +427,8 @@ def companions(result, by_index, motifs, ground, rng=None, recent=(), only=None)
             hexes, shares = [ground_hex] + hexes, [max(0.2, shares[0])] + shares
             shares = [v / sum(shares) for v in shares]
         markup = draw_family(family, hexes, shares, step, rng, ground_hex)
-        rule = (f"{family}: {TRAIT_TEXT[trait]} ({trait} {t[trait]:.2f}); colours in the "
+        rule = (f"{family}: drawn like the motifs (curve {curve:.2f}, line body {body:.2f}; "
+                f"kinship {score}); colours in the "
                 f"hero's shares " + ', '.join(f'{h} {round(100 * v)}%'
                                              for h, v in zip(hexes, shares))
                 + f"; step {step / T:.3f} = {ratio:.3f} x large motif {hero_size:.3f}")
@@ -382,7 +436,10 @@ def companions(result, by_index, motifs, ground, rng=None, recent=(), only=None)
     if only and only != 'motif element':
         return out
     # the motif element: a motif in turn (simplest first), a colour that shows
-    allowed = sorted(large, key=lambda m: (measure(m)['roundness'] > 0.85, m.complexity))
+    # (any motif of the pattern, so a small leaf or bud can be the element too)
+    every = list(dict.fromkeys(large + [by_index.get(getattr(m, 'source', m.index), m)
+                                        for m in motifs]))
+    allowed = sorted(every, key=lambda m: (measure(m)['roundness'] > 0.85, m.complexity))
     simple = allowed[rng.randrange(min(len(allowed), 3))]
     ratio = rng.choice((GOLDEN, GOLDEN ** 2))
     step = max(0.08, min(0.5, hero_size * ratio))
