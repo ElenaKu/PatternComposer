@@ -10,10 +10,10 @@ from .adobe_stock import (STOCK_COUNT, stock_eps, stock_layout, stock_metadata,
     stock_shadow_svg, stock_tile, write_stock_csv)
 from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
 from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
-    motif_files, numbered_folder, shadowed, svg_to_eps)
+    motif_png, motif_svg, numbered_folder, shadowed, svgs_to_eps)
 from .hero_collection import collection_board
-from .jobs import parallel
-from .render import png_bytes, render_result, render_scaled, scale_suffix
+from .jobs import in_background, parallel
+from .render import forget_layers, png_bytes, render_result, render_scaled, scale_suffix
 from .svg_export import SVG_NS, XLINK_NS, render_svg_result
 
 
@@ -56,12 +56,25 @@ Creative Fabrica / Adobe Stock sets."""
         archive = folder / f'{folder.name}.zip'
         inkscape = find_inkscape()      # EPS needs Inkscape; without it the pack has none
         if job is not None:
-            job.total = len(jobs) + len(motifs) + 1
+            job.total = len(jobs) + len(motifs) + 2
+        # the vectors first (quick): Inkscape turns all of them into EPS in one run
+        # while the 5000 px pictures are drawn
+        svgs = [render_svg_result(result, self.by_index, CF_PX)[0] for _, result in jobs]
+        motif_svgs = [motif_svg(m) for m in motifs]
+        vectors = [(name, svg) for (name, _), svg in zip(jobs, svgs)]
+        vectors += [(f'motifs/{stem}_motif{i}', svg)
+                    for i, svg in enumerate(motif_svgs, 1) if svg]
+
+        def make_eps():
+            files = dict(zip([n for n, _ in vectors],
+                             svgs_to_eps(inkscape, [v for _, v in vectors]))) if inkscape else {}
+            if job is not None:
+                job.step()
+            return files
+        eps_made = in_background(make_eps)
 
         def background(entry):
             name, result = entry
-            svg = render_svg_result(result, self.by_index, CF_PX)[0]
-            eps = svg_to_eps(inkscape, svg) if inkscape else None
             tile = render_result(result, self.by_index, CF_PX)
             small = tile.resize((1600, round(1600 * tile.height / tile.width)),
                                 Image.LANCZOS)
@@ -73,33 +86,39 @@ Creative Fabrica / Adobe Stock sets."""
                                                       small.convert('RGBA')).convert('RGB'), None
             png = png_bytes(tile, dpi=(300, 300), compress_level=6)
             print(f'  Creative Fabrica {name} ({time.time() - started:.0f}s)')
-            return name, svg, eps, png, swatch, color
+            return png, swatch, color
 
-        def motif_entry(entry):
-            i, motif = entry
-            svg, png = motif_files(motif)
-            return (f'motifs/{stem}_motif{i}', svg,
-                    svg_to_eps(inkscape, svg) if svg and inkscape else None,
-                    png_bytes(png, dpi=(300, 300), compress_level=6))
-
+        # the motifs alone are drawn in the worker processes meanwhile
+        motifs_made = [in_background(motif_png, m, svg) for m, svg in zip(motifs, motif_svgs)]
         swatches, colors, coloured = [], [], []
+        try:
+            pictures = parallel(background, jobs, job)
+        finally:
+            forget_layers()
+        motif_pngs = []
+        for made in motifs_made:
+            motif_pngs.append(made.result())
+            if job is not None:
+                job.step()
+        eps_files = eps_made.result()
         with zipfile.ZipFile(archive, 'w') as pack:
-            for name, svg, eps, png, swatch, color in parallel(background, jobs, job):
+            for (name, _), svg, (png, swatch, color) in zip(jobs, svgs, pictures):
                 pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
-                if eps is not None:
-                    pack.writestr(f'{name}.eps', eps, zipfile.ZIP_DEFLATED)
+                if name in eps_files:
+                    pack.writestr(f'{name}.eps', eps_files[name], zipfile.ZIP_DEFLATED)
                 pack.writestr(f'{name}.png', png, zipfile.ZIP_STORED)
                 swatches.append(swatch)
                 if color is not None:
                     colors.append(color)
                     coloured.append(swatch)
             # every motif of the pattern on its own (transparent), numbered: motifs/
-            for name, svg, eps, png in parallel(motif_entry, list(enumerate(motifs, 1)), job):
+            for i, (svg, png) in enumerate(zip(motif_svgs, motif_pngs), 1):
+                name = f'motifs/{stem}_motif{i}'
                 pack.writestr(f'{name}.png', png, zipfile.ZIP_STORED)
                 if svg:
                     pack.writestr(f'{name}.svg', svg, zipfile.ZIP_DEFLATED)
-                    if eps is not None:
-                        pack.writestr(f'{name}.eps', eps, zipfile.ZIP_DEFLATED)
+                    if name in eps_files:
+                        pack.writestr(f'{name}.eps', eps_files[name], zipfile.ZIP_DEFLATED)
         motifs.sort(key=lambda m: -m.complexity)
         formats = ['SVG', 'EPS', 'PNG'] if inkscape else ['SVG', 'PNG']
         cf_cover(coloured or swatches, colors, 'SEAMLESS PATTERN PACK', formats).save(
@@ -321,17 +340,27 @@ Creative Fabrica / Adobe Stock sets."""
         return str(path) + note
 
     def write_tiles(self, tiles, folder, inkscape):
-        """Several patterns [(result, name)] into a folder, a few at a time."""
-        parallel(lambda t: self.write_tile(t[0], folder, t[1], inkscape), tiles)
+        """Several patterns [(result, name)] into a folder: 5000 px PNG (300 dpi)
+        + SVG each, a few at a time (+ EPS, all in one Inkscape run)."""
+        svgs = [render_svg_result(result, self.by_index, CF_PX)[0] for result, _ in tiles]
+        for (_, name), svg in zip(tiles, svgs):
+            (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
+        made = in_background(self.write_eps, inkscape, [
+            (folder / f'{name}.eps', svg) for (_, name), svg in zip(tiles, svgs)])
+        try:
+            parallel(lambda t: render_result(t[0], self.by_index, CF_PX).save(
+                folder / f'{t[1]}.png', dpi=(300, 300), compress_level=6), tiles)
+        finally:
+            forget_layers()
+        made.result()
 
-    def write_tile(self, result, folder, name, inkscape):
-        """One pattern into a folder: 5000 px PNG (300 dpi) + SVG (+ EPS)."""
-        tile = render_result(result, self.by_index, CF_PX)
-        tile.save(folder / f'{name}.png', dpi=(300, 300), compress_level=6)
-        svg = render_svg_result(result, self.by_index, CF_PX)[0]
-        (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
-        if inkscape:
-            (folder / f'{name}.eps').write_bytes(svg_to_eps(inkscape, svg))
+    @staticmethod
+    def write_eps(inkscape, files):
+        """[(path, svg text)] as EPS files (one Inkscape run; none without Inkscape)."""
+        if not inkscape:
+            return
+        for (path, _), eps in zip(files, svgs_to_eps(inkscape, [svg for _, svg in files])):
+            path.write_bytes(eps)
 
     def on_backgrounds(self, key, colors):
         """The pattern's background variants (My colours, or the suggested

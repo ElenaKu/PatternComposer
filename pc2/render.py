@@ -4,6 +4,7 @@
 import io
 import threading
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageChops, ImageOps
 
@@ -27,6 +28,17 @@ def render_tile(items, motifs_by_index, background, tile_px, mesh=None, strokes=
         canvas = Image.new('RGB', (tile_px, tile_px), background)
     if strokes:
         render_strokes(canvas, strokes, stroke_rgb or (0, 0, 0))
+    if tile_px >= LAYER_MIN_PX:
+        # the motifs drawn at full size, several at once (in the worker processes)
+        big = {}
+        for item in items:
+            motif = motifs_by_index[item['motif']]
+            target = round(item['size'] * tile_px)
+            if target > max(motif.master.size):
+                big[(id(motif), target)] = (motif, target)
+        if len(big) > 1:
+            with ThreadPoolExecutor(min(len(big), 4)) as threads:
+                list(threads.map(lambda job: hires_image(*job), big.values()))
     placed = []
     for item in items:
         motif = motifs_by_index[item['motif']]
@@ -132,6 +144,24 @@ class ImageCache:
 # pack has the same motifs) and the scaled copies of the previews
 _HIRES = ImageCache(320 << 20)
 _SCALED = ImageCache(64 << 20)
+# the motifs of a pattern alone on a transparent tile, at export size: every
+# background of a pack (Creative Fabrica, collections) lays the same layer on its
+# own colour instead of drawing the motifs again
+_LAYERS = ImageCache(420 << 20)
+LAYER_MIN_PX = 2000                 # previews are quick: drawn as before
+
+
+def forget_layers():
+    """Free the export-size motif layers (about 100 MB each) after an export."""
+    with _LAYERS.lock:
+        _LAYERS.items.clear()
+        _LAYERS.used = 0
+
+
+def motif_layer(items, motifs_by_index, width):
+    """The items drawn on a transparent tile (remembered for the same items)."""
+    return _LAYERS.get((id(items), width),
+                       lambda: render_tile(items, motifs_by_index, None, width), items)
 
 
 def hires_image(motif, longest):
@@ -197,6 +227,18 @@ def render_result(result, motifs_by_index, width):
             return ground
         return render_tile(result['items'], motifs_by_index, ground, width)
     tiling = result.get('tiling')
+    if not tiling and width >= LAYER_MIN_PX and result.get('items') \
+            and result.get('mesh') is None:
+        background = result['background']
+        if background is None and not result.get('strokes'):
+            return motif_layer(result['items'], motifs_by_index, width).copy()
+        if isinstance(background, (tuple, list)):
+            layer = motif_layer(result['items'], motifs_by_index, width)
+            canvas = Image.new('RGB', (width, width), tuple(background))
+            if result.get('strokes'):
+                render_strokes(canvas, result['strokes'], result.get('stroke_color') or (0, 0, 0))
+            canvas.paste(layer, (0, 0), layer)
+            return canvas
     if not tiling:
         return render_tile(result['items'], motifs_by_index, result['background'], width,
                            result.get('mesh'), result.get('strokes'),

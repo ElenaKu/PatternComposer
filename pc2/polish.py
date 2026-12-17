@@ -186,6 +186,19 @@ def pool():
         return _pool
 
 
+def in_worker(function, *args):
+    """function(*args) in a worker process (a top-level function): for work that
+    keeps Python busy, like drawing an SVG, so several can run at once. Here
+    when there are no workers."""
+    workers = pool() if multiprocessing.parent_process() is None else None
+    if workers is not None:             # (a worker itself does it at once)
+        try:
+            return workers.submit(function, *args).result()
+        except Exception as error:      # a broken pool: draw it here
+            print(f'  working here ({error.__class__.__name__}: {error})')
+    return function(*args)
+
+
 def warm_up():
     """Start the workers in the background, so the first Compose does not wait
     for them (each one loads numpy and scipy: a second or two)."""

@@ -9,9 +9,9 @@ import time
 from PIL import Image, ImageDraw
 
 from .config import CF_PX, OUTPUT_DIR
-from .creative_fabrica import find_inkscape, numbered_folder, svg_to_eps
-from .jobs import parallel
-from .render import png_bytes, render_result
+from .creative_fabrica import find_inkscape, numbered_folder
+from .jobs import in_background, parallel
+from .render import forget_layers, png_bytes, render_result
 from .svg_export import render_svg_result
 
 ROLES = ('hero', 'companion', 'geometric')
@@ -75,21 +75,25 @@ class CollectionViewMixin:
             job.total = len(pieces) + 1
         started = time.time()
 
+        svgs = [render_svg_result(p[2], self.by_index, CF_PX)[0] for p in pieces]
+        for p, svg in zip(pieces, svgs):
+            (folder / f'{p[0]}.svg').write_text(svg, encoding='utf-8')
+        made = in_background(self.write_eps, inkscape, [     # one Inkscape run
+            (folder / f'{p[0]}.eps', svg) for p, svg in zip(pieces, svgs)])
+
         def piece(entry):
             name, role, result, mark = entry
-            svg = render_svg_result(result, self.by_index, CF_PX)[0]
-            (folder / f'{name}.svg').write_text(svg, encoding='utf-8')
-            if inkscape:
-                eps = svg_to_eps(inkscape, svg)
-                if eps:
-                    (folder / f'{name}.eps').write_bytes(eps)
             tile = render_result(result, self.by_index, CF_PX)
             if result.get('background') is not None:
                 tile = tile.convert('RGB')
             (folder / f'{name}.png').write_bytes(png_bytes(tile, dpi=(300, 300),
                                                            compress_level=6))
             return tile.resize((800, round(800 * tile.height / tile.width)), Image.LANCZOS)
-        smalls = parallel(piece, pieces, job)
+        try:
+            smalls = parallel(piece, pieces, job)
+        finally:
+            forget_layers()
+        made.result()
         collection_sheet([(p[0], s) for p, s in zip(pieces, smalls)]).save(
             folder / 'preview.jpg', quality=92, dpi=(300, 300))
         (folder / 'collection.json').write_text(json.dumps(dict(

@@ -219,11 +219,16 @@ def render_svg(path, longest, region=None, layer=None, ink=None):
 
     region=(x0, y0, x1, y1, scale): render only that part of the longest-side
     render, `scale` times larger (crisp motifs at their final printed size)."""
+    return render_svg_text(Path(path).read_text(encoding='utf-8', errors='replace'),
+                           longest, region, layer, ink)
+
+
+def render_svg_text(text, longest, region=None, layer=None, ink=None):
+    """render_svg for SVG text."""
     try:
         import resvg_py
     except ImportError:
         raise RuntimeError('SVG motifs need: pip install resvg-py')
-    text = Path(path).read_text(encoding='utf-8', errors='replace')
     root = ET.fromstring(text)
     strip_backdrop(root, layer, ink)
     vx, vy, w, h = svg_box(root)
@@ -242,9 +247,14 @@ def render_svg(path, longest, region=None, layer=None, ink=None):
     ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
     svg = ET.tostring(root, encoding='unicode')
     try:
-        data = resvg_py.svg_to_bytes(svg_string=svg)
-    except TypeError:
-        data = resvg_py.svg_to_bytes(svg)
+        # without text the system fonts are not needed: loading them takes a
+        # while on Windows, for every motif drawn
+        data = resvg_py.svg_to_bytes(svg_string=svg, skip_system_fonts='<text' not in svg)
+    except TypeError:               # an older resvg-py
+        try:
+            data = resvg_py.svg_to_bytes(svg_string=svg)
+        except TypeError:
+            data = resvg_py.svg_to_bytes(svg)
     return Image.open(io.BytesIO(bytes(data))).convert('RGBA')
 
 
@@ -470,6 +480,7 @@ class Motif:
         for the saved full-size tile: an SVG is rendered straight at that size,
         a PNG is scaled down from its original file. Upscaling the 1400 px master
         made edges soft and stair-stepped. Same frame (and centre) as master."""
+        from .polish import in_worker      # (polish needs this module)
         w0, h0 = self.master.size
         scale = longest / max(w0, h0)
         if self.path.suffix.lower() == '.svg':
@@ -480,14 +491,14 @@ class Motif:
                 pad = 6
                 px0, py0 = max(0, x0 - pad), max(0, y0 - pad)
                 px1, py1 = min(self.render_size[0], x1 + pad), min(self.render_size[1], y1 + pad)
-                image = render_svg(self.path, MASTER_PX, (px0, py0, px1, py1, scale),
-                                   self.layer, self.ink)
+                image = in_worker(render_svg, self.path, MASTER_PX,
+                                  (px0, py0, px1, py1, scale), self.layer, self.ink)
                 image = remove_flat_background(image)
                 image = image.crop(tuple(round(v * scale) for v in
                                          (x0 - px0, y0 - py0, x1 - px0, y1 - py0)))
             else:
-                image = close_seams(render_svg(self.path, MASTER_PX, (x0, y0, x1, y1, scale),
-                                               self.layer, self.ink))
+                image = close_seams(in_worker(render_svg, self.path, MASTER_PX,
+                                              (x0, y0, x1, y1, scale), self.layer, self.ink))
         else:
             x0, y0, x1, y1 = self.crop
             if max(x1 - x0, y1 - y0) <= max(w0, h0):

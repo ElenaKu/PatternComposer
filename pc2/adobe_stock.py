@@ -7,7 +7,7 @@ import re
 import numpy as np
 
 from .colour import rgb_to_lab
-from .creative_fabrica import svg_to_eps
+from .creative_fabrica import svgs_to_eps
 from .svg_export import SVG_NS, XLINK_NS, num, svg_hex, svg_motif
 
 
@@ -152,9 +152,8 @@ def stock_eps(inkscape, svg, height, copies, motifs_by_index):
     """The artboard as EPS: Inkscape draws everything but the vector motifs, each
     motif is made once by Inkscape and kept as a procedure, every copy calls it
     under its own matrix, clipped to its tile."""
-    base = svg_to_eps(inkscape, svg).decode('latin-1')
     used = sorted({i for _, uses in copies for i, _ in uses})
-    procs = []
+    ones = []
     for i in used:
         motif = motifs_by_index[i]
         w0, h0 = motif.master.size
@@ -162,10 +161,14 @@ def stock_eps(inkscape, svg, height, copies, motifs_by_index):
         one = (f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="{SVG_NS}" '
                f'xmlns:xlink="{XLINK_NS}" version="1.1" width="{w0}pt" height="{h0}pt" '
                f'viewBox="0 0 {w0} {h0}"><defs>{group}</defs><use xlink:href="#m{i}_"/></svg>')
-        # the body flips y itself (1 0 0 -1 0 h0 cm): undo that, copies are placed
-        # in SVG units (y down)
-        procs.append(ps_procedures(f'PCm{i}', f'1 0 0 -1 0 {h0} cm\n'
-                                   + eps_body(svg_to_eps(inkscape, one))))
+        ones.append((i, h0, one))
+    # the artboard and every motif in one Inkscape run (starting it takes seconds)
+    made = svgs_to_eps(inkscape, [svg] + [one for _, _, one in ones])
+    base = made[0].decode('latin-1')
+    # the body flips y itself (1 0 0 -1 0 h0 cm): undo that, copies are placed
+    # in SVG units (y down)
+    procs = [ps_procedures(f'PCm{i}', f'1 0 0 -1 0 {h0} cm\n' + eps_body(eps))
+             for (i, h0, _), eps in zip(ones, made[1:])]
     calls = [f'q 1 0 0 -1 0 {height} cm']
     for (x, y, tile), uses in copies:
         if not uses:
