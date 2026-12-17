@@ -325,6 +325,10 @@ Asked 8 Dec, next in the queue:
       Done: the cover keeps 3 x 2 (readable as a thumbnail) and shows the 6 coloured
       patterns that differ most (colour and layout); transparent ones are left out of the
       cover. The second preview still shows all of them.
+- [x] Creative Fabrica: a preview like preview 1 for every background (Elena, 17 Dec).
+      Done: the pack folder also has pattern_NNN_bgK_preview.jpg (and _transparentK on the
+      checkerboard): the pattern on that background fills the picture (about two repeats
+      across), the same white title band and formats badge as preview 1.
 
 Decided against:
 
