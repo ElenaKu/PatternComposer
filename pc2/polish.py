@@ -24,13 +24,14 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ProcessPoolExecutor
 
-from . import config
+from . import config, fast
 from .config import RESULTS
 from .defects import defect_layout, defect_mode, repair
 from .improve import improvable, improve
 from .score import score_layout
 
-REPAIR_BUDGET = {'free': 0.8, 'fill': 0.3}     # seconds per result, by defect mode
+REPAIR_BUDGET = {'free': 0.8, 'fill': 0.3}     # at most, seconds per result, by defect mode
+REPAIR_TRIES = {'free': 100, 'fill': 40}       # changes measured per result, by defect mode
 WORKERS = min(RESULTS, os.cpu_count() or 1)
 HEAVY = ('master', 'thumb_png', 'report')       # not needed for layout and score
 
@@ -58,7 +59,7 @@ def polish_one(entry, motifs_by_index, seeds):
     if mode is not None:
         new_items, defects, value, what = repair(
             items, motifs_by_index, random.Random(seeds[1]), layout, mode == 'free',
-            seconds=REPAIR_BUDGET.get(mode, 0))
+            seconds=REPAIR_BUDGET.get(mode, 0), tries=REPAIR_TRIES.get(mode, 0))
         if what:
             out['fixed'] = f'{what} {score:.0f}->{value:.0f}'
             unlike = detail.get('unlike', 0)        # Reference: kept
@@ -101,6 +102,7 @@ def _start_worker():
 
 
 def _ready():
+    fast.warm_up()
     return os.getpid()
 
 
@@ -205,6 +207,7 @@ def warm_up():
     def run():
         global _failures
         try:
+            fast.warm_up()          # here too: the other layouts are scored here
             workers = pool()
             if workers is not None:
                 for future in [workers.submit(_ready) for _ in range(WORKERS)]:

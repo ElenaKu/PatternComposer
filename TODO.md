@@ -182,8 +182,8 @@ Principles:
       and new workers are started. On 2 cores Dense went from 10.2 s to 6.1 s; with 6
       or more cores the six polishes take the time of one (about 1.4 s), so about 3 s.
       To be measured on Elena's machine.
-- [ ] The polishing loop in a fast language (Elena, 8 Dec: "let us rewrite it at once").
-      Not done yet. Measured: one scored move takes about 13 ms (about 75 moves a
+- [x] The polishing loop in a fast language (Elena, 8 Dec: "let us rewrite it at once").
+      Measured 8 Dec: one scored move takes about 13 ms (about 75 moves a
       second): 42 % rebuilding the layout grid from all motifs for every move, 39 % the
       score, 20 % the distance map; about a third is already compiled code (scipy,
       numpy). The budgets are in seconds, so a faster loop gives more moves in the
@@ -198,6 +198,19 @@ Principles:
       checked on 18 layouts); the 40 free-scatter candidates are built and scored in
       the polishing workers. On 4 cores: candidates 1.6-2.0 s -> 0.5-0.9 s, Dense /
       Airy / Packed / Tossed Compose 3.3-4.7 s -> 2.2-3.4 s.
+      Done 17 Dec (Elena: "Полное ускорение на быстром языке"): the inner loops are
+      compiled with Numba (pc2/fast.py, pip install numba; without it the program runs
+      the old NumPy code and says so at start): the wrapped distance map (exact, the same
+      numbers as scipy), coverage and tracking, twins / colour / hero spread, colour
+      harmony (remembered per motif mix), placing a motif and the "does it fit" check,
+      the accidental-line search of the defect check; the blur spread is taken from one
+      FFT (Parseval) instead of two. Same seed -> the same layouts as before in all 27
+      layouts; scores equal to 1e-12. Scored Improve moves 122 -> ~340 a second, defect
+      repair 73 -> 280 checks a second (4 cloud cores). Improve and repair now stop
+      after a number of tries (Improve 120, repair 100 / 40) and keep the old seconds
+      only as a ceiling, so the speed shortens the wait: 21 Composes 81 s -> 54 s,
+      e.g. Airy 4.8 -> 3.0 s, Spaced 3.6 -> 1.9 s, with slightly higher scores after
+      polishing (79.8 -> 80.1). The blur itself stays an FFT (NumPy).
 - [ ] Hosting, and sign-in if needed.
       Ready: site/Dockerfile for Hugging Face Spaces (free, 2 CPU, 16 GB), steps in
       SITE.md. Waiting for Elena to create the Space. No sign-in yet.

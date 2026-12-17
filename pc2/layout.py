@@ -6,7 +6,7 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from . import config
+from . import config, fast
 from .config import GRID, KALEIDO, MAX_HIDDEN, RADIAL, ROLE_ORDER, STYLES, WALLPAPER
 from .torus import wrap_index
 
@@ -177,6 +177,9 @@ class Layout:
         self.owner = np.full((GRID, GRID), -1, int)   # item index on every cell
 
     def fits(self, mask, x, y):
+        if fast.FAST:
+            return not fast.overlaps(self.blocked, mask, int(round(y * GRID)),
+                                     int(round(x * GRID)))
         return not (self.blocked[wrap_index(mask, x * GRID, y * GRID)] & mask).any()
 
     def orbit_fits(self, motif, size_px, points, margin_px):
@@ -241,11 +244,6 @@ class Layout:
         mask = motif.mask(size_px, angle, flip)
         if tucked:                      # keep its stem free of later motifs too
             mask = mask | motif.reach(size_px, flip)
-        index = wrap_index(mask, x * GRID, y * GRID)
-        self.occupied[index] |= mask
-        owner = self.owner[index]
-        owner[mask] = len(self.items)
-        self.owner[index] = owner
         key = (id(motif), motif.px(size_px), angle, flip, margin_px, tucked)
         cached = _WIDE.get(key)
         if cached is None:
@@ -255,12 +253,23 @@ class Layout:
             cached = _WIDE[key] = (motif, ndimage.binary_dilation(
                 np.pad(mask, margin_px), iterations=margin_px) if margin_px else mask)
         wide = cached[1]
-        self.blocked[wrap_index(wide, x * GRID, y * GRID)] |= wide
+        if fast.FAST:                   # compiled: one pass over the cells
+            cells = fast.stamp(self.occupied, self.owner, self.blocked, mask,
+                               int(round(y * GRID)), int(round(x * GRID)), wide,
+                               len(self.items))
+        else:
+            index = wrap_index(mask, x * GRID, y * GRID)
+            self.occupied[index] |= mask
+            owner = self.owner[index]
+            owner[mask] = len(self.items)
+            self.owner[index] = owner
+            self.blocked[wrap_index(wide, x * GRID, y * GRID)] |= wide
+            cells = mask.sum()
         # z: drawing order (higher on top); tucked motifs go under their cover
         self.items.append(dict(motif=motif.index, role=role, x=x % 1.0, y=y % 1.0,
                                size=motif.px(size_px) / GRID, angle=angle, flip=flip,
                                z=float(ROLE_ORDER[role] * 10 if z is None else z),
-                               area=float(mask.sum()) / GRID ** 2))
+                               area=float(cells) / GRID ** 2))
         if tucked:
             self.items[-1]['tucked'] = motif.tuck
             self.items[-1]['under'] = list(under or [])   # items drawn over its end

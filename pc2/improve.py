@@ -19,7 +19,8 @@ from .score import score_layout
 from .torus import free_distance, wrap_blur, wrap_index
 
 
-IMPROVE_SECONDS = 0.6       # per shown layout
+IMPROVE_TRIES = 120         # scored changes per shown layout
+IMPROVE_SECONDS = 0.6       # ... but never longer than this (a slow computer)
 IMPROVE_STYLES = ('dense', 'airy', 'packed', 'spaced', 'fractal')   # Tossed, One-way: 'dense'
 IMPROVE_MOVES = dict(move=3, gap=2, level=3, resize=2, swap=2, add=3, remove=1)
 
@@ -35,8 +36,10 @@ def improvable(layout):
             and not any(it.get('tucked') for it in layout.items))
 
 
-def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
-    """(layout, score, detail, moves kept): the best layout found in `seconds`."""
+def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None,
+            tries=IMPROVE_TRIES):
+    """(layout, score, detail, moves kept): the best layout found in `tries`
+    scored changes (or `seconds`, whichever ends first)."""
     if score is None:
         score = score_layout(layout, motifs_by_index)[0]
     if not improvable(layout):
@@ -112,8 +115,8 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
         or sorted({it['motif'] for it in items})
     start_count, kept = len(items), 0
     names, weights = zip(*IMPROVE_MOVES.items())
-    started = time.time()
-    while (spent := time.time() - started) < seconds:
+    started, tried = time.time(), 0
+    while tried < tries and (spent := time.time() - started) < seconds:
         move = rng.choices(names, weights)[0]
         k = rng.randrange(len(items))
         it, rest = items[k], items[:k] + items[k + 1:]
@@ -180,8 +183,10 @@ def improve(layout, motifs_by_index, rng, seconds=IMPROVE_SECONDS, score=None):
         if new is None:
             continue
         value = score_layout(lay, motifs_by_index)[0]
-        heat = 0.3 * max(0.0, 1 - spent / seconds)       # simulated annealing
-        if value > now or rng.random() < math.exp((value - now) / heat):
+        done = max(spent / seconds, tried / tries)     # share of the budget used
+        tried += 1
+        heat = 0.3 * (1 - done)                          # simulated annealing
+        if value > now or heat > 0 and rng.random() < math.exp((value - now) / heat):
             items, current, now = new, lay, value
             kept += 1
             if now > best[0]:
