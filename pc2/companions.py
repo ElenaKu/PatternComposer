@@ -347,9 +347,10 @@ def motif_element(motif, colour, step, lattice='half drop', rng=None):
     return layout.items
 
 
-def companions(result, by_index, motifs, ground, rng=None, recent=()):
+def companions(result, by_index, motifs, ground, rng=None, recent=(), only=None):
     """[(family, rule text, result fields)]: three drawn companions of a hero
-    result and one made of a motif's silhouette."""
+    result and one made of a motif's silhouette. only: just one companion of that
+    family, drawn anew (a new hand, scale and colour order)."""
     rng = rng or random.Random()
     sizes = sorted((it['size'] for it in result['items']), reverse=True)
     big = sizes[:max(1, len(sizes) // 4)]
@@ -358,6 +359,8 @@ def companions(result, by_index, motifs, ground, rng=None, recent=()):
         it['motif'] for it in result['items'] if it['size'] >= big[-1])]
     large = [by_index.get(getattr(m, 'source', m.index), m) for m in large] or motifs
     families, t = pick_families(large, 3, rng, recent)
+    if only:
+        families = [(only, FAMILIES[only])] if only in FAMILIES and only != 'motif element' else []
     colours = hero_colours(result, by_index)
     ground_hex = hexc(ground)
     out = []
@@ -376,6 +379,8 @@ def companions(result, by_index, motifs, ground, rng=None, recent=()):
                                              for h, v in zip(hexes, shares))
                 + f"; step {step / T:.3f} = {ratio:.3f} x large motif {hero_size:.3f}")
         out.append((family, rule, dict(items=[], vector_ground=markup, ground_hex=ground_hex)))
+    if only and only != 'motif element':
+        return out
     # the motif element: a motif in turn (simplest first), a colour that shows
     allowed = sorted(large, key=lambda m: (measure(m)['roundness'] > 0.85, m.complexity))
     simple = allowed[rng.randrange(min(len(allowed), 3))]

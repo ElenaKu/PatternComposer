@@ -193,7 +193,7 @@ class ColorwaysMixin:
             cards.append(self.colorway(key, e['name'], mapping, bg))
         return dict(variants=cards)
 
-    def companions(self, key):
+    def companions(self, key, family=None):
         """Companions of a result: simple patterns picked from its large motifs
         (contrast in shape, kinship in colour and scale); one card each, the rule
         that picked it shown under it."""
@@ -208,9 +208,11 @@ class ColorwaysMixin:
         cards = []
         # families shown lately are skipped, so each click and each card differs
         recent = self.__dict__.setdefault('companion_recent', [])
-        made = companions(base, self.by_index, motifs, tuple(ground), recent=recent[-9:])
-        recent.extend(family for family, _, _ in made if family != 'motif element')
-        del recent[:-30]
+        made = companions(base, self.by_index, motifs, tuple(ground), recent=recent[-9:],
+                          only=family)
+        if not family:  # a redraw of one kind leaves the recent list as it is
+            recent.extend(f for f, _, _ in made if f != 'motif element')
+            del recent[:-30]
         for family, rule, fields in made:
             result = dict(base, **fields, background=tuple(ground), colorway=
                           'companion_' + family.replace(' ', '_'), companion=rule,
@@ -225,6 +227,6 @@ class ColorwaysMixin:
             new_key = f'{key}-cp{self.counter}'
             self.results[new_key] = result
             cards.append(dict(id=new_key, label=family, hex='#%02x%02x%02x' % tuple(int(v) for v in ground), colorway=True,
-                              rule=rule))
+                              rule=rule, base=key))
         return dict(variants=cards)
 
