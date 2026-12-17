@@ -327,8 +327,10 @@ Asked 8 Dec, next in the queue:
       cover. The second preview still shows all of them.
 - [x] Creative Fabrica: a preview like preview 1 for every background (Elena, 17 Dec).
       Done: the pack folder also has pattern_NNN_bgK_preview.jpg (and _transparentK on the
-      checkerboard): the pattern on that background fills the picture (about two repeats
-      across), the same white title band and formats badge as preview 1.
+      checkerboard), the same white title band and formats badge as preview 1.
+      Elena, 17 Dec: each such preview shows the main pattern and its companions on that
+      background in the 3 x 2 grid (main first; companions made on that background with
+      the Companions button and ticked). Without companions the pattern fills the picture.
 
 Decided against:
 
