@@ -10,7 +10,7 @@ Inkscape and writing the files run without it, several files at a time.
 import itertools
 import os
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 
 # files drawn at the same time: every one holds a 5000 px tile (about 100 MB)
@@ -85,3 +85,17 @@ def parallel(function, items, job=None):
         return [one(item) for item in items]
     with ThreadPoolExecutor(WORKERS) as pool:
         return list(pool.map(one, items))
+
+
+def in_background(function, *args):
+    """function(*args) started in a thread; .result() of the answer waits for it
+    (and raises its error). For Inkscape while the pictures are drawn."""
+    future = Future()
+
+    def run():
+        try:
+            future.set_result(function(*args))
+        except BaseException as error:
+            future.set_exception(error)
+    threading.Thread(target=run, daemon=True).start()
+    return future

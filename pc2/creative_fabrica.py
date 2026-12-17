@@ -14,19 +14,17 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .config import CF_PREVIEW, CF_PX
-from .motifs import fit, remove_flat_background, render_svg, strip_backdrop, svg_box
+from .motifs import fit, remove_flat_background, render_svg_text, strip_backdrop, svg_box
+from .polish import in_worker
+from .render import png_bytes
 from .svg_export import SVG_NS, XLINK_NS
 
 
-def motif_files(motif):
-    """One motif for the pack: (SVG text cropped to the drawing, or None for a PNG
-    motif; transparent PNG, 5000 px on the longest side for an SVG motif)."""
+def motif_svg(motif):
+    """One SVG motif for the pack, cropped to the drawing (text), or None for a
+    PNG motif."""
     if motif.path.suffix.lower() != '.svg':
-        image = Image.open(motif.path).convert('RGBA')
-        if np.asarray(image)[..., 3].min() == 255:
-            image = remove_flat_background(image)
-        box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
-        return None, image.crop(box) if box else image
+        return None
     root = ET.fromstring(motif.path.read_text(encoding='utf-8', errors='replace'))
     strip_backdrop(root, motif.layer, motif.ink)
     vx, vy, w, h = svg_box(root)
@@ -42,12 +40,26 @@ def motif_files(motif):
     root.attrib.pop('preserveAspectRatio', None)
     ET.register_namespace('', SVG_NS)
     ET.register_namespace('xlink', XLINK_NS)
-    svg = ET.tostring(root, encoding='unicode')
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / 'motif.svg'
-        path.write_text(svg, encoding='utf-8')
-        png = render_svg(path, CF_PX)
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + svg, png
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding='unicode')
+
+
+def svg_png(svg):
+    """An SVG motif as a transparent 300 dpi PNG file, CF_PX on the longest side.
+    Runs in a worker process (the SVG renderer keeps Python busy: threads would
+    draw one motif at a time)."""
+    return png_bytes(render_svg_text(svg, CF_PX), dpi=(300, 300), compress_level=6)
+
+
+def motif_png(motif, svg):
+    """The motif as a transparent 300 dpi PNG file: the SVG drawn CF_PX on its
+    longest side in a worker process, a PNG motif cut out and cropped."""
+    if svg is not None:
+        return in_worker(svg_png, svg)
+    image = Image.open(motif.path).convert('RGBA')
+    if np.asarray(image)[..., 3].min() == 255:
+        image = remove_flat_background(image)
+    box = image.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
+    return png_bytes(image.crop(box) if box else image, dpi=(300, 300), compress_level=6)
 
 
 def find_inkscape():
@@ -64,19 +76,45 @@ def find_inkscape():
     return None
 
 
+def svgs_to_eps(inkscape, svgs):
+    """Every SVG text as EPS (PostScript level 3), all made by one Inkscape run:
+    starting Inkscape takes seconds, converting a file a fraction of that. A file
+    the list run did not make is made on its own."""
+    if not svgs:
+        return []
+    hide = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    with tempfile.TemporaryDirectory() as folder:
+        sources = []
+        for i, svg in enumerate(svgs):
+            source = Path(folder) / f'f{i}.svg'
+            source.write_text(svg, encoding='utf-8')
+            sources.append(source)
+        if len(sources) > 1:
+            for start in range(0, len(sources), 40):    # Windows: short command lines
+                part = sources[start:start + 40]
+                try:
+                    subprocess.run([inkscape, '--export-type=eps', '--export-text-to-path',
+                                    *map(str, part)], capture_output=True,
+                                   timeout=120 + 60 * len(part), creationflags=hide)
+                except subprocess.TimeoutExpired:
+                    pass
+        out = []
+        for source in sources:
+            target = source.with_suffix('.eps')
+            if not target.is_file():
+                subprocess.run([inkscape, str(source), '--export-type=eps',
+                                f'--export-filename={target}', '--export-text-to-path'],
+                               capture_output=True, timeout=600, creationflags=hide)
+            if not target.is_file():
+                raise RuntimeError('Inkscape could not make the EPS file (Inkscape 1.0 or'
+                                   ' newer is needed).')
+            out.append(target.read_bytes())
+        return out
+
+
 def svg_to_eps(inkscape, svg):
     """The SVG text as EPS (PostScript level 3) made by Inkscape."""
-    with tempfile.TemporaryDirectory() as folder:
-        source, target = Path(folder) / 'tile.svg', Path(folder) / 'tile.eps'
-        source.write_text(svg, encoding='utf-8')
-        subprocess.run([inkscape, str(source), '--export-type=eps',
-                        f'--export-filename={target}', '--export-text-to-path'],
-                       capture_output=True, timeout=600,
-                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        if not target.is_file():
-            raise RuntimeError('Inkscape could not make the EPS file (Inkscape 1.0 or newer'
-                               ' is needed).')
-        return target.read_bytes()
+    return svgs_to_eps(inkscape, [svg])[0]
 
 
 def numbered_folder(out, prefix='pattern'):
