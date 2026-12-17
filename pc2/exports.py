@@ -6,7 +6,7 @@ import zipfile
 
 from PIL import Image
 
-from .adobe_stock import (eps_with_metadata, stock_eps, stock_layout,
+from .adobe_stock import (eps_with_metadata, stock_eps, stock_grid, stock_layout,
     stock_metadata, stock_shadow_svg, stock_tile, svg_with_metadata, write_stock_csv)
 from .config import CF_PX, OUTPUT_DIR, REPEAT_TILE_PX, TILE_PX, TILINGS
 from .creative_fabrica import (cf_contents, cf_cover, checkerboard, find_inkscape,
@@ -213,6 +213,9 @@ Creative Fabrica / Adobe Stock sets."""
                 path.write_text(svg_with_metadata(svg, title, keywords), encoding='utf-8')
                 notes.append('no EPS: install Inkscape from inkscape.org and restart; the SVG'
                              ' is saved instead (Adobe Stock takes SVG too)')
+            if len(results) > 5 and len(results) % stock_grid(len(results))[0]:
+                notes.append(f'{len(results)} backgrounds cannot make equal rows: tick one'
+                             ' more or one less')
             if rasters:
                 notes.append('the vector file has embedded pictures (PNG motifs, Mesh or Mosaic):'
                              ' Adobe Stock rejects vectors with rasters, use SVG motifs and plain'

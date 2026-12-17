@@ -39,13 +39,24 @@ STOCK_FLORAL = {'flower', 'flowers', 'floral', 'rose', 'roses', 'peony', 'peonie
                 'garden', 'wildflower', 'wildflowers', 'herb', 'herbs', 'plant', 'plants'}
 
 
+def stock_grid(count):
+    """(columns, rows) for count tiles: every row full, the grid closest to 3:2
+    (wider than tall); a prime count above 5 has no such grid and keeps a shorter
+    last row."""
+    if count <= 5:
+        return count, 1
+    grids = [(count // r, r) for r in range(2, count) if count % r == 0 and count // r >= r]
+    if grids:
+        return min(grids, key=lambda g: abs(math.log(g[0] / g[1] / 1.5)))
+    cols = math.ceil(count / 2) if count <= 8 else math.ceil(math.sqrt(count * 1.5))
+    return cols, math.ceil(count / cols)
+
+
 def stock_layout(count):
     """(tile side, [(x, y) of each tile], (width, height)) of the artboard:
-    up to 4 tiles in one row, then 2 rows (3x2, 4x2), then a square-ish grid;
-    an unfinished last row is centred."""
-    cols = count if count <= 4 else math.ceil(count / 2) if count <= 8 \
-        else math.ceil(math.sqrt(count))
-    rows = math.ceil(count / cols)
+    the same number of tiles in every row (15 = 5x3, 20 = 5x4, 12 = 4x3), up to 5
+    in one row; only a prime count (7, 11, 13...) has a shorter, centred last row."""
+    cols, rows = stock_grid(count)
     a = cols + (cols - 1) * STOCK_GAP + 2 * STOCK_MARGIN
     b = rows + (rows - 1) * STOCK_GAP + 2 * STOCK_MARGIN
     tile = int(math.sqrt(STOCK_MP / (a * b)))
