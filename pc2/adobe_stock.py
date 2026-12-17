@@ -13,7 +13,6 @@ from .svg_export import SVG_NS, XLINK_NS, num, svg_hex, svg_motif
 
 STOCK_MP = 24e6             # artboard area: Adobe Stock wants 15-65 MP for vectors
 STOCK_GAP, STOCK_MARGIN = 0.14, 0.20    # share of the tile side
-STOCK_COUNT = 3             # backgrounds in an Adobe Stock set (the first 3)
 STOCK_CATEGORY = 8          # Adobe Stock category 8 = Graphic Resources
 STOCK_AI_WORDS = ('qwen', 'seed', 'flux', 'sdxl', 'midjourney', 'dalle', 'dall-e',
                   'stable', 'diffusion', 'firefly', 'comfy', 'leonardo', 'ideogram')
