@@ -38,7 +38,8 @@ from .layout import assign_roles, role_rank
 from .marks import MarksMixin
 from .mosaic import INNER_OF, score_mosaic, sliver_share, tile_mask
 from .motifs import Motif, scan_folder, svg_has_layers
-from .sprigs import ROSETTE_KINDS, SPRIG_KINDS, build_rosettes, build_sprigs
+from .sprigs import (FACING_LABELS, ROSETTE_FACINGS, ROSETTE_KINDS, SPRIG_KINDS,
+                     build_rosettes, build_sprigs)
 from .placed import (BLOCK_LATTICES, build_blocks, build_border, build_medallion,
                      build_placement)
 from .render import png_bytes, render_result
@@ -341,9 +342,27 @@ class Composer(ExportsMixin, MarksMixin, CollectionViewMixin, AutoMixin, Colorwa
             kinds([(kind, lambda rng, k=kind: build_sprigs(roles, rng, k, scale, rotation))
                    for kind in SPRIG_KINDS], 3)
         elif style_name == 'rosettes':
-            # four sprigs round a point + single upright sprigs between (Elena, 14 Dec)
-            kinds([(kind, lambda rng, k=kind: build_rosettes(roles, rng, k, scale, rotation))
-                   for kind in ROSETTE_KINDS], 3)
+            # four sprigs round a point + single upright sprigs between (Elena, 14 Dec);
+            # stems, heads or sides to the middle (17 Dec): the best of every way first,
+            # so the first page shows each of them, then the rest by score
+            groups = {}
+            for facing in ROSETTE_FACINGS:
+                for kind in ROSETTE_KINDS:
+                    label = f'{kind} {FACING_LABELS[facing]}'.strip()
+                    groups[(facing, kind)] = sorted(
+                        (run(build_rosettes(roles, new_rng(), kind, scale, rotation, facing),
+                             label) for _ in range(2)), key=lambda c: -c[0])
+            winners = sorted((g[0] for g in groups.values() if g), key=lambda c: -c[0])
+            firsts = []
+            for facing in ROSETTE_FACINGS:
+                best = max((groups[(facing, k)][0] for k in ROSETTE_KINDS
+                            if groups[(facing, k)]), key=lambda c: c[0], default=None)
+                if best is not None:
+                    firsts.append(best)
+            scored.extend(sorted(firsts, key=lambda c: -c[0]))
+            scored.extend(c for c in winners if not any(c is f for f in firsts))
+            scored.extend(sorted((g[1] for g in groups.values() if len(g) > 1),
+                                 key=lambda c: -c[0]))
         elif style_name == 'lattice':
             kinds([(kind, lambda rng, k=kind: build_lattice(roles, rng, k, scale, rotation))
                    for kind in LATTICES], CANDIDATES // 4)
