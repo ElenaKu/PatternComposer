@@ -562,14 +562,21 @@ Rule: contrast in shape, kinship in colour and scale.
       step (0.618 / 0.382) and the motif element (motif, colour, half drop / rows /
       tossed) vary too.
 - [ ] Check on the cranes and on a round flower set; Elena says which pairs are good.
-- [ ] Companions in the style of the motifs (Elena, 8 Dec: delicate French-romance motifs
+- [x] Companions in the style of the motifs (Elena, 8 Dec: delicate French-romance motifs
       - stairs, vases, carafes, railings with roses - get a tartan-like check that does
       not belong there; the geometric companions are fine as patterns, but not in the
       motifs' style). Cause: the rule is contrast in shape (round motif -> straight
       lines). Proposed instead: kinship - a companion drawn the way the motif is drawn
       (curved thin motifs -> waves, arcs, scales, speckle; check and zigzag only for
       angular motifs), and more companions made of the motifs' own small elements.
-      Waiting for Elena to compare the two rules on the Analysis page.
+      Done (17 Dec): the Companions button picks by kinship. Curve and line body of the
+      large motifs (motif_report.shape_numbers) against each family's own; families
+      under kinship 60 are not drawn, the closer ones more often. Thin curly test set
+      (rose, carafe, leaf: curve 0.85, body 0.08): straight-line families 23 % -> 0 %
+      (scales, arcs, rings, waves, speckle, dots); bold angular set: stripes, rhombuses,
+      check. The motif element may now be any motif of the pattern (a small leaf or
+      bud too). Picture: companion-kinship/kinship_companions.png. To check on
+      Elena's own romantic motifs.
 - [x] Analysis page for debugging (Elena, 8 Dec): every loaded motif with its numbers
       next to it, its colours, and the companions that go with it.
       Done: "motif analysis" in the top line of the page opens /analysis

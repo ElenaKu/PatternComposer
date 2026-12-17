@@ -53,7 +53,7 @@ h4+.small{margin-top:-4px}
 <li><b>Weight</b> = fill &times; eye-catch; eye-catch grows with darkness and with chroma of the mean colour. <b>Role</b> and rank are within the motif's folder; in Compose they are worked out again for the selected motifs.</li>
 <li><b>Colours</b>: up to 5 main colours (k-means in CIE Lab) with their paint shares. Lightness L and chroma C are their weighted means. Contrast is the lightness range of the paint (5th to 95th percentile). Warmth: +1 all orange-red, &minus;1 all blue-green, weighted by chroma. Scheme: the simplest hue scheme on the colour wheel the colours fit.</li>
 <li><b>Companions, kinship</b> (a proposal, not used by Compose yet): every family has a curve and a body value (shown in the list above); kinship = 100 &times; (1 &minus; (<span id="c_share"></span> &times; |curve difference| + the rest &times; |body difference|)). High = the companion is drawn the way the motif is drawn.</li>
-<li><b>Companions, Compose now</b>: contrast in shape. Trait strengths (round, long, lacy, solid, angular) come from the measurements; a family's weight is 0.15 + trait&sup2; and the percentage is its share of all weights. In Compose the traits are taken from the large motifs of the pattern, three families are drawn by these weights.</li>
+<li><b>Companions, Compose now</b>: kinship. Only the families with kinship 60 and more are drawn (at least the four most akin); a family's weight is ((kinship &minus; 60 + 10) / 50)&sup2; and the percentage is its share of all weights. In Compose the curve and body are taken from the large motifs of the pattern, three families are drawn by these weights.</li>
 </ul></details>
 <div id="setbox"></div>
 <div id="rows"></div>
@@ -77,11 +77,11 @@ function companions(box,r){
  const kin=el('div','kin');r.kin.slice(0,4).forEach(k=>kin.append(card(k.family,k.score,k.family)));box.append(kin);
  const rest=el('div','chips');r.kin.slice(4).forEach(k=>rest.append(chip(k.family+' '+k.score,k.score)));box.append(rest);
  box.append(el('h4','','Compose picks now'));box.lastChild.style.marginTop='10px';
- box.append(el('div','small','contrast in shape: '+Object.entries(r.traits).map(([k,v])=>k+' '+f2(v)).join(' · ')));
+ box.append(el('div','small','by kinship: only families with kinship 60 and more'));
  const now=el('div','chips');const score={};r.kin.forEach(k=>score[k.family]=k.score);
- r.now.forEach(n=>{const c=el('span','chip',n.family+' '+n.chance+'%');c.title=n.trait+' motif: '+n.family+' (kinship '+score[n.family]+')';c.style.cssText=heat(score[n.family]);now.append(c);});box.append(now);
+ r.now.forEach(n=>{const c=el('span','chip',n.family+' '+n.chance+'%');c.title=n.family+' ('+n.trait+')';c.style.cssText=heat(score[n.family]);now.append(c);});box.append(now);
  const bad=r.now.slice(0,6).filter(n=>score[n.family]<45);
- if(bad.length)box.append(el('div','warn','Compose favours '+bad.map(n=>n.family+' (kinship '+score[n.family]+')').join(', ')+': picked for contrast, not drawn like the motif.'));
+ if(bad.length)box.append(el('div','warn','Compose favours '+bad.map(n=>n.family+' (kinship '+score[n.family]+')').join(', ')+': not drawn like the motif.'));
 }
 
 function row(r){const box=el('div','box motif');box.id='m'+r.id;
