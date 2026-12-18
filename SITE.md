@@ -1,7 +1,8 @@
 # Seamly (seamly.cc): простой PatternComposer на Cloudflare
 
 `web/index.html` — простая версия программы в одной странице. Посетитель загружает свои PNG или SVG
-мотивы (до 8), выбирает одну из 9 раскладок (Grid, Half drop, Brick, Mirror, Diamond, Scatter, Toss,
+мотивы (до 2, кнопка ⇄ меняет их местами), выбирает одну из 11 раскладок (Grid, Half drop, Brick, Mirror,
+Diagonal, Columns, Diamond, Scatter, Toss,
 Turn, Stripes), меняет размер, число повторов и фон и скачивает бесшовный тайл: PNG 2000/4000/6000 px
 или SVG (SVG-мотивы остаются векторными). Всё считается в браузере посетителя, сервер не нужен,
 мотивы никуда не загружаются. Поэтому сайт бесплатно раздаёт Cloudflare Pages.
