@@ -25,6 +25,14 @@
               border: 0; background: #2b2622; color: #fff; font-size: 12px; line-height: 18px; padding: 0;
               cursor: pointer; display: none; }
   .m:hover button { display: block; }
+  .m[data-open] { cursor: pointer; }
+  .m.sel { border-color: #c4572f; box-shadow: 0 0 0 1px #c4572f; }
+  .m i { position: absolute; left: 3px; bottom: 1px; font-style: normal; font-size: 11px; color: #8a8178; }
+  .layers { margin-top: 8px; background: #fff; border: 1px solid #e3dbd2; border-radius: 8px; padding: 6px 10px;
+            display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; }
+  .layers b { font-size: 12px; color: #8a8178; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layers label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .layers input { accent-color: #c4572f; }
   .add { cursor: pointer; color: #c4572f; font-size: 26px; border-style: dashed; background: none; }
   .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .lay { border: 1px solid #e3dbd2; background: #fff; border-radius: 8px; padding: 6px 4px 4px; cursor: pointer;
@@ -68,6 +76,7 @@
     <section>
       <h2>Motifs</h2>
       <div class="motifs" id="motifs"></div>
+      <div class="layers" id="layers" hidden></div>
       <input type="file" id="file" accept=".png,.svg,.jpg,.jpeg,.webp,image/png,image/svg+xml,image/jpeg,image/webp" multiple hidden>
     </section>
     <section>
@@ -254,11 +263,29 @@ function prefixIds(text, pre) {
       `<style${a}>${css.replace(/\.([A-Za-z_][\w-]*)(?=[^{}]*\{)/g, `.${pre}$1`)}</style>`);
 }
 
-function readSvg(text, name) {
+/* Layers of an SVG: its top-level groups (Inkscape/Illustrator layers); when everything sits in
+   one wrapper group, that group's own groups. */
+function svgLayers(svg) {
+  let parent = svg;
+  for (;;) {
+    const gs = [...parent.children].filter(e => e.localName === 'g');
+    const other = [...parent.children].some(e => !['g', 'defs', 'style', 'title', 'desc', 'metadata', 'namedview'].includes(e.localName));
+    if (gs.length === 1 && !other && [...gs[0].children].filter(e => e.localName === 'g').length > 1) parent = gs[0];
+    else return gs;
+  }
+}
+function layerName(g, i) {
+  return g.getAttributeNS('http://www.inkscape.org/namespaces/inkscape', 'label') || g.getAttribute('inkscape:label')
+      || g.getAttribute('data-name') || g.getAttribute('id') || 'Layer ' + (i + 1);
+}
+
+function readSvg(text, name, hidden = []) {
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   const svg = doc.documentElement;
   if (svg.nodeName !== 'svg' || doc.querySelector('parsererror')) throw new Error(name + ': not an SVG');
   svg.querySelectorAll('script, foreignObject').forEach(e => e.remove());
+  const layers = svgLayers(svg), names = layers.map(layerName);
+  hidden.forEach(i => layers[i] && layers[i].remove());
   let vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
   const num = a => parseFloat(svg.getAttribute(a));
   if (vb.length !== 4 || vb.some(isNaN)) vb = [0, 0, num('width') || 100, num('height') || 100];
@@ -266,7 +293,7 @@ function readSvg(text, name) {
   svg.setAttribute('width', vb[2]); svg.setAttribute('height', vb[3]);
   svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   const clean = new XMLSerializer().serializeToString(svg);
-  return { kind: 'svg', svg: clean, vb, w: vb[2], h: vb[3],
+  return { kind: 'svg', svg: clean, vb, w: vb[2], h: vb[3], source: text, layers: names, hidden,
            inner: clean.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '') };
 }
 
@@ -325,7 +352,10 @@ async function addFiles(files) {
     try {
       let m;
       if (/svg/i.test(f.type) || /\.svg$/i.test(f.name)) {
-        m = readSvg(await f.text(), f.name);
+        const text = await f.text();
+        m = readSvg(text, f.name);
+        const bgLayer = m.layers.findIndex(n => /^\s*(background|bg|фон)\s*$/i.test(n));
+        if (bgLayer >= 0 && m.layers.length > 1) m = readSvg(text, f.name, [bgLayer]);   // paper layer off, like the desktop app
         m.url = URL.createObjectURL(new Blob([m.svg], { type: 'image/svg+xml' }));
       } else if (/^image\//.test(f.type)) {
         const raw = URL.createObjectURL(f);
@@ -341,16 +371,37 @@ async function addFiles(files) {
   showMotifs(); render();
 }
 
+const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 function showMotifs() {
+  if (!S.motifs.includes(S.open)) S.open = null;
   $('motifs').innerHTML = S.motifs.map((m, i) =>
-    `<div class="m" title="${m.name.replace(/"/g, '')}"><img src="${m.url}" alt=""><button data-i="${i}" aria-label="Remove">×</button></div>`).join('')
+    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : ''}">` +
+    `<img src="${m.url}" alt="">${m.layers && m.layers.length > 1 ? '<i>≡</i>' : ''}<button data-i="${i}" aria-label="Remove">×</button></div>`).join('')
     + (S.motifs.length < MAX_MOTIFS ? '<button class="m add" id="add" title="Add motifs">+</button>' : '');
+  const m = S.open, box = $('layers');
+  box.hidden = !m;
+  if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + m.layers.map((n, i) =>
+    `<label><input type="checkbox" data-l="${i}"${m.hidden.includes(i) ? '' : ' checked'}> ${escHtml(n)}</label>`).join('');
 }
 
 $('motifs').onclick = e => {
   if (e.target.id === 'add') return $('file').click();
   const i = e.target.dataset.i;
-  if (i !== undefined) { S.motifs.splice(+i, 1); showMotifs(); render(); }
+  if (i !== undefined) { S.motifs.splice(+i, 1); showMotifs(); render(); return; }
+  const card = e.target.closest('[data-open]'), m = card && S.motifs[card.dataset.open];
+  if (m && m.layers && m.layers.length > 1) { S.open = S.open === m ? null : m; showMotifs(); }
+};
+$('layers').onchange = async e => {
+  const m = S.open, l = +e.target.dataset.l;
+  const hidden = e.target.checked ? m.hidden.filter(x => x !== l) : [...m.hidden, l];
+  if (hidden.length === m.layers.length) { e.target.checked = true; return; }   // keep at least one layer
+  const n = readSvg(m.source, m.name, hidden);
+  n.name = m.name;
+  n.url = URL.createObjectURL(new Blob([n.svg], { type: 'image/svg+xml' }));
+  n.img = await loadImage(n.url);
+  URL.revokeObjectURL(m.url);
+  S.motifs[S.motifs.indexOf(m)] = S.open = n;
+  showMotifs(); render();
 };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('pick').onclick = () => $('file').click();
