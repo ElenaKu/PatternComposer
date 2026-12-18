@@ -40,6 +40,12 @@
   .layers input { accent-color: #c4572f; }
   .swap { border: 0; background: none; color: #c4572f; font-size: 20px; cursor: pointer; padding: 0; }
   .swap:hover { background: #fff; border-radius: 8px; }
+  h2.lh { display: flex; align-items: center; gap: 8px; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { width: 26px; height: 24px; border-radius: 6px; border: 1px solid #e3dbd2; background: #fff; cursor: pointer;
+         font: inherit; font-size: 12px; color: #5c544d; padding: 0; }
+  .tab.on { border-color: #c4572f; background: #c4572f; color: #fff; }
+  .tab.del { border: 0; background: none; color: #8a8178; font-size: 15px; }
   .add { cursor: pointer; color: #c4572f; font-size: 26px; border-style: dashed; background: none; }
   .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .lay { border: 1px solid #e3dbd2; background: #fff; border-radius: 8px; padding: 6px 4px 4px; cursor: pointer;
@@ -81,6 +87,7 @@
 <div class="app">
   <aside>
     <section>
+      <h2 class="lh">Layer <span class="tabs" id="tabs"></span></h2>
       <h2>Motifs</h2>
       <div class="motifs" id="motifs"></div>
       <div class="layers" id="layers" hidden></div>
@@ -112,13 +119,25 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. · v8 (18 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. · v9 (18 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
 const T = 1000;               // tile side in pattern units
 const MAX_MOTIFS = 2;
-const S = { motifs: [], layout: 'scatter', seed: 1 };
+/* Pattern layers: each layer has its own motifs (at most 2), layout, size, repeats and seed; they are
+   drawn bottom to top into one tile over one background. S.motifs, S.layout ... are the current layer's. */
+const MAX_LAYERS = 4;
+const newLayer = (first) => ({ motifs: [], layout: 'scatter', seed: 1, open: null,
+                               size: first ? 75 : 45, count: first ? 3 : 4 });
+const S = {
+  layers: [newLayer(true)], cur: 0,
+  get L() { return this.layers[this.cur]; },
+  get motifs() { return this.L.motifs; }, set motifs(v) { this.L.motifs = v; },
+  get layout() { return this.L.layout; }, set layout(v) { this.L.layout = v; },
+  get seed() { return this.L.seed; }, set seed(v) { this.L.seed = v; },
+  get open() { return this.L.open; }, set open(v) { this.L.open = v; },
+};
 
 /* ---------- layouts: each returns placements {m, x, y, s, rot, fx, fy} inside a T×T tile ---------- */
 function rng(seed) {
@@ -246,9 +265,14 @@ function scatter(n, count, size, seed, toss) {
   return out;
 }
 
-function placements() {
-  const L = LAYOUTS[S.layout];
-  return L.make(Math.max(1, S.motifs.length), +$('count').value, $('size').value / 100, S.seed, S.motifs);
+function placements(layer = S.L) {
+  return LAYOUTS[layer.layout].make(Math.max(1, layer.motifs.length), layer.count, layer.size / 100,
+                                    layer.seed, layer.motifs);
+}
+const filled = () => S.layers.filter(l => l.motifs.length);
+function drawAll(ctx, px) {             // every layer, bottom first, over the background
+  drawTile(ctx, px, [], [], background());
+  for (const l of filled()) drawTile(ctx, px, placements(l), l.motifs, null, false);
 }
 
 /* ---------- drawing ---------- */
@@ -270,9 +294,9 @@ function copies(list, motifs) {
   return out;
 }
 
-function drawTile(ctx, px, list, motifs, bg) {
+function drawTile(ctx, px, list, motifs, bg, clear = true) {
   const k = px / T;
-  ctx.clearRect(0, 0, px, px);
+  if (clear) ctx.clearRect(0, 0, px, px);
   if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, px, px); }
   for (const { p, m, w, h, x, y } of copies(list, motifs)) {
     ctx.save();
@@ -286,7 +310,8 @@ function drawTile(ctx, px, list, motifs, bg) {
 
 let previewUrl = null, timer = 0;
 function render() {
-  const stage = $('stage'), has = S.motifs.length > 0;
+  const stage = $('stage'), has = filled().length > 0;
+  showTabs();
   stage.classList.toggle('empty', !has);
   $('hello').style.display = has ? 'none' : '';
   $('png').disabled = $('svg').disabled = !has;
@@ -294,7 +319,7 @@ function render() {
   drawIcons();
   if (!has) { stage.style.backgroundImage = ''; stage.style.backgroundColor = '#fff'; return; }
   const cv = document.createElement('canvas'); cv.width = cv.height = 1200;
-  drawTile(cv.getContext('2d'), 1200, placements(), S.motifs, background());
+  drawAll(cv.getContext('2d'), 1200);
   cv.toBlob(b => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(b);
@@ -428,8 +453,9 @@ function loadImage(url) {
 }
 
 async function addFiles(files) {
+  const layer = S.L;            // files land in the layer that was open when they were dropped
   for (const f of files) {
-    if (S.motifs.length >= MAX_MOTIFS) break;
+    if (layer.motifs.length >= MAX_MOTIFS) break;
     try {
       let m;
       if (/svg/i.test(f.type) || /\.svg$/i.test(f.name)) {
@@ -446,7 +472,7 @@ async function addFiles(files) {
       } else continue;
       m.img = await loadImage(m.url);
       m.name = f.name;
-      S.motifs.push(m);
+      layer.motifs.push(m);
     } catch (e) { alert('Could not read ' + f.name); }
   }
   showMotifs(); render();
@@ -512,7 +538,28 @@ document.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 $('layouts').innerHTML = Object.entries(LAYOUTS).map(([id, L]) =>
   `<button class="lay" data-id="${id}"><canvas width="88" height="88"></canvas>${L.name}</button>`).join('');
 $('layouts').onclick = e => { const b = e.target.closest('.lay'); if (b) { S.layout = b.dataset.id; render(); } };
-['size', 'count', 'bg', 'clear'].forEach(id => $(id).oninput = later);
+['bg', 'clear'].forEach(id => $(id).oninput = later);
+['size', 'count'].forEach(id => $(id).oninput = () => { S.L[id] = +$(id).value; later(); });
+
+/* layer tabs: 1 2 3 + (add) and × (remove the current one) */
+function showTabs() {
+  $('tabs').innerHTML = S.layers.map((l, i) =>
+    `<button class="tab${i === S.cur ? ' on' : ''}" data-t="${i}" title="Layer ${i + 1}">${i + 1}</button>`).join('')
+    + (S.layers.length < MAX_LAYERS ? '<button class="tab" data-t="add" title="Add a layer">+</button>' : '')
+    + (S.layers.length > 1 ? '<button class="tab del" data-t="del" title="Delete this layer">×</button>' : '');
+}
+function toLayer(i) {
+  S.cur = i;
+  $('size').value = S.L.size; $('count').value = S.L.count;
+  showMotifs(); render();
+}
+$('tabs').onclick = e => {
+  const t = e.target.dataset.t;
+  if (t === undefined) return;
+  if (t === 'add') { S.layers.push(newLayer(false)); return toLayer(S.layers.length - 1); }
+  if (t === 'del') { S.layers.splice(S.cur, 1); return toLayer(Math.max(0, S.cur - 1)); }
+  toLayer(+t);
+};
 $('zoom').oninput = zoom;
 window.onresize = zoom;
 $('shuffle').onclick = () => { S.seed++; render(); };
@@ -526,27 +573,31 @@ const fileName = ext => `pattern_${S.layout}_${S.seed}.${ext}`;
 
 $('png').onclick = () => {
   const px = +$('px').value, cv = document.createElement('canvas'); cv.width = cv.height = px;
-  drawTile(cv.getContext('2d'), px, placements(), S.motifs, background());
+  drawAll(cv.getContext('2d'), px);
   cv.toBlob(b => save(b, fileName('png')), 'image/png');
 };
 
 $('svg').onclick = () => {
-  const list = placements(), f = n => +n.toFixed(2);
-  const defs = S.motifs.map((m, i) => m.kind === 'svg'
-    ? `<symbol id="motif${i}" viewBox="${m.vb.join(' ')}" overflow="visible">${prefixIds(m.inner, `m${i}_`)}</symbol>`
-    : `<symbol id="motif${i}" viewBox="0 0 ${m.w} ${m.h}"><image width="${m.w}" height="${m.h}" href="${m.data}"/></symbol>`).join('\n');
-  const uses = [];
-  for (const { p, w, h, x, y } of copies(list, S.motifs)) {
-    const t = `translate(${f(x)} ${f(y)})` + (p.rot ? ` rotate(${f(p.rot)})` : '') +
-              (p.fx || p.fy ? ` scale(${p.fx ? -1 : 1} ${p.fy ? -1 : 1})` : '');
-    uses.push(`<use href="#motif${p.m}" x="${f(-w / 2)}" y="${f(-h / 2)}" width="${f(w)}" height="${f(h)}" transform="${t}"/>`);
-  }
+  const f = n => +n.toFixed(2), defs = [], uses = [];
+  S.layers.forEach((l, li) => {
+    if (!l.motifs.length) return;
+    l.motifs.forEach((m, i) => defs.push(m.kind === 'svg'
+      ? `<symbol id="l${li}motif${i}" viewBox="${m.vb.join(' ')}" overflow="visible">${prefixIds(m.inner, `l${li}m${i}_`)}</symbol>`
+      : `<symbol id="l${li}motif${i}" viewBox="0 0 ${m.w} ${m.h}"><image width="${m.w}" height="${m.h}" href="${m.data}"/></symbol>`));
+    uses.push(`<g id="layer${li + 1}" inkscape:groupmode="layer" inkscape:label="Layer ${li + 1}">`);
+    for (const { p, w, h, x, y } of copies(placements(l), l.motifs)) {
+      const t = `translate(${f(x)} ${f(y)})` + (p.rot ? ` rotate(${f(p.rot)})` : '') +
+                (p.fx || p.fy ? ` scale(${p.fx ? -1 : 1} ${p.fy ? -1 : 1})` : '');
+      uses.push(`<use href="#l${li}motif${p.m}" x="${f(-w / 2)}" y="${f(-h / 2)}" width="${f(w)}" height="${f(h)}" transform="${t}"/>`);
+    }
+    uses.push('</g>');
+  });
   const bg = background();
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${T}" height="${T}" viewBox="0 0 ${T} ${T}">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${T}" height="${T}" viewBox="0 0 ${T} ${T}">
 <defs>
 <clipPath id="tile"><rect width="${T}" height="${T}"/></clipPath>
-${defs}
+${defs.join('\n')}
 </defs>
 ${bg ? `<rect width="${T}" height="${T}" fill="${bg}"/>` : ''}
 <g clip-path="url(#tile)">
