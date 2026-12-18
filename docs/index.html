@@ -3,48 +3,93 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PatternComposer</title>
+<title>Seamless pattern tiles</title>
 <style>
-  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
          color: #2b2622; background: #f6f3ef; }
-  main { max-width: 960px; margin: 0 auto; padding: 48px 20px 64px; }
-  h1 { font-size: 40px; margin: 0 0 8px; letter-spacing: -0.5px; }
-  p.lead { font-size: 19px; color: #5c544d; margin: 0 0 28px; max-width: 640px; }
-  .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }
-  a.btn { display: inline-block; padding: 12px 20px; border-radius: 8px; text-decoration: none;
-          font-weight: 600; background: #c4572f; color: #fff; }
-  a.btn.alt { background: #fff; color: #2b2622; border: 1px solid #d8d0c7; }
-  img { width: 100%; border-radius: 12px; box-shadow: 0 6px 30px rgba(0,0,0,.12); }
-  h2 { font-size: 20px; margin: 40px 0 8px; }
-  code { background: #ece6df; padding: 2px 6px; border-radius: 4px; font-size: 14px; }
-  pre { background: #ece6df; padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
-  footer { margin-top: 48px; color: #8a8178; font-size: 14px; }
+  header { max-width: 1200px; margin: 0 auto; padding: 32px 20px 8px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -0.3px; font-weight: 650; }
+  header p { margin: 4px 0 0; color: #7a7068; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 48px;
+         display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+  .card { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; color: inherit;
+          font: inherit; }
+  .card .sw { aspect-ratio: 1; border-radius: 10px; background-size: 50% 50%;
+              box-shadow: 0 2px 12px rgba(0,0,0,.08); transition: transform .15s, box-shadow .15s; }
+  .card:hover .sw, .card:focus-visible .sw { transform: translateY(-2px);
+              box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+  .card .t { display: block; margin-top: 8px; font-size: 14px; color: #5c544d; }
+  .empty { grid-column: 1 / -1; color: #8a8178; padding: 60px 0; text-align: center; }
+  dialog { border: 0; padding: 0; border-radius: 14px; width: min(920px, 94vw); max-height: 94vh;
+           background: #fff; box-shadow: 0 20px 60px rgba(0,0,0,.3); overflow: hidden; }
+  dialog::backdrop { background: rgba(30,25,20,.55); }
+  .view { height: min(60vh, 560px); background-size: 240px 240px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 18px; }
+  .bar .name { flex: 1 1 200px; }
+  .bar .name b { display: block; font-size: 16px; }
+  .bar .name span { color: #8a8178; font-size: 13px; }
+  .bar input { width: 110px; accent-color: #c4572f; }
+  a.dl { padding: 9px 16px; border-radius: 8px; text-decoration: none; font-weight: 600;
+         background: #c4572f; color: #fff; white-space: nowrap; }
+  a.dl.alt { background: #fff; color: #2b2622; border: 1px solid #d8d0c7; }
+  a.dl small { font-weight: 400; opacity: .75; }
+  .x { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; border-radius: 50%;
+       border: 0; background: rgba(255,255,255,.9); font-size: 20px; cursor: pointer; }
+  footer { text-align: center; color: #a39a91; font-size: 13px; padding-bottom: 32px; }
+  footer a { color: inherit; }
 </style>
 </head>
 <body>
-<main>
-  <h1>PatternComposer</h1>
-  <p class="lead">Upload your motifs (SVG or PNG) and get seamless repeat patterns for surface
-  design: scatter, half drop, mosaic, Morris, collections and more. Download PNG and SVG.</p>
+<header>
+  <h1>Seamless pattern tiles</h1>
+  <p>Click a tile to see it repeat and download it.</p>
+</header>
+<main id="grid"></main>
+<footer>Made with <a href="app.html">PatternComposer</a></footer>
 
-  <div class="buttons">
-    <a class="btn" href="https://codespaces.new/ElenaKu/PatternComposer?quickstart=1">Open the app in GitHub Codespaces</a>
-    <a class="btn alt" href="https://github.com/ElenaKu/PatternComposer/archive/refs/heads/main.zip">Download</a>
-    <a class="btn alt" href="https://github.com/ElenaKu/PatternComposer">Source on GitHub</a>
+<dialog id="dlg">
+  <button class="x" id="close" aria-label="Close">×</button>
+  <div class="view" id="view"></div>
+  <div class="bar">
+    <div class="name"><b id="title"></b><span id="info"></span></div>
+    <input type="range" id="zoom" min="80" max="480" value="240" aria-label="Preview scale">
+    <span id="buttons" style="display:flex;gap:8px;flex-wrap:wrap"></span>
   </div>
+</dialog>
 
-  <img src="screenshot.jpg" alt="PatternComposer: motifs on the left, a composed pattern in the middle, layouts on the right">
+<script>
+const $ = id => document.getElementById(id);
+const mb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let tiles = [];
 
-  <h2>Open in the browser</h2>
-  <p>The button above starts the app in your own free GitHub Codespace (a GitHub account is needed).
-  The first start takes a few minutes; then the app opens in a new tab.</p>
+function open(t) {
+  $('view').style.backgroundImage = `url("${t.thumb}")`;
+  $('title').textContent = t.title;
+  $('info').textContent = t.size ? `${t.size[0]} × ${t.size[1]} px, seamless` : 'seamless';
+  $('buttons').innerHTML = t.files.map((f, i) =>
+    `<a class="dl${i ? ' alt' : ''}" href="${esc(f.url)}" download>${esc(f.type)} <small>${mb(f.bytes)}</small></a>`).join('');
+  $('dlg').showModal();
+  history.replaceState(null, '', '#' + encodeURIComponent(t.id));
+}
 
-  <h2>Run on your computer</h2>
-  <pre>pip install pillow numpy scipy resvg-py
-python PatternComposer2.py</pre>
-  <p>Inkscape is needed only for EPS files.</p>
+$('zoom').oninput = e => $('view').style.backgroundSize = `${e.target.value}px ${e.target.value}px`;
+$('close').onclick = () => $('dlg').close();
+$('dlg').onclick = e => { if (e.target === $('dlg')) $('dlg').close(); };
+$('dlg').onclose = () => history.replaceState(null, '', location.pathname);
 
-  <footer>PatternComposer</footer>
-</main>
+fetch('tiles/tiles.json', {cache: 'no-cache'}).then(r => r.json()).then(list => {
+  tiles = list;
+  $('grid').innerHTML = list.length ? list.map((t, i) =>
+    `<button class="card" data-i="${i}"><div class="sw" style="background-image:url('${esc(t.thumb)}')"></div>` +
+    `<span class="t">${esc(t.title)}</span></button>`).join('')
+    : '<div class="empty">No tiles yet.</div>';
+  $('grid').onclick = e => { const c = e.target.closest('.card'); if (c) open(tiles[c.dataset.i]); };
+  const want = decodeURIComponent(location.hash.slice(1));
+  const t = want && list.find(t => t.id === want);
+  if (t) open(t);
+}).catch(() => $('grid').innerHTML = '<div class="empty">Could not load the tiles.</div>');
+</script>
 </body>
 </html>

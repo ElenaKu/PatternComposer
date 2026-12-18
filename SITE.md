@@ -1,3 +1,23 @@
+# Сайт, где посетители скачивают тайлы
+
+Страница `docs/index.html`: сетка тайлов, клик открывает тайл в повторе (ползунок меняет масштаб)
+и кнопки PNG / SVG / EPS для скачивания. Сервер не нужен: сайт бесплатно раздаёт GitHub Pages.
+Прежняя страница программы теперь `docs/app.html`.
+
+Включить один раз: на GitHub репозиторий → **Settings → Pages** → **Deploy from a branch**,
+ветка **main**, папка **/docs** → **Save**. Адрес: https://elenaku.github.io/PatternComposer/
+
+Добавить тайлы (файлы с одним именем, например pattern_001.png + pattern_001.svg, станут одной карточкой):
+
+    cd d:\PatternComposer
+    git pull origin main
+    python publish_tiles.py "D:\PatternComposer\composed_patterns" --push
+
+Можно перечислить отдельные файлы вместо папки. `--push` сам делает commit и push, сайт
+обновится через 1–2 минуты. Убрать тайл: удалите его файлы из `docs\tiles` и запустите
+`python publish_tiles.py --push`. Файл больше 95 MB GitHub не примет, скрипт его пропустит.
+Репозиторий публичный, поэтому всё в `docs\tiles` видно всем.
+
 # PatternComposer 2 как сайт
 
 На сайте каждый посетитель загружает свои мотивы (SVG или PNG) кнопкой «+ Upload motifs»
