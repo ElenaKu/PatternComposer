@@ -93,7 +93,7 @@
   <div class="stage empty" id="stage">
     <div class="hello" id="hello"><b>Drop PNG or SVG motifs here</b>
       or <a id="pick">choose files</a> · <a id="sample">try a sample</a></div>
-    <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="34"></div>
+    <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
 <footer>Everything runs in your browser: your motifs are not uploaded anywhere.</footer>
@@ -102,7 +102,7 @@
 const $ = id => document.getElementById(id);
 const T = 1000;               // tile side in pattern units
 const MAX_MOTIFS = 8;
-const S = { motifs: [], layout: 'grid', seed: 1 };
+const S = { motifs: [], layout: 'scatter', seed: 1 };
 
 /* ---------- layouts: each returns placements {m, x, y, s, rot, fx, fy} inside a T×T tile ---------- */
 function rng(seed) {
@@ -160,8 +160,8 @@ function scatter(n, count, size, seed, toss) {
   const want = Math.round(count * count * 1.6), out = [];
   const s = c * size * .85;
   for (let tries = 0; tries < 6000 && out.length < want; tries++) {
-    const k = toss ? .8 + rand() * .4 : 1, p = { m: out.length % n, x: rand() * T, y: rand() * T, s: s * k,
-                   rot: toss ? rand() * 360 : 0, fx: toss && rand() < .5 };
+    const k = toss ? .8 + rand() * .4 : .85 + rand() * .25, p = { m: out.length % n, x: rand() * T, y: rand() * T,
+                   s: s * k, rot: toss ? rand() * 360 : 0, fx: rand() < .5 };
     const ok = out.every(q => {
       let dx = Math.abs(q.x - p.x), dy = Math.abs(q.y - p.y);
       dx = Math.min(dx, T - dx); dy = Math.min(dy, T - dy);
@@ -270,6 +270,51 @@ function readSvg(text, name) {
            inner: clean.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '') };
 }
 
+/* A picture with a plain paper background (white, cream...) gets that background removed:
+   flood fill from the edges through pixels close to the corner colour, soft alpha on the rim,
+   then the empty margin is trimmed so the motif fills its cell. Transparent PNGs are only trimmed. */
+function cutOut(img) {
+  const LIMIT = 2500, k = Math.min(1, LIMIT / Math.max(img.naturalWidth, img.naturalHeight));
+  const W = Math.max(1, Math.round(img.naturalWidth * k)), H = Math.max(1, Math.round(img.naturalHeight * k));
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, W, H);
+  const im = g.getImageData(0, 0, W, H), d = im.data;
+  const corners = [0, W - 1, (H - 1) * W, H * W - 1];
+  const opaque = corners.every(i => d[i * 4 + 3] > 250);
+  const bg = [0, 1, 2].map(c => corners.map(i => d[i * 4 + c]).sort((a, b) => a - b)[1]);
+  const diff = i => Math.max(Math.abs(d[i * 4] - bg[0]), Math.abs(d[i * 4 + 1] - bg[1]), Math.abs(d[i * 4 + 2] - bg[2]));
+  const plain = corners.filter(i => diff(i) < 24).length >= 3;
+  if (opaque && plain) {
+    const HARD = 22, SOFT = 70, seen = new Uint8Array(W * H), stack = [];
+    const push = i => { if (!seen[i]) { seen[i] = 1; stack.push(i); } };
+    for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); }
+    for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
+    while (stack.length) {
+      const i = stack.pop(), e = diff(i);
+      if (e < HARD) {
+        d[i * 4 + 3] = 0;
+        const x = i % W;
+        if (x > 0) push(i - 1); if (x < W - 1) push(i + 1);
+        if (i >= W) push(i - W); if (i < W * (H - 1)) push(i + W);
+      } else if (e < SOFT) {            // rim pixel: part paper, part ink
+        const a = (e - HARD) / (SOFT - HARD);
+        for (let c = 0; c < 3; c++)
+          d[i * 4 + c] = Math.max(0, Math.min(255, (d[i * 4 + c] - bg[c] * (1 - a)) / a));
+        d[i * 4 + 3] = Math.round(255 * a);
+      }
+    }
+  }
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+    if (d[(y * W + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) { x0 = y0 = 0; x1 = W - 1; y1 = H - 1; }
+  g.putImageData(im, 0, 0);
+  const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(cv, -x0, -y0);
+  return { kind: 'bitmap', canvas: out, w: out.width, h: out.height, data: out.toDataURL('image/png') };
+}
+
 function loadImage(url) {
   return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
 }
@@ -283,11 +328,12 @@ async function addFiles(files) {
         m = readSvg(await f.text(), f.name);
         m.url = URL.createObjectURL(new Blob([m.svg], { type: 'image/svg+xml' }));
       } else if (/^image\//.test(f.type)) {
-        m = { kind: 'bitmap', url: URL.createObjectURL(f) };
-        m.data = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+        const raw = URL.createObjectURL(f);
+        m = cutOut(await loadImage(raw));
+        URL.revokeObjectURL(raw);
+        m.url = URL.createObjectURL(await new Promise(ok => m.canvas.toBlob(ok, 'image/png')));
       } else continue;
       m.img = await loadImage(m.url);
-      if (m.kind === 'bitmap') { m.w = m.img.naturalWidth; m.h = m.img.naturalHeight; }
       m.name = f.name;
       S.motifs.push(m);
     } catch (e) { alert('Could not read ' + f.name); }
