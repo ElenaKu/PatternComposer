@@ -33,6 +33,7 @@
   .m i { position: absolute; left: 3px; bottom: 1px; font-style: normal; font-size: 11px; color: #8a8178; }
   .layers { margin-top: 8px; background: #fff; border: 1px solid #e3dbd2; border-radius: 8px; padding: 6px 10px;
             display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; }
+  .layers[hidden] { display: none; }
   .layers b { font-size: 12px; color: #8a8178; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .layers label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .layers input { accent-color: #c4572f; }
@@ -108,7 +109,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. · v6 (18 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. · v7 (18 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -389,6 +390,7 @@ function showMotifs() {
     + (S.motifs.length < MAX_MOTIFS ? '<button class="m add" id="add" title="Add motifs">+</button>' : '');
   const m = S.open, box = $('layers');
   box.hidden = !m;
+  if (!m) box.innerHTML = '';
   if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + m.layers.map((n, i) =>
     `<label><input type="checkbox" data-l="${i}"${m.hidden.includes(i) ? '' : ' checked'}> ${escHtml(n)}</label>`).join('');
 }
