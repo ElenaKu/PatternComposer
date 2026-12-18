@@ -1,22 +1,28 @@
-# Сайт, где посетители скачивают тайлы
+# Простой PatternComposer на Cloudflare
 
-Страница `docs/index.html`: сетка тайлов, клик открывает тайл в повторе (ползунок меняет масштаб)
-и кнопки PNG / SVG / EPS для скачивания. Сервер не нужен: сайт бесплатно раздаёт GitHub Pages.
-Прежняя страница программы теперь `docs/app.html`.
+`web/index.html` — простая версия программы в одной странице. Посетитель загружает свои PNG или SVG
+мотивы (до 8), выбирает одну из 9 раскладок (Grid, Half drop, Brick, Mirror, Diamond, Scatter, Toss,
+Turn, Stripes), меняет размер, число повторов и фон и скачивает бесшовный тайл: PNG 2000/4000/6000 px
+или SVG (SVG-мотивы остаются векторными). Всё считается в браузере посетителя, сервер не нужен,
+мотивы никуда не загружаются. Поэтому сайт бесплатно раздаёт Cloudflare Pages.
 
-Включить один раз: на GitHub репозиторий → **Settings → Pages** → **Deploy from a branch**,
-ветка **main**, папка **/docs** → **Save**. Адрес: https://elenaku.github.io/PatternComposer/
+Выложить на Cloudflare (один раз, около 5 минут):
 
-Добавить тайлы (файлы с одним именем, например pattern_001.png + pattern_001.svg, станут одной карточкой):
+1. Зайдите на https://dash.cloudflare.com (или зарегистрируйтесь, это бесплатно).
+2. Слева **Workers & Pages** → **Create application** → вкладка **Pages** →
+   **Import an existing Git repository** (Connect to Git).
+3. Подключите GitHub и выберите репозиторий **ElenaKu/PatternComposer**.
+4. Настройки сборки:
+   - Production branch: **main**
+   - Framework preset: **None**
+   - Build command: оставить пустым
+   - Build output directory: **web**
+5. **Save and Deploy**. Через минуту сайт откроется по адресу `https://<имя проекта>.pages.dev`.
+   Свой домен можно добавить во вкладке **Custom domains**.
 
-    cd d:\PatternComposer
-    git pull origin main
-    python publish_tiles.py "D:\PatternComposer\composed_patterns" --push
+Дальше Cloudflare сам обновляет сайт после каждого изменения в main.
 
-Можно перечислить отдельные файлы вместо папки. `--push` сам делает commit и push, сайт
-обновится через 1–2 минуты. Убрать тайл: удалите его файлы из `docs\tiles` и запустите
-`python publish_tiles.py --push`. Файл больше 95 MB GitHub не примет, скрипт его пропустит.
-Репозиторий публичный, поэтому всё в `docs\tiles` видно всем.
+Проверить у себя: откройте `web\index.html` двойным щелчком в браузере.
 
 # PatternComposer 2 как сайт
 
