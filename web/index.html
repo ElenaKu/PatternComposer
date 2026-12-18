@@ -108,7 +108,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. · v5 (18 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. · v6 (18 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -168,6 +168,7 @@ const LAYOUTS = {
 
 // Dart throwing on the torus, so motifs never touch across the tile edges either.
 function scatter(n, count, size, seed, toss) {
+  count = Math.max(count, 2.5);      // at Repeats 1 a tile with 1-2 motifs would look like a plain grid
   const rand = rng(seed * 7919 + count * 31 + n), c = T / count;
   const want = Math.round(count * count * 1.6), out = [];
   const s = c * size * .85;
@@ -267,14 +268,19 @@ function prefixIds(text, pre) {
 }
 
 /* Layers of an SVG: its top-level groups (Inkscape/Illustrator layers); when everything sits in
-   one wrapper group, that group's own groups. */
+   one wrapper group, that group's own groups. Loose shapes and pictures next to the groups make one
+   more layer, "other shapes", so every part of the drawing can be switched off.
+   Each layer is {name, els}. */
+const NOT_DRAWN = ['defs', 'style', 'title', 'desc', 'metadata', 'namedview', 'script'];
 function svgLayers(svg) {
   let parent = svg;
   for (;;) {
-    const gs = [...parent.children].filter(e => e.localName === 'g');
-    const other = [...parent.children].some(e => !['g', 'defs', 'style', 'title', 'desc', 'metadata', 'namedview'].includes(e.localName));
-    if (gs.length === 1 && !other && [...gs[0].children].filter(e => e.localName === 'g').length > 1) parent = gs[0];
-    else return gs;
+    const kids = [...parent.children].filter(e => !NOT_DRAWN.includes(e.localName));
+    const gs = kids.filter(e => e.localName === 'g'), loose = kids.filter(e => e.localName !== 'g');
+    if (gs.length === 1 && !loose.length && [...gs[0].children].filter(e => e.localName === 'g').length > 1) { parent = gs[0]; continue; }
+    const layers = gs.map((g, i) => ({ name: layerName(g, i), els: [g] }));
+    if (loose.length && gs.length) layers.push({ name: 'other shapes', els: loose });
+    return layers;
   }
 }
 function layerName(g, i) {
@@ -287,8 +293,8 @@ function readSvg(text, name, hidden = []) {
   const svg = doc.documentElement;
   if (svg.nodeName !== 'svg' || doc.querySelector('parsererror')) throw new Error(name + ': not an SVG');
   svg.querySelectorAll('script, foreignObject').forEach(e => e.remove());
-  const layers = svgLayers(svg), names = layers.map(layerName);
-  hidden.forEach(i => layers[i] && layers[i].remove());
+  const layers = svgLayers(svg), names = layers.map(l => l.name);
+  hidden.forEach(i => layers[i] && layers[i].els.forEach(e => e.remove()));
   let vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
   const num = a => parseFloat(svg.getAttribute(a));
   if (vb.length !== 4 || vb.some(isNaN)) vb = [0, 0, num('width') || 100, num('height') || 100];
@@ -394,17 +400,22 @@ $('motifs').onclick = e => {
   const card = e.target.closest('[data-open]'), m = card && S.motifs[card.dataset.open];
   if (m && m.layers && m.layers.length > 1) { S.open = S.open === m ? null : m; showMotifs(); }
 };
+// The motif object is updated in place, so quick clicks on several ticks all count;
+// only the newest picture is kept when two redraws overlap.
 $('layers').onchange = async e => {
   const m = S.open, l = +e.target.dataset.l;
-  const hidden = e.target.checked ? m.hidden.filter(x => x !== l) : [...m.hidden, l];
+  const hidden = e.target.checked ? m.hidden.filter(x => x !== l) : [...new Set([...m.hidden, l])];
   if (hidden.length === m.layers.length) { e.target.checked = true; return; }   // keep at least one layer
-  const n = readSvg(m.source, m.name, hidden);
-  n.name = m.name;
-  n.url = URL.createObjectURL(new Blob([n.svg], { type: 'image/svg+xml' }));
-  n.img = await loadImage(n.url);
+  m.hidden = hidden;
+  const n = readSvg(m.source, m.name, hidden), turn = m.turn = (m.turn || 0) + 1;
+  const url = URL.createObjectURL(new Blob([n.svg], { type: 'image/svg+xml' }));
+  const img = await loadImage(url);
+  if (turn !== m.turn) { URL.revokeObjectURL(url); return; }
   URL.revokeObjectURL(m.url);
-  S.motifs[S.motifs.indexOf(m)] = S.open = n;
-  showMotifs(); render();
+  Object.assign(m, { svg: n.svg, inner: n.inner, url, img });
+  const thumb = $('motifs').querySelector(`[data-open="${S.motifs.indexOf(m)}"] img`);
+  if (thumb) thumb.src = url;
+  render();
 };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('pick').onclick = () => $('file').click();
