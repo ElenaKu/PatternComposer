@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatternComposer: seamless patterns from your motifs</title>
+<meta name="description" content="Upload a PNG or SVG motif and download a seamless repeat tile. Free, runs in your browser.">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #2b2622;
+         background: #f6f3ef; display: flex; flex-direction: column; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 12px 20px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  header span { color: #8a8178; }
+  .app { flex: 1; display: flex; min-height: 0; gap: 16px; padding: 0 16px 16px; }
+  aside { width: 270px; flex: none; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8a8178; margin: 0 0 6px;
+       font-weight: 600; }
+  .motifs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .m { position: relative; aspect-ratio: 1; background: #fff; border-radius: 8px; border: 1px solid #e3dbd2;
+       display: flex; align-items: center; justify-content: center; padding: 6px; }
+  .m img { max-width: 100%; max-height: 100%; }
+  .m button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%;
+              border: 0; background: #2b2622; color: #fff; font-size: 12px; line-height: 18px; padding: 0;
+              cursor: pointer; display: none; }
+  .m:hover button { display: block; }
+  .add { cursor: pointer; color: #c4572f; font-size: 26px; border-style: dashed; background: none; }
+  .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .lay { border: 1px solid #e3dbd2; background: #fff; border-radius: 8px; padding: 6px 4px 4px; cursor: pointer;
+         font: inherit; font-size: 12px; color: #5c544d; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .lay canvas { width: 44px; height: 44px; }
+  .lay.on { border-color: #c4572f; box-shadow: 0 0 0 1px #c4572f; color: #2b2622; }
+  label.row { display: flex; align-items: center; gap: 10px; }
+  label.row span { width: 80px; color: #5c544d; }
+  label.row input[type=range] { flex: 1; accent-color: #c4572f; }
+  input[type=color] { width: 36px; height: 28px; border: 1px solid #e3dbd2; border-radius: 6px; padding: 2px;
+                      background: #fff; }
+  .btn { padding: 10px 14px; border-radius: 8px; border: 1px solid #d8d0c7; background: #fff; font: inherit;
+         font-weight: 600; cursor: pointer; color: #2b2622; }
+  .btn.main { background: #c4572f; border-color: #c4572f; color: #fff; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .dl { display: flex; gap: 6px; }
+  .dl .main { flex: 1; }
+  select { font: inherit; border: 1px solid #d8d0c7; border-radius: 8px; padding: 0 6px; background: #fff; }
+  .stage { flex: 1; min-width: 0; border-radius: 14px; position: relative; overflow: hidden;
+           background-color: #fff; box-shadow: inset 0 0 0 1px #e3dbd2; }
+  .stage.empty { display: flex; align-items: center; justify-content: center; text-align: center; color: #8a8178; }
+  .stage.drag { box-shadow: inset 0 0 0 3px #c4572f; }
+  .hello b { display: block; font-size: 20px; color: #2b2622; margin-bottom: 6px; }
+  .hello a { color: #c4572f; cursor: pointer; }
+  .zoom { position: absolute; right: 12px; bottom: 12px; background: rgba(255,255,255,.92); border-radius: 8px;
+          padding: 6px 10px; display: flex; gap: 8px; align-items: center; color: #5c544d; font-size: 12px; }
+  .zoom input { width: 110px; accent-color: #c4572f; }
+  .stage.empty .zoom { display: none; }
+  footer { padding: 0 20px 12px; color: #a39a91; font-size: 12px; }
+  @media (max-width: 760px) {
+    .app { flex-direction: column-reverse; }
+    aside { width: auto; overflow: visible; }
+    .stage { min-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+<header><h1>PatternComposer</h1><span>Seamless patterns from your motifs</span></header>
+<div class="app">
+  <aside>
+    <section>
+      <h2>Motifs</h2>
+      <div class="motifs" id="motifs"></div>
+      <input type="file" id="file" accept=".png,.svg,.jpg,.jpeg,.webp,image/png,image/svg+xml,image/jpeg,image/webp" multiple hidden>
+    </section>
+    <section>
+      <h2>Layout</h2>
+      <div class="layouts" id="layouts"></div>
+    </section>
+    <section style="display:flex;flex-direction:column;gap:8px">
+      <label class="row"><span>Size</span><input type="range" id="size" min="30" max="130" value="75"></label>
+      <label class="row"><span>Repeats</span><input type="range" id="count" min="1" max="8" value="3"></label>
+      <label class="row"><span>Background</span><input type="color" id="bg" value="#f6efe6">
+        <label style="display:flex;gap:4px;align-items:center;color:#5c544d"><input type="checkbox" id="clear"> none</label></label>
+      <button class="btn" id="shuffle">↻ Shuffle</button>
+    </section>
+    <section>
+      <h2>Download tile</h2>
+      <div class="dl">
+        <button class="btn main" id="png" disabled>PNG</button>
+        <select id="px" aria-label="PNG size"><option>2000</option><option selected>4000</option><option>6000</option></select>
+        <button class="btn" id="svg" disabled>SVG</button>
+      </div>
+    </section>
+  </aside>
+  <div class="stage empty" id="stage">
+    <div class="hello" id="hello"><b>Drop PNG or SVG motifs here</b>
+      or <a id="pick">choose files</a> · <a id="sample">try a sample</a></div>
+    <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="34"></div>
+  </div>
+</div>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere.</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const T = 1000;               // tile side in pattern units
+const MAX_MOTIFS = 8;
+const S = { motifs: [], layout: 'grid', seed: 1 };
+
+/* ---------- layouts: each returns placements {m, x, y, s, rot, fx, fy} inside a T×T tile ---------- */
+function rng(seed) {
+  return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+}
+function even(n) { return n % 2 ? n + 1 : n; }
+
+const LAYOUTS = {
+  grid: { name: 'Grid', make(n, count, size) {
+    const out = [], c = T / count;
+    for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
+      out.push({ m: (r + k) % n, x: (k + .5) * c, y: (r + .5) * c, s: c * size });
+    return out; } },
+  halfdrop: { name: 'Half drop', make(n, count, size) {
+    const out = [], c = T / (count = even(count));
+    for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
+      out.push({ m: (r + k) % n, x: (k + .5) * c, y: (r + .5 + (k % 2) / 2) * c, s: c * size });
+    return out; } },
+  brick: { name: 'Brick', make(n, count, size) {
+    const out = [], c = T / (count = even(count));
+    for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
+      out.push({ m: (r + k) % n, x: (k + .5 + (r % 2) / 2) * c, y: (r + .5) * c, s: c * size });
+    return out; } },
+  mirror: { name: 'Mirror', make(n, count, size) {
+    const out = [], c = T / (count = even(count));
+    for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
+      out.push({ m: (Math.floor(r / 2) + Math.floor(k / 2)) % n, x: (k + .5) * c, y: (r + .5) * c,
+                 s: c * size, fx: k % 2 === 1, fy: r % 2 === 1 });
+    return out; } },
+  diamond: { name: 'Diamond', make(n, count, size) {
+    const out = [], c = T / count;
+    for (let r = 0; r < count; r++) for (let k = 0; k < count; k++) {
+      out.push({ m: 0, x: (k + .5) * c, y: (r + .5) * c, s: c * size * .8 });
+      out.push({ m: n > 1 ? 1 + (r + k) % (n - 1) : 0, x: k * c, y: r * c, s: c * size * .45 });
+    }
+    return out; } },
+  scatter: { name: 'Scatter', random: true, make(n, count, size, seed) { return scatter(n, count, size, seed, false); } },
+  toss: { name: 'Toss', random: true, make(n, count, size, seed) { return scatter(n, count, size, seed, true); } },
+  rotate: { name: 'Turn', make(n, count, size) {
+    const out = [], c = T / (count = even(count));
+    for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
+      out.push({ m: (Math.floor(r / 2) + Math.floor(k / 2)) % n, x: (k + .5) * c, y: (r + .5) * c,
+                 s: c * size, rot: [0, 90, 270, 180][(r % 2) * 2 + (k % 2)] });
+    return out; } },
+  stripes: { name: 'Stripes', make(n, count, size) {
+    const out = [], c = T / count, per = Math.max(2, Math.round(count * 1.5)), w = T / per;
+    for (let r = 0; r < count; r++) for (let k = 0; k < per; k++)
+      out.push({ m: r % n, x: (k + .5 + (r % 2) / 2) * w, y: (r + .5) * c, s: Math.min(w * 1.1, c) * size });
+    return out; } },
+};
+
+// Dart throwing on the torus, so motifs never touch across the tile edges either.
+function scatter(n, count, size, seed, toss) {
+  const rand = rng(seed * 7919 + count * 31 + n), c = T / count;
+  const want = Math.round(count * count * 1.6), out = [];
+  const s = c * size * .85;
+  for (let tries = 0; tries < 6000 && out.length < want; tries++) {
+    const k = toss ? .8 + rand() * .4 : 1, p = { m: out.length % n, x: rand() * T, y: rand() * T, s: s * k,
+                   rot: toss ? rand() * 360 : 0, fx: toss && rand() < .5 };
+    const ok = out.every(q => {
+      let dx = Math.abs(q.x - p.x), dy = Math.abs(q.y - p.y);
+      dx = Math.min(dx, T - dx); dy = Math.min(dy, T - dy);
+      return Math.hypot(dx, dy) > (q.s + p.s) * .5 * .95;
+    });
+    if (ok) out.push(p);
+  }
+  return out;
+}
+
+function placements() {
+  const L = LAYOUTS[S.layout];
+  return L.make(Math.max(1, S.motifs.length), +$('count').value, $('size').value / 100, S.seed);
+}
+
+/* ---------- drawing ---------- */
+function fit(m, s) { return m.w >= m.h ? [s, s * m.h / m.w] : [s * m.w / m.h, s]; }
+
+function drawTile(ctx, px, list, motifs, bg) {
+  const k = px / T;
+  ctx.clearRect(0, 0, px, px);
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, px, px); }
+  for (const p of list) {
+    const m = motifs[p.m], [w, h] = fit(m, p.s), reach = Math.hypot(w, h) / 2;
+    for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) {
+      const x = p.x + ox, y = p.y + oy;
+      if (x + reach < 0 || x - reach > T || y + reach < 0 || y - reach > T) continue;
+      ctx.save();
+      ctx.translate(x * k, y * k);
+      if (p.rot) ctx.rotate(p.rot * Math.PI / 180);
+      ctx.scale(p.fx ? -1 : 1, p.fy ? -1 : 1);
+      ctx.drawImage(m.img, -w * k / 2, -h * k / 2, w * k, h * k);
+      ctx.restore();
+    }
+  }
+}
+
+let previewUrl = null, timer = 0;
+function render() {
+  const stage = $('stage'), has = S.motifs.length > 0;
+  stage.classList.toggle('empty', !has);
+  $('hello').style.display = has ? 'none' : '';
+  $('png').disabled = $('svg').disabled = !has;
+  $('shuffle').style.display = LAYOUTS[S.layout].random ? '' : 'none';
+  drawIcons();
+  if (!has) { stage.style.backgroundImage = ''; stage.style.backgroundColor = '#fff'; return; }
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1200;
+  drawTile(cv.getContext('2d'), 1200, placements(), S.motifs, background());
+  cv.toBlob(b => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(b);
+    stage.style.backgroundImage = `url(${previewUrl})`;
+    stage.style.backgroundColor = background() ? '' : '#fff';
+    if (!background()) stage.style.backgroundImage += ', repeating-conic-gradient(#eee 0 25%, #fff 0 50%)';
+    zoom();
+  });
+}
+function later() { clearTimeout(timer); timer = setTimeout(render, 30); }
+function background() { return $('clear').checked ? null : $('bg').value; }
+function zoom() {
+  const px = Math.max(60, $('stage').clientWidth * $('zoom').value / 100);
+  $('stage').style.backgroundSize = `${px}px ${px}px` + (background() ? '' : ', 20px 20px');
+}
+
+/* layout buttons: tiny previews drawn with wedges, so flips and turns show */
+const wedge = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = '#c4572f';
+  g.beginPath(); g.moveTo(14, 56); g.lineTo(32, 6); g.lineTo(50, 56); g.lineTo(32, 42); g.closePath(); g.fill();
+  return { img: c, w: 1, h: 1 };
+})();
+function drawIcons() {
+  for (const b of $('layouts').children) {
+    const cv = b.querySelector('canvas'), id = b.dataset.id;
+    b.classList.toggle('on', id === S.layout);
+    if (cv.dataset.done) continue;
+    drawTile(cv.getContext('2d'), 88, LAYOUTS[id].make(1, id === 'stripes' ? 3 : 2, .75, 3), [wedge], '#f6efe6');
+    cv.dataset.done = 1;
+  }
+}
+
+/* ---------- motifs ---------- */
+function prefixIds(text, pre) {
+  return text
+    .replace(/\bid="([^"]+)"/g, `id="${pre}$1"`)
+    .replace(/url\(\s*['"]?#([^)'"]+)['"]?\s*\)/g, `url(#${pre}$1)`)
+    .replace(/href="#([^"]+)"/g, `href="#${pre}$1"`)
+    .replace(/\bclass="([^"]+)"/g, (_, c) => `class="${c.trim().split(/\s+/).map(x => pre + x).join(' ')}"`)
+    .replace(/<style([^>]*)>([\s\S]*?)<\/style>/g, (_, a, css) =>
+      `<style${a}>${css.replace(/\.([A-Za-z_][\w-]*)(?=[^{}]*\{)/g, `.${pre}$1`)}</style>`);
+}
+
+function readSvg(text, name) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const svg = doc.documentElement;
+  if (svg.nodeName !== 'svg' || doc.querySelector('parsererror')) throw new Error(name + ': not an SVG');
+  svg.querySelectorAll('script, foreignObject').forEach(e => e.remove());
+  let vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+  const num = a => parseFloat(svg.getAttribute(a));
+  if (vb.length !== 4 || vb.some(isNaN)) vb = [0, 0, num('width') || 100, num('height') || 100];
+  svg.setAttribute('viewBox', vb.join(' '));
+  svg.setAttribute('width', vb[2]); svg.setAttribute('height', vb[3]);
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const clean = new XMLSerializer().serializeToString(svg);
+  return { kind: 'svg', svg: clean, vb, w: vb[2], h: vb[3],
+           inner: clean.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '') };
+}
+
+function loadImage(url) {
+  return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
+}
+
+async function addFiles(files) {
+  for (const f of files) {
+    if (S.motifs.length >= MAX_MOTIFS) break;
+    try {
+      let m;
+      if (/svg/i.test(f.type) || /\.svg$/i.test(f.name)) {
+        m = readSvg(await f.text(), f.name);
+        m.url = URL.createObjectURL(new Blob([m.svg], { type: 'image/svg+xml' }));
+      } else if (/^image\//.test(f.type)) {
+        m = { kind: 'bitmap', url: URL.createObjectURL(f) };
+        m.data = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+      } else continue;
+      m.img = await loadImage(m.url);
+      if (m.kind === 'bitmap') { m.w = m.img.naturalWidth; m.h = m.img.naturalHeight; }
+      m.name = f.name;
+      S.motifs.push(m);
+    } catch (e) { alert('Could not read ' + f.name); }
+  }
+  showMotifs(); render();
+}
+
+function showMotifs() {
+  $('motifs').innerHTML = S.motifs.map((m, i) =>
+    `<div class="m" title="${m.name.replace(/"/g, '')}"><img src="${m.url}" alt=""><button data-i="${i}" aria-label="Remove">×</button></div>`).join('')
+    + (S.motifs.length < MAX_MOTIFS ? '<button class="m add" id="add" title="Add motifs">+</button>' : '');
+}
+
+$('motifs').onclick = e => {
+  if (e.target.id === 'add') return $('file').click();
+  const i = e.target.dataset.i;
+  if (i !== undefined) { S.motifs.splice(+i, 1); showMotifs(); render(); }
+};
+$('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+$('pick').onclick = () => $('file').click();
+$('sample').onclick = () => {
+  const petals = [0, 60, 120, 180, 240, 300].map(a =>
+    `<ellipse cx="50" cy="26" rx="13" ry="22" fill="#d9764a" transform="rotate(${a} 50 50)"/>`).join('');
+  const flower = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${petals}<circle cx="50" cy="50" r="11" fill="#f3d27a"/></svg>`;
+  const leaf = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 100"><path d="M30 98 C30 70 30 40 30 6" stroke="#3d6b52" stroke-width="3" fill="none"/><path d="M30 40 C8 34 2 14 8 4 C24 8 32 22 30 40Z M30 62 C52 56 58 36 52 26 C36 30 28 44 30 62Z" fill="#5f8f6b"/></svg>`;
+  addFiles([new File([flower], 'flower.svg', { type: 'image/svg+xml' }),
+            new File([leaf], 'sprig.svg', { type: 'image/svg+xml' })]);
+};
+
+const stage = $('stage');
+['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); stage.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); stage.classList.remove('drag'); }));
+document.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+
+/* ---------- controls ---------- */
+$('layouts').innerHTML = Object.entries(LAYOUTS).map(([id, L]) =>
+  `<button class="lay" data-id="${id}"><canvas width="88" height="88"></canvas>${L.name}</button>`).join('');
+$('layouts').onclick = e => { const b = e.target.closest('.lay'); if (b) { S.layout = b.dataset.id; render(); } };
+['size', 'count', 'bg', 'clear'].forEach(id => $(id).oninput = later);
+$('zoom').oninput = zoom;
+window.onresize = zoom;
+$('shuffle').onclick = () => { S.seed++; render(); };
+
+/* ---------- downloads ---------- */
+function save(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const fileName = ext => `pattern_${S.layout}_${S.seed}.${ext}`;
+
+$('png').onclick = () => {
+  const px = +$('px').value, cv = document.createElement('canvas'); cv.width = cv.height = px;
+  drawTile(cv.getContext('2d'), px, placements(), S.motifs, background());
+  cv.toBlob(b => save(b, fileName('png')), 'image/png');
+};
+
+$('svg').onclick = () => {
+  const list = placements(), f = n => +n.toFixed(2);
+  const defs = S.motifs.map((m, i) => m.kind === 'svg'
+    ? `<symbol id="motif${i}" viewBox="${m.vb.join(' ')}" overflow="visible">${prefixIds(m.inner, `m${i}_`)}</symbol>`
+    : `<symbol id="motif${i}" viewBox="0 0 ${m.w} ${m.h}"><image width="${m.w}" height="${m.h}" href="${m.data}"/></symbol>`).join('\n');
+  const uses = [];
+  for (const p of list) {
+    const m = S.motifs[p.m], [w, h] = fit(m, p.s), reach = Math.hypot(w, h) / 2;
+    for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) {
+      const x = p.x + ox, y = p.y + oy;
+      if (x + reach < 0 || x - reach > T || y + reach < 0 || y - reach > T) continue;
+      const t = `translate(${f(x)} ${f(y)})` + (p.rot ? ` rotate(${f(p.rot)})` : '') +
+                (p.fx || p.fy ? ` scale(${p.fx ? -1 : 1} ${p.fy ? -1 : 1})` : '');
+      uses.push(`<use href="#motif${p.m}" x="${f(-w / 2)}" y="${f(-h / 2)}" width="${f(w)}" height="${f(h)}" transform="${t}"/>`);
+    }
+  }
+  const bg = background();
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${T}" height="${T}" viewBox="0 0 ${T} ${T}">
+<defs>
+<clipPath id="tile"><rect width="${T}" height="${T}"/></clipPath>
+${defs}
+</defs>
+${bg ? `<rect width="${T}" height="${T}" fill="${bg}"/>` : ''}
+<g clip-path="url(#tile)">
+${uses.join('\n')}
+</g>
+</svg>`;
+  save(new Blob([svg], { type: 'image/svg+xml' }), fileName('svg'));
+};
+
+showMotifs(); render();
+</script>
+</body>
+</html>
