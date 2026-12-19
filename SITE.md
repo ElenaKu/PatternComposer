@@ -1,5 +1,9 @@
 # Seamly (seamly.cc): простой PatternComposer на Cloudflare
 
+Поиск и ИИ: в web/ лежат robots.txt (пускает поисковики и ИИ-ботов), sitemap.xml, llms.txt, about.html
+(описание и FAQ), og.png (картинка для ссылок), favicon.svg; в index.html мета-теги и JSON-LD.
+При изменении страниц обновляйте lastmod в sitemap.xml.
+
 Счётчик: https://seamly.cc/api/stats — открытия страницы и скачивания PNG/SVG по дням (анонимно,
 только числа, хранятся в Workers KV `STATS`). Код в `worker/index.js`, настройки в `wrangler.jsonc`.
 Чтобы страница была только для вас, добавьте в Worker → Settings → Variables and Secrets секрет
