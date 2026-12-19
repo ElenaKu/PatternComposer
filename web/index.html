@@ -158,7 +158,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · v12 (19 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · v13 (19 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -613,7 +613,10 @@ function showTabs() {
   $('tabs').innerHTML = S.layers.map((l, i) =>
     `<button class="tab${i === S.cur ? ' on' : ''}" data-t="${i}" title="Layer ${i + 1}">${i + 1}</button>`).join('')
     + (S.layers.length < MAX_LAYERS ? '<button class="tab" data-t="add" title="Add a layer">+</button>' : '')
-    + (S.layers.length > 1 ? '<button class="tab del" data-t="del" title="Delete this layer">×</button>' : '');
+    + (S.layers.length > 1
+       ? (S.cur > 0 ? '<button class="tab del" data-t="down" title="Move this layer down (under)">‹</button>' : '')
+       + (S.cur < S.layers.length - 1 ? '<button class="tab del" data-t="up" title="Move this layer up (on top)">›</button>' : '')
+       + '<button class="tab del" data-t="del" title="Delete this layer">×</button>' : '');
 }
 function toLayer(i) {
   S.cur = i;
@@ -625,6 +628,11 @@ $('tabs').onclick = e => {
   if (t === undefined) return;
   if (t === 'add') { S.layers.push(newLayer(false)); return toLayer(S.layers.length - 1); }
   if (t === 'del') { S.layers.splice(S.cur, 1); return toLayer(Math.max(0, S.cur - 1)); }
+  if (t === 'down' || t === 'up') {       // layer 1 is drawn first, at the bottom
+    const j = S.cur + (t === 'up' ? 1 : -1);
+    [S.layers[S.cur], S.layers[j]] = [S.layers[j], S.layers[S.cur]];
+    return toLayer(j);
+  }
   toLayer(+t);
 };
 $('zoom').oninput = zoom;
