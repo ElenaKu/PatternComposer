@@ -158,7 +158,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · v13 (19 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · v14 (19 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -645,11 +645,14 @@ function save(blob, name) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const fileName = ext => `pattern_${S.layout}_${S.seed}.${ext}`;
+// anonymous counter (worker/index.js): only "a PNG/SVG was downloaded" or "the page was opened"
+const hit = k => { try { navigator.sendBeacon('/api/hit?k=' + k); } catch (e) {} };
+if (location.protocol.startsWith('http') && !/^(localhost|127\.)/.test(location.hostname)) hit('open');
 
 $('png').onclick = () => {
   const px = +$('px').value, cv = document.createElement('canvas'); cv.width = cv.height = px;
   drawAll(cv.getContext('2d'), px);
-  cv.toBlob(b => save(b, fileName('png')), 'image/png');
+  cv.toBlob(b => { save(b, fileName('png')); hit('png'); }, 'image/png');
 };
 
 $('svg').onclick = () => {
@@ -682,6 +685,7 @@ ${uses.join('\n')}
 </g>
 </svg>`;
   save(new Blob([svg], { type: 'image/svg+xml' }), fileName('svg'));
+  hit('svg');
 };
 
 showMotifs(); render();
