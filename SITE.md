@@ -1,5 +1,10 @@
 # Seamly (seamly.cc): простой PatternComposer на Cloudflare
 
+Счётчик: https://seamly.cc/api/stats — открытия страницы и скачивания PNG/SVG по дням (анонимно,
+только числа, хранятся в Workers KV `STATS`). Код в `worker/index.js`, настройки в `wrangler.jsonc`.
+Чтобы страница была только для вас, добавьте в Worker → Settings → Variables and Secrets секрет
+`STATS_KEY`, тогда адрес будет https://seamly.cc/api/stats?key=<ваш секрет>.
+
 `web/index.html` — простая версия программы в одной странице. Посетитель загружает свои PNG или SVG
 мотивы в слои (до 4 слоёв, в каждом до 2 мотивов, ⇄ меняет их местами; у слоя своя раскладка, размер и повторы), выбирает одну из 11 раскладок (Grid, Half drop, Brick, Mirror,
 Diagonal, Columns, Diamond, Scatter, Toss,
