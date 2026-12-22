@@ -22,7 +22,7 @@
 <meta name="twitter:title" content="Seamly – free seamless pattern maker from your PNG or SVG motifs">
 <meta name="twitter:description" content="Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.">
 <meta name="twitter:image" content="https://seamly.cc/og.png">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Seamly", "url": "https://seamly.cc/", "description": "Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.", "applicationCategory": "DesignApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Seamless repeat tiles from your own motifs", "Layouts: grid, half drop, brick, mirror, diagonal, columns, diamond, scatter, toss, turn, stripes, panels", "Built-in geometric shapes and stripes", "Up to 4 pattern layers with 2 motifs each", "Removes plain white backgrounds from PNG and JPG motifs", "SVG layer on/off", "Blend motifs into a coloured background", "Download PNG 2000, 4000 or 6000 px or vector SVG", "Private: files never leave your browser"], "image": "https://seamly.cc/og.png", "screenshot": "https://seamly.cc/og.png"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Seamly", "url": "https://seamly.cc/", "description": "Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.", "applicationCategory": "DesignApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Seamless repeat tiles from your own motifs", "Layouts: grid, half drop, brick, mirror, diagonal, columns, diamond, scatter, toss, turn, two-way, stripes, panels", "Built-in geometric shapes and stripes", "Up to 4 pattern layers with 2 motifs each", "Removes plain white backgrounds from PNG and JPG motifs", "SVG layer on/off", "Blend motifs into a coloured background", "Download PNG 2000, 4000 or 6000 px or vector SVG", "Private: files never leave your browser"], "image": "https://seamly.cc/og.png", "screenshot": "https://seamly.cc/og.png"}</script>
 <style>
   @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-display: swap; }
@@ -185,7 +185,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v17 (22 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v18 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -249,6 +249,14 @@ const LAYOUTS = {
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
       out.push({ m: (Math.floor(r / 2) + Math.floor(k / 2)) % n, x: (k + .5) * c, y: (r + .5) * c,
                  s: c * size, rot: [0, 90, 270, 180][(r % 2) * 2 + (k % 2)] });
+    return out; } },
+  // Two-way: straight rows, every other motif of every other row upside down (a half turn), the rest
+  // upright. A second motif takes the columns with the turned copies.
+  twoway: { name: 'Two-way', make(n, count, size) {
+    const out = [], c = T / (count = even(count));
+    for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
+      out.push({ m: k % n, x: (k + .5) * c, y: (r + .5) * c, s: c * size,
+                 rot: r % 2 === 0 && k % 2 === 1 ? 180 : 0 });
     return out; } },
   stripes: { name: 'Stripes', make(n, count, size) {
     const out = [], c = T / count, per = Math.max(2, Math.round(count * 1.5)), w = T / per;
