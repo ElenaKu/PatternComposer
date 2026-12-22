@@ -73,11 +73,13 @@
   .app { flex: 1; display: flex; min-height: 0; gap: 8px; padding: 14px 14px 8px; }
   aside { width: 268px; flex: none; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 0 6px 6px 0; }
   aside > section { border: var(--line); border-radius: 12px; box-shadow: var(--drop); padding: 9px 13px 14px; }
-  .c1 { background: var(--c-pink); } .c2 { background: var(--c-mint); } .c3 { background: var(--c-lilac); }
+  .c1 { background: var(--c-pink); } .c2 { background: var(--c-mint); } .c3 { background: var(--c-lilac); } .c4 { background: var(--c-lemon); }
   h2 { font-size: 20px; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 9px; font-weight: 800; }
-  .c2 h2 { display: flex; justify-content: space-between; align-items: center; }
-  #more { border: 0; background: none; font-size: 13px; font-weight: 700; cursor: pointer; padding: 2px; text-decoration: underline; text-underline-offset: 3px; }
-  .layerbar { display: none; align-items: center; gap: 8px; margin-bottom: 12px; font-weight: 700; font-size: 14px; }
+  .c1 h2, .c2 h2, .c3 h2 { display: flex; align-items: center; gap: 8px; }
+  .of { font-size: 12px; line-height: 1; letter-spacing: 0; background: var(--brand); color: #fff; border: var(--line); border-radius: 6px; padding: 4px 7px; }
+  #more { margin-left: auto; border: 0; background: none; font-size: 13px; font-weight: 700; cursor: pointer; padding: 2px; text-decoration: underline; text-underline-offset: 3px; }
+  .layerbar { display: none; align-items: center; gap: 8px; font-weight: 800; font-size: 16px; }
+  .blocks { display: none; }
   .has .layerbar, .layerbar.many { display: flex; }
 
   .motifs { display: flex; align-items: center; gap: 8px; }
@@ -135,8 +137,8 @@
   .lay.on { background: var(--c-lemon); }
   .layouts:not(.all) .extra:not(.on) { display: none; }
 
-  .c3 { display: flex; flex-direction: column; gap: 10px; }
-  .c3 h2 { margin: 0; }
+  .c3, .c4 { display: flex; flex-direction: column; gap: 10px; }
+  .c3 h2, .c4 h2 { margin: 0; }
   .row { display: flex; align-items: center; gap: 9px; min-height: 24px; }
   .row > span:first-child { width: 60px; flex: none; }
   .row output { width: 40px; text-align: right; }
@@ -248,6 +250,23 @@
     aside { width: auto; overflow: visible; padding: 0 3px 3px 0; }
     .stage { order: -1; flex: none; height: max(480px, 64vh); }
     .tip { bottom: auto; top: 14px; }
+    /* Once there is a pattern: buttons right under it choose the one block that is open, so it is always in sight. */
+    .has .stage { height: max(270px, 43vh); height: max(270px, 43svh); }
+    .has .blocks { display: flex; gap: 6px; }
+    .blocks button { flex: 1 1 auto; min-height: 44px; padding: 0 6px; border: var(--line); border-radius: 9px; background: #FFFAF7;
+                     font-size: 14px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+    .blocks button.on { box-shadow: var(--drop); }
+    .blocks [data-b=c1].on { background: var(--c-pink); } .blocks [data-b=c2].on { background: var(--c-mint); }
+    .blocks [data-b=c3].on { background: var(--c-lilac); } .blocks [data-b=c4].on { background: var(--c-lemon); }
+    .has aside > section:not(.open), .has aside > section > h2 { display: none; }
+    .has aside > section { padding-top: 13px; }
+    .has aside:has(.c4.open) .layerbar { display: none; }      /* that block is about all layers */
+    .layerbar .tab { width: 38px; height: 34px; font-size: 15px; }
+    .layerbar .tab.del { width: 28px; font-size: 20px; }
+    .has .layouts { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .has .layouts .extra { display: flex !important; }         /* room for all of them, no More */
+    .has .lay { font-size: 12px; min-width: 0; }
+    .has .lay svg { width: 44px; height: 33px; }
     .hero { --u: calc(100cqw / 480); }
     .a-left, .a-leaf { display: none; }
     .a-right { width: 62%; clip-path: polygon(0 0, 100% 0, 100% 100%, 74.5% 100%, 74.5% 62%, 0 62%); }
@@ -258,6 +277,11 @@
     .go { gap: 10px; }
     .gallery { left: 12px; right: 12px; bottom: 14px; height: calc(80 * var(--u)); gap: 8px; }
     .gallery button { border-radius: 10px; }
+  }
+  @media (max-width: 370px) {
+    .has .layouts { grid-template-columns: repeat(4, 1fr); }
+    .has .blocks { gap: 4px; }
+    .blocks button { padding: 0 3px; font-size: 13px; }
   }
 </style>
 </head>
@@ -284,9 +308,12 @@
 </header>
 <div class="app">
   <aside>
+    <div class="blocks" id="blocks" role="group" aria-label="What to edit">
+      <button data-b="c1">Motifs</button><button data-b="c2">Layout</button><button data-b="c3">Settings</button><button data-b="c4">Whole pattern</button>
+    </div>
+    <div class="layerbar" id="layerbar">Layer <span class="tabs" id="tabs"></span></div>
     <section class="c1">
-      <h2>Motifs</h2>
-      <div class="layerbar" id="layerbar">Layer <span class="tabs" id="tabs"></span></div>
+      <h2>Motifs <span class="of" hidden></span></h2>
       <div class="motifs" id="motifs"></div>
       <div class="shapes" id="shapes" hidden></div>
       <div class="tabs flips" id="flips" hidden></div>
@@ -294,21 +321,24 @@
       <input type="file" id="file" accept=".png,.svg,.jpg,.jpeg,.webp,image/png,image/svg+xml,image/jpeg,image/webp" multiple hidden>
     </section>
     <section class="c2">
-      <h2>Layout <button id="more" aria-expanded="false">More</button></h2>
+      <h2>Layout <span class="of" hidden></span><button id="more" aria-expanded="false">More</button></h2>
       <div class="layouts" id="layouts"></div>
     </section>
     <section class="c3">
-      <h2>Settings</h2>
+      <h2>Settings <span class="of" hidden></span></h2>
       <label class="row"><span>Size</span><input type="range" id="size" min="30" max="130" value="75"><output id="sizeval"></output></label>
       <label class="row"><span>Repeats</span><input type="range" id="count" min="1" max="8" value="3"><output id="countval"></output></label>
-      <label class="row shift" title="Move this layer sideways: 0 is the centre, 50% is half way to the next motif" hidden><span>Shift ↔</span><input type="range" id="dx" min="-100" max="100" step="5" value="0"><output id="dxval"></output></label>
-      <label class="row shift" title="Move this layer up or down: 0 is the centre, 50% is half way to the next motif" hidden><span>Shift ↕</span><input type="range" id="dy" min="-100" max="100" step="5" value="0"><output id="dyval"></output></label>
+      <label class="row shift" title="Move this layer sideways: 0 is the centre, 50% is half way to the next motif" hidden><span>Shift ↔&#xFE0E;</span><input type="range" id="dx" min="-100" max="100" step="5" value="0"><output id="dxval"></output></label>
+      <label class="row shift" title="Move this layer up or down: 0 is the centre, 50% is half way to the next motif" hidden><span>Shift ↕&#xFE0E;</span><input type="range" id="dy" min="-100" max="100" step="5" value="0"><output id="dyval"></output></label>
+      <button class="btn" id="shuffle"><svg viewBox="0 0 24 24"><path d="M3 7H6C11 7 12 17 17 17H21M18 14L21 17L18 20M3 17H6C8 17 9.300 15.500 10.300 13.800M13.500 9.500C14.400 8 15.400 7 17 7H21M18 4L21 7L18 10"/></svg>Shuffle</button>
+    </section>
+    <section class="c4">
+      <h2>Whole pattern</h2>
       <label class="row" title="Space between the motifs up and down, for all layers"><span>Row gap</span><input type="range" id="gap" min="-40" max="100" value="0"><output id="gapval"></output></label>
       <div class="row bgrow"><span>Background</span><input type="color" id="bg" value="#fff3ba" aria-label="Background colour"><button id="bgopen" aria-label="Background colour"></button>
         <input type="text" id="bghex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background colour code"></div>
       <label class="check only" title="No background: a transparent PNG or SVG"><input type="checkbox" id="clear"> Transparent background</label>
       <label class="row only" title="Paper and pale washes of the motifs let the background through, like paint on coloured paper"><span>Blend</span><input type="range" id="blend" min="0" max="100" value="0"></label>
-      <button class="btn" id="shuffle"><svg viewBox="0 0 24 24"><path d="M3 7H6C11 7 12 17 17 17H21M18 14L21 17L18 20M3 17H6C8 17 9.300 15.500 10.300 13.800M13.500 9.500C14.400 8 15.400 7 17 7H21M18 4L21 7L18 10"/></svg>Shuffle</button>
     </section>
   </aside>
   <div class="stage empty" id="stage">
@@ -349,7 +379,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v28 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v29 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -1436,6 +1466,7 @@ function endPick(keep) {
 /* layer tabs: 1 2 3 + (add) and × (remove the current one) */
 function showTabs() {
   $('layerbar').classList.toggle('many', S.layers.length > 1);
+  for (const tag of document.querySelectorAll('.of')) { tag.hidden = S.layers.length < 2; tag.textContent = 'Layer ' + (S.cur + 1); }
   for (const row of document.querySelectorAll('.shift')) row.hidden = S.layers.length < 2;      // alone, a shifted layer looks the same
   $('tabs').innerHTML = S.layers.map((l, i) =>
     `<button class="tab${i === S.cur ? ' on' : ''}" data-t="${i}" title="Layer ${i + 1}">${i + 1}</button>`).join('')
@@ -1445,6 +1476,17 @@ function showTabs() {
        + (S.cur < S.layers.length - 1 ? '<button class="tab del" data-t="up" title="Move this layer up (on top)">›</button>' : '')
        + '<button class="tab del" data-t="del" title="Delete this layer">×</button>' : '');
 }
+/* on phones one block at a time is open under the pattern */
+function openBlock(id) {
+  for (const b of $('blocks').children) {
+    const on = b.dataset.b === id;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+    document.querySelector('.' + b.dataset.b).classList.toggle('open', on);
+  }
+}
+$('blocks').onclick = e => { const b = e.target.closest('button'); if (b) openBlock(b.dataset.b); };
+openBlock('c1');
 function toLayer(i) {
   S.cur = i;
   picking = false;
