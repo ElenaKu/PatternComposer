@@ -68,6 +68,7 @@
   .menu button:hover:not(:disabled) { background: var(--c-lemon); }
   .menu button:disabled { opacity: .4; cursor: default; }
   .menu p { margin: 4px 12px 6px; color: var(--muted); font-size: 14px; }
+  #tophotos { background: var(--c-lemon); font-weight: 800; }
 
   .app { flex: 1; display: flex; min-height: 0; gap: 8px; padding: 14px 14px 8px; }
   aside { width: 268px; flex: none; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 0 6px 6px 0; }
@@ -271,10 +272,12 @@
       <button class="btn main" id="dl" aria-expanded="false" aria-controls="dlmenu">Download <svg viewBox="0 0 24 24"><path d="M12 4V20M6 14L12 20L18 14"/></svg></button>
       <div class="menu" id="dlmenu" hidden>
         <p id="dlhint">Add a motif first.</p>
+        <button id="tophotos" hidden>Save to Photos</button>
         <button data-px="2000">PNG <span>2000 px</span></button>
         <button data-px="4000">PNG <span>4000 px</span></button>
         <button data-px="6000">PNG <span>6000 px</span></button>
         <button>SVG <span>vector</span></button>
+        <p id="dlnote" role="status" hidden></p>
       </div>
     </div>
   </div>
@@ -344,7 +347,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v26 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v27 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -354,6 +357,10 @@ const T = 1000;               // tile width in pattern units
 const stretch = () => 1 + $('gap').value / 100;
 const tileH = () => T * stretch();
 const MAX_MOTIFS = 2;
+// iPhone and iPad (which calls itself a Mac) save a PNG to Photos through the share sheet, see photo()
+const toPhotos = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) &&
+  !!navigator.canShare && navigator.canShare({ files: [new File([''], 'a.png', { type: 'image/png' })] });
+const PHOTO_NOTE = 'PNG: tap Save Image to keep it in Photos.';
 /* Pattern layers: each layer has its own motifs (at most 2), layout, size, repeats and seed; they are
    drawn bottom to top into one tile over one background. S.motifs, S.layout ... are the current layer's. */
 const MAX_LAYERS = 4;
@@ -669,6 +676,7 @@ function render() {
   document.body.classList.toggle('has', has);
   for (const b of $('dlmenu').querySelectorAll('button')) b.disabled = !has;
   $('dlhint').hidden = has;
+  $('dlnote').hidden = !has || !toPhotos;
   remember();
   $('shuffle').style.display = LAYOUTS[S.layout].random ? '' : 'none';
   showFlips();
@@ -1676,7 +1684,7 @@ const fileName = ext => `pattern_${S.layout}_${S.seed}.${ext}`;
 const hit = k => { try { navigator.sendBeacon('/api/hit?k=' + k); } catch (e) {} };
 if (location.protocol.startsWith('http') && !/^(localhost|127\.)/.test(location.hostname)) hit('open');
 
-const closeMenu = () => { $('dlmenu').hidden = true; $('dl').setAttribute('aria-expanded', false); };
+const closeMenu = () => { $('dlmenu').hidden = true; resetPhotos(); $('dl').setAttribute('aria-expanded', false); };
 $('dl').onclick = () => { const open = $('dlmenu').hidden; $('dlmenu').hidden = !open; $('dl').setAttribute('aria-expanded', open); };
 document.addEventListener('click', e => { if (!e.target.closest('.dlbox')) closeMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
@@ -1684,15 +1692,56 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu();
 $('dlmenu').onclick = e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.id === 'tophotos') { sharePhoto(); return; }
+  if (b.dataset.px && toPhotos) { photo(+b.dataset.px); return; }       // the menu stays open until the picture is ready
   closeMenu();
   if (b.dataset.px) savePng(+b.dataset.px); else saveSvg();
 };
 
-function savePng(px) {
+async function drawPng(px) {
   const cv = document.createElement('canvas');      // px is the longer side
   cv.width = Math.round(px / Math.max(1, stretch())); cv.height = Math.min(px, tilePy(cv.width));
   drawAll(cv.getContext('2d'), cv.width);
-  cv.toBlob(b => { save(b, fileName('png')); hit('png'); }, 'image/png');
+  return new Promise(ok => cv.toBlob(b => { cv.width = cv.height = 0; ok(b); }, 'image/png'));
+}
+async function savePng(px) { save(await drawPng(px), fileName('png')); hit('png'); }
+
+/* A page can't write to Photos on an iPhone: a download goes to Files. The share sheet can, with its
+   "Save Image". Safari opens it only soon after a tap, so if the picture took too long to draw, the
+   menu shows a "Save to Photos" button for a second tap. */
+let photoFile = null, photoRun = 0;
+function resetPhotos() {
+  photoFile = null; photoRun++;
+  $('tophotos').hidden = true;
+  $('dlnote').textContent = PHOTO_NOTE;
+}
+async function photo(px) {
+  resetPhotos();
+  const run = photoRun, name = fileName('png');
+  $('dlnote').textContent = 'Preparing the picture…';
+  await new Promise(ok => setTimeout(ok, 30));      // let the note show
+  if (run !== photoRun) return;
+  const blob = await drawPng(px).catch(() => null);
+  if (run !== photoRun) return;                     // the menu was closed, or another size was tapped
+  if (!blob) { $('dlnote').textContent = 'Too big for this device. Choose a smaller size.'; return; }
+  photoFile = new File([blob], name, { type: 'image/png' });
+  sharePhoto(true);
+}
+async function sharePhoto(first) {
+  const file = photoFile, run = photoRun;
+  try {
+    await navigator.share({ files: [file] });       // files only: with a text or a link there may be no "Save Image"
+    hit('png');
+  } catch (e) {
+    if (first && e.name === 'NotAllowedError') {
+      if (run !== photoRun) return;
+      $('tophotos').hidden = false;
+      $('dlnote').textContent = 'Ready. Tap Save to Photos, then Save Image.';
+      return;
+    }
+    if (e.name !== 'AbortError') { save(file, file.name); hit('png'); }     // AbortError: the sheet was closed
+  }
+  if (run === photoRun) closeMenu();
 }
 
 function saveSvg() {
@@ -1728,7 +1777,7 @@ ${uses.join('\n')}
   hit('svg');
 }
 
-showBg(); showSliders(); showMotifs(); render();
+resetPhotos(); showBg(); showSliders(); showMotifs(); render();
 </script>
 </body>
 </html>
