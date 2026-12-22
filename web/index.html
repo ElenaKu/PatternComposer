@@ -91,7 +91,10 @@
   .shapes button { aspect-ratio: 1; min-width: 0; padding: 4px; background: #fff; border: var(--line2); border-radius: 8px; cursor: pointer; }
   .shapes button:hover { box-shadow: 2px 2px 0 var(--ink); }
   .shapes img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .layers .own select { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 10px; }
+  .flips { margin-top: 10px; }
+  .flips[hidden] { display: none; }
+  .flips .tab { width: 38px; display: flex; align-items: center; justify-content: center; }
+  .flips svg { fill: currentColor; }
   .layers .own input { flex: 1; min-width: 0; }
   .cols { display: flex; gap: 6px; padding: 2px 0 4px; }
   .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -157,6 +160,7 @@
       <h2>Motifs</h2>
       <div class="motifs" id="motifs"></div>
       <div class="shapes" id="shapes" hidden></div>
+      <div class="tabs flips" id="flips" hidden></div>
       <div class="layers" id="layers" hidden></div>
       <input type="file" id="file" accept=".png,.svg,.jpg,.jpeg,.webp,image/png,image/svg+xml,image/jpeg,image/webp" multiple hidden>
     </section>
@@ -187,7 +191,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v20 (22 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v21 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -471,7 +475,7 @@ function render() {
   $('hello').style.display = has ? 'none' : '';
   $('png').disabled = $('svg').disabled = !has;
   $('shuffle').style.display = LAYOUTS[S.layout].random ? '' : 'none';
-  if ($('fliprow')) $('fliprow').style.display = LAYOUTS[S.layout].random ? 'none' : '';
+  showFlips();
   drawIcons();
   if (!has) { stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
   const cv = document.createElement('canvas'); cv.width = cv.height = 1200;
@@ -865,10 +869,16 @@ $('shapes').innerHTML = Object.entries(SHAPES).map(([id, s]) =>
 $('shapes').onclick = e => { const b = e.target.closest('button'); if (b) addShape(b.dataset.shape); };
 
 const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-// Scatter and Toss already flip copies at random, so there Flip is hidden (render does it on a layout change).
-const FLIPS = { '': 'None', alt: 'Every other', all: 'All' };
-const flipRow = m => `<label class="own" id="fliprow"${LAYOUTS[S.layout].random ? ' style="display:none"' : ''}>Flip <select id="flip">`
-  + Object.entries(FLIPS).map(([v, n]) => `<option value="${v}"${(m.flip || '') === v ? ' selected' : ''}>${n}</option>`).join('') + '</select></label>';
+// Flip of the open motif: three picture buttons, two copies on each. Scatter and Toss already flip
+// copies at random, so there the row is hidden (render calls this on a layout change).
+const FLIPS = [['', 'All copies as they are', 0, 0], ['alt', 'Every other copy mirrored', 0, 1], ['all', 'All copies mirrored', 1, 1]];
+function showFlips() {
+  const m = S.open, half = (x, back) => `<path d="${back ? `M${x + 9} 2V14H${x}Z` : `M${x} 2V14H${x + 9}Z`}"/>`;
+  $('flips').hidden = !m || !!m.shape || !!LAYOUTS[S.layout].random;
+  if (!$('flips').hidden) $('flips').innerHTML = FLIPS.map(([v, name, a, b]) =>
+    `<button class="tab${(m.flip || '') === v ? ' on' : ''}" data-flip="${v}" title="${name}" aria-label="${name}" aria-pressed="${(m.flip || '') === v}">`
+    + `<svg viewBox="0 0 24 16" width="24" height="16">${half(1, a)}${half(14, b)}</svg></button>`).join('');
+}
 function showMotifs() {
   if (!S.motifs.includes(S.open)) S.open = null;
   const cards = S.motifs.map((m, i) =>
@@ -879,17 +889,18 @@ function showMotifs() {
       + `<button class="add${picking ? ' on' : ''}" id="addshape" title="Add a geometric shape or stripe" aria-expanded="${picking}">◆ Shape</button></div>` : '');
   $('shapes').hidden = !picking || S.motifs.length >= MAX_MOTIFS;
   const m = S.open, box = $('layers');
-  box.hidden = !m;
-  if (!m) box.innerHTML = '';
+  showFlips();
+  box.hidden = !m || !(m.shape || m.opaque || m.layers && m.layers.length > 1);
+  if (box.hidden) { box.innerHTML = ''; return; }
   if (m && m.shape) {
     box.innerHTML = `<b>${escHtml(m.name)}</b><span class="cols">` + m.colors.map((c, i) =>
       `<input type="color" data-c="${i}" value="${c}" aria-label="Colour ${i + 1}">`).join('') + '</span>'
       + `<label class="own">${m.band ? 'Width' : 'Size'} <input type="range" id="own" min="10" max="200" step="5" value="${Math.round(m.scale * 100)}"></label>`;
   } else if (m && m.opaque) {
-    box.innerHTML = `<b>${escHtml(m.name)}</b>` + flipRow(m) + (m.busy ? `<button disabled>${m.busy}</button>`
+    box.innerHTML = `<b>${escHtml(m.name)}</b>` + (m.busy ? `<button disabled>${m.busy}</button>`
       : m.before ? '<button data-cut="undo">↶ Undo</button>' : '<button data-cut="go">✂ Remove background</button>')
       + (m.failed ? '<span>Could not remove the background of this picture.</span>' : '');
-  } else if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + flipRow(m) + (m.layers && m.layers.length > 1 ? m.layers : []).map((n, i) =>
+  } else if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + m.layers.map((n, i) =>
     `<label><input type="checkbox" data-l="${i}"${m.hidden.includes(i) ? '' : ' checked'}> ${escHtml(n)}</label>`).join('');
 }
 
@@ -902,6 +913,10 @@ $('motifs').onclick = e => {
   const card = e.target.closest('[data-open]'), m = card && S.motifs[card.dataset.open];
   if (m) { S.open = S.open === m ? null : m; showMotifs(); }
 };
+$('flips').onclick = e => {
+  const b = e.target.closest('button');
+  if (b) { S.open.flip = b.dataset.flip; showFlips(); later(); }
+};
 $('layers').onclick = e => {
   const cut = e.target.dataset.cut;
   if (cut) (cut === 'go' ? removeBackground : undoBackground)(S.open);
@@ -910,7 +925,6 @@ $('layers').onclick = e => {
 // only the newest picture is kept when two redraws overlap.
 $('layers').oninput = async e => {
   const m = S.open, i = e.target.dataset.c;
-  if (e.target.id === 'flip') { m.flip = e.target.value; return later(); }
   if (e.target.id === 'own') { m.scale = e.target.value / 100; return later(); }
   if (i === undefined) return;
   m.colors[i] = e.target.value;
