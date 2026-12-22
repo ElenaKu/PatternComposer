@@ -71,6 +71,9 @@
   .layers b { font-size: 12px; color: var(--muted); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .layers label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .layers input { accent-color: var(--brand); }
+  .layers button { font: inherit; font-weight: 700; color: var(--ink); background: var(--c-lemon); border: var(--line2);
+                   border-radius: 10px; padding: 6px 10px; margin: 4px 0; cursor: pointer; }
+  .layers button:disabled { cursor: default; background: #fff; }
   .swap { border: 0; background: none; color: var(--ink); font-size: 22px; font-weight: 800; cursor: pointer; padding: 0 2px; }
   .swap:hover { color: var(--brand); }
   h2.lh { display: flex; align-items: center; gap: 8px; }
@@ -173,7 +176,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v15 (19 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v16 (21 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -527,7 +530,157 @@ function cutOut(img) {
   g.putImageData(im, 0, 0);
   const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
   out.getContext('2d').drawImage(cv, -x0, -y0);
-  return { kind: 'bitmap', canvas: out, w: out.width, h: out.height, data: out.toDataURL('image/png') };
+  return { kind: 'bitmap', canvas: out, w: out.width, h: out.height, data: out.toDataURL('image/png'),
+           opaque, plain };
+}
+
+/* ---------- background removal for any background (AI pictures, photos) ----------
+   The IS-Net model runs in a web worker in this browser; the picture is not sent anywhere.
+   The model (about 60 MB with its runtime) is downloaded on the first use only. */
+const CUT_N = 1024, cutJobs = new Map();
+let cutWorker = null, cutId = 0, cutIdle = 0;
+function cutMask(x, progress) {
+  clearTimeout(cutIdle);
+  if (!cutWorker) {
+    cutWorker = new Worker('cutout/v1/worker.js');
+    cutWorker.onmessage = ({ data: r }) => {
+      const job = cutJobs.get(r.id);
+      if (!job) return;
+      if (r.progress !== undefined) return job.progress(r.progress);
+      cutJobs.delete(r.id);
+      if (r.mask) job.ok(r.mask); else job.bad(new Error(r.error));
+      if (!cutJobs.size) cutIdle = setTimeout(cutStop, 60000);      // give the memory back
+    };
+    cutWorker.onerror = e => {
+      const jobs = [...cutJobs.values()];
+      cutJobs.clear(); cutStop();
+      jobs.forEach(j => j.bad(new Error(e.message || 'worker failed')));
+    };
+  }
+  return new Promise((ok, bad) => {
+    cutJobs.set(++cutId, { ok, bad, progress });
+    cutWorker.postMessage({ id: cutId, x }, [x.buffer]);
+  });
+}
+function cutStop() { if (cutWorker) cutWorker.terminate(); cutWorker = null; }
+
+function boxBlur(a, W, H, r) {            // mean over a (2r+1) square, edges shortened
+  const t = new Float32Array(a.length), out = new Float32Array(a.length);
+  for (let y = 0; y < H; y++) {
+    let sum = 0; const o = y * W;
+    for (let x = 0; x < Math.min(r, W); x++) sum += a[o + x];
+    for (let x = 0; x < W; x++) {
+      if (x + r < W) sum += a[o + x + r];
+      if (x - r > 0) sum -= a[o + x - r - 1];
+      t[o + x] = sum;
+    }
+  }
+  const col = new Float64Array(W);
+  for (let y = 0; y < Math.min(r, H); y++) for (let x = 0; x < W; x++) col[x] += t[y * W + x];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (y + r < H) col[x] += t[(y + r) * W + x];
+    if (y - r > 0) col[x] -= t[(y - r - 1) * W + x];
+    out[y * W + x] = col[x];
+  }
+  return out;                             // sums, not means: only ratios of two blurs are used
+}
+
+// Leftovers of the background: separate spots that are tiny or nowhere surely motif.
+function dropSpecks(d, N) {
+  const seen = new Uint8Array(N * N);
+  for (let s = 0; s < N * N; s++) {
+    if (seen[s] || !d[s * 4 + 3]) continue;
+    const spot = [s]; let peak = 0;
+    seen[s] = 1;
+    const push = i => { if (!seen[i] && d[i * 4 + 3]) { seen[i] = 1; spot.push(i); } };
+    for (let q = 0; q < spot.length; q++) {
+      const i = spot[q], x = i % N;
+      peak = Math.max(peak, d[i * 4 + 3]);
+      if (x > 0) push(i - 1); if (x < N - 1) push(i + 1);
+      if (i >= N) push(i - N); if (i < N * (N - 1)) push(i + N);
+    }
+    if (peak < 128 || spot.length < 40) for (const i of spot) d[i * 4 + 3] = 0;
+  }
+}
+
+async function aiCutOut(img, progress) {
+  const small = document.createElement('canvas'); small.width = small.height = CUT_N;
+  const sg = small.getContext('2d', { willReadFrequently: true });
+  sg.imageSmoothingQuality = 'high';
+  sg.fillStyle = '#fff'; sg.fillRect(0, 0, CUT_N, CUT_N);
+  sg.drawImage(img, 0, 0, CUT_N, CUT_N);
+  const p = sg.getImageData(0, 0, CUT_N, CUT_N).data, n = CUT_N * CUT_N, x = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[c * n + i] = p[i * 4 + c] / 255 - .5;
+  const mask = await cutMask(x, progress);
+  let lo = Infinity, hi = -Infinity;
+  for (const v of mask) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (!(hi > .3)) throw new Error('no motif found');
+
+  // the mask as a picture, so the browser scales it smoothly to the motif's size
+  const mi = sg.createImageData(CUT_N, CUT_N);
+  for (let i = 0; i < n; i++) mi.data[i * 4 + 3] = 255 * Math.max(0, Math.min(1, ((mask[i] - lo) / (hi - lo) - .1) / .4));
+  dropSpecks(mi.data, CUT_N);
+  sg.putImageData(mi, 0, 0);
+  const LIMIT = 2500, k = Math.min(1, LIMIT / Math.max(img.naturalWidth, img.naturalHeight));
+  const W = Math.max(1, Math.round(img.naturalWidth * k)), H = Math.max(1, Math.round(img.naturalHeight * k));
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(small, 0, 0, W, H);
+  const al = g.getImageData(0, 0, W, H).data;
+  g.clearRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H);
+  const im = g.getImageData(0, 0, W, H), d = im.data;
+
+  // rim pixels are part motif, part old background: take the background's local colour out of them
+  const R = Math.max(4, Math.round(Math.max(W, H) / 100)), w = new Float32Array(W * H);
+  for (let i = 0; i < w.length; i++) w[i] = al[i * 4 + 3] === 0 ? 1 : 0;
+  const near = boxBlur(w, W, H, R);
+  for (let c = 0; c < 3; c++) {
+    const v = new Float32Array(W * H);
+    for (let i = 0; i < v.length; i++) v[i] = w[i] * d[i * 4 + c];
+    const bg = boxBlur(v, W, H, R);
+    for (let i = 0; i < v.length; i++) {
+      const a = al[i * 4 + 3] / 255;
+      if (a > 0 && a < 1 && near[i] > .5) d[i * 4 + c] = (d[i * 4 + c] - bg[i] / near[i] * (1 - a)) / a;   // clamped by the array
+    }
+  }
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4 + 3;
+    d[i] = d[i] * al[i] / 255;
+    if (d[i] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) throw new Error('no motif found');
+  g.putImageData(im, 0, 0);
+  const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(cv, -x0, -y0);
+  return { canvas: out, w: out.width, h: out.height, data: out.toDataURL('image/png') };
+}
+
+const LOOK = ['canvas', 'w', 'h', 'data', 'url', 'img'];        // what a bitmap motif looks like now
+async function removeBackground(m) {
+  const say = t => { m.busy = t; if (S.open === m) showMotifs(); };
+  m.failed = false; say('Starting…');
+  const raw = URL.createObjectURL(m.file);
+  try {
+    let shown = -1;
+    const n = await aiCutOut(await loadImage(raw), p => {
+      const pc = Math.floor(p * 100);
+      if (pc !== shown) { shown = pc; say(p < 1 ? `Loading (first time only) ${pc}%` : 'Removing background…'); }
+    });
+    n.url = URL.createObjectURL(await new Promise(ok => n.canvas.toBlob(ok, 'image/png')));
+    n.img = await loadImage(n.url);
+    m.before = Object.fromEntries(LOOK.map(k => [k, m[k]]));
+    Object.assign(m, n, { head: 0, blendKey: null });
+  } catch (e) { console.warn('background removal:', e); m.failed = true; }
+  URL.revokeObjectURL(raw);
+  m.busy = null;
+  showMotifs(); render();
+}
+function undoBackground(m) {
+  URL.revokeObjectURL(m.url);
+  Object.assign(m, m.before, { before: null, head: 0, blendKey: null });
+  showMotifs(); render();
 }
 
 function loadImage(url) {
@@ -550,11 +703,13 @@ async function addFiles(files) {
         const raw = URL.createObjectURL(f);
         m = cutOut(await loadImage(raw));
         URL.revokeObjectURL(raw);
+        m.file = f;
         m.url = URL.createObjectURL(await new Promise(ok => m.canvas.toBlob(ok, 'image/png')));
       } else continue;
       m.img = await loadImage(m.url);
       m.name = f.name;
       layer.motifs.push(m);
+      if (m.opaque && !m.plain) layer.open = m;      // still has its background: show the button that removes it
     } catch (e) { alert('Could not read ' + f.name); }
   }
   showMotifs(); render();
@@ -564,14 +719,18 @@ const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) +
 function showMotifs() {
   if (!S.motifs.includes(S.open)) S.open = null;
   const cards = S.motifs.map((m, i) =>
-    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : ''}">` +
-    `<img src="${m.url}" alt="">${m.layers && m.layers.length > 1 ? '<i>≡</i>' : ''}<button data-i="${i}" aria-label="Remove">×</button></div>`);
+    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : m.opaque ? ': click to remove the background' : ''}">` +
+    `<img src="${m.url}" alt="">${m.layers && m.layers.length > 1 ? '<i>≡</i>' : m.opaque ? '<i>✂</i>' : ''}<button data-i="${i}" aria-label="Remove">×</button></div>`);
   $('motifs').innerHTML = cards.join(S.motifs.length === 2 ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
     + (S.motifs.length < MAX_MOTIFS ? '<button class="m add" id="add" title="Add motifs">+</button>' : '');
   const m = S.open, box = $('layers');
   box.hidden = !m;
   if (!m) box.innerHTML = '';
-  if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + m.layers.map((n, i) =>
+  if (m && m.opaque) {
+    box.innerHTML = `<b>${escHtml(m.name)}</b>` + (m.busy ? `<button disabled>${m.busy}</button>`
+      : m.before ? '<button data-cut="undo">↶ Undo</button>' : '<button data-cut="go">✂ Remove background</button>')
+      + (m.failed ? '<span>Could not remove the background of this picture.</span>' : '');
+  } else if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + m.layers.map((n, i) =>
     `<label><input type="checkbox" data-l="${i}"${m.hidden.includes(i) ? '' : ' checked'}> ${escHtml(n)}</label>`).join('');
 }
 
@@ -581,7 +740,11 @@ $('motifs').onclick = e => {
   const i = e.target.dataset.i;
   if (i !== undefined) { S.motifs.splice(+i, 1); showMotifs(); render(); return; }
   const card = e.target.closest('[data-open]'), m = card && S.motifs[card.dataset.open];
-  if (m && m.layers && m.layers.length > 1) { S.open = S.open === m ? null : m; showMotifs(); }
+  if (m && (m.opaque || m.layers && m.layers.length > 1)) { S.open = S.open === m ? null : m; showMotifs(); }
+};
+$('layers').onclick = e => {
+  const cut = e.target.dataset.cut;
+  if (cut) (cut === 'go' ? removeBackground : undoBackground)(S.open);
 };
 // The motif object is updated in place, so quick clicks on several ticks all count;
 // only the newest picture is kept when two redraws overlap.
