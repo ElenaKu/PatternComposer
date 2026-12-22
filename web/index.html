@@ -22,7 +22,7 @@
 <meta name="twitter:title" content="Seamly – free seamless pattern maker from your PNG or SVG motifs">
 <meta name="twitter:description" content="Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.">
 <meta name="twitter:image" content="https://seamly.cc/og.png">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Seamly", "url": "https://seamly.cc/", "description": "Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.", "applicationCategory": "DesignApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Seamless repeat tiles from your own motifs", "Layouts: grid, half drop, brick, mirror, diagonal, columns, diamond, scatter, toss, turn, stripes", "Up to 4 pattern layers with 2 motifs each", "Removes plain white backgrounds from PNG and JPG motifs", "SVG layer on/off", "Blend motifs into a coloured background", "Download PNG 2000, 4000 or 6000 px or vector SVG", "Private: files never leave your browser"], "image": "https://seamly.cc/og.png", "screenshot": "https://seamly.cc/og.png"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Seamly", "url": "https://seamly.cc/", "description": "Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.", "applicationCategory": "DesignApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Seamless repeat tiles from your own motifs", "Layouts: grid, half drop, brick, mirror, diagonal, columns, diamond, scatter, toss, turn, stripes, panels", "Built-in geometric shapes and stripes", "Up to 4 pattern layers with 2 motifs each", "Removes plain white backgrounds from PNG and JPG motifs", "SVG layer on/off", "Blend motifs into a coloured background", "Download PNG 2000, 4000 or 6000 px or vector SVG", "Private: files never leave your browser"], "image": "https://seamly.cc/og.png", "screenshot": "https://seamly.cc/og.png"}</script>
 <style>
   @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-display: swap; }
@@ -82,8 +82,16 @@
          font: inherit; font-size: 13px; font-weight: 800; color: var(--ink); padding: 0; letter-spacing: 0; }
   .tab.on { background: var(--brand); color: #fff; box-shadow: 2px 2px 0 var(--ink); }
   .tab.del { border: 0; background: none; color: var(--muted); font-size: 17px; }
-  .add { cursor: pointer; color: var(--ink); font-size: 28px; font-weight: 700; border-style: dashed; background: rgba(255,255,255,.6); }
-  .add:hover { background: #fff; color: var(--brand); }
+  .adds { width: 92px; height: 92px; display: flex; flex-direction: column; gap: 8px; }
+  .add { flex: 1; cursor: pointer; color: var(--ink); font: 700 14px/1 var(--ui); border: 2px dashed var(--ink); border-radius: 12px;
+         background: rgba(255,255,255,.6); padding: 0; }
+  .add:hover, .add.on { background: #fff; color: var(--brand); }
+  .shapes { margin-top: 10px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+  .shapes[hidden] { display: none; }
+  .shapes button { aspect-ratio: 1; min-width: 0; padding: 4px; background: #fff; border: var(--line2); border-radius: 8px; cursor: pointer; }
+  .shapes button:hover { box-shadow: 2px 2px 0 var(--ink); }
+  .shapes img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .cols { display: flex; gap: 6px; padding: 2px 0 4px; }
   .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .lay { border: var(--line2); background: #fff; border-radius: 12px; padding: 6px 4px 4px; cursor: pointer;
          font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -146,6 +154,7 @@
       <h2 class="lh">Layer <span class="tabs" id="tabs"></span></h2>
       <h2>Motifs</h2>
       <div class="motifs" id="motifs"></div>
+      <div class="shapes" id="shapes" hidden></div>
       <div class="layers" id="layers" hidden></div>
       <input type="file" id="file" accept=".png,.svg,.jpg,.jpeg,.webp,image/png,image/svg+xml,image/jpeg,image/webp" multiple hidden>
     </section>
@@ -176,7 +185,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v16 (21 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v17 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -246,7 +255,40 @@ const LAYOUTS = {
     for (let r = 0; r < count; r++) for (let k = 0; k < per; k++)
       out.push({ m: r % n, x: (k + .5 + (r % 2) / 2) * w, y: (r + .5) * c, s: Math.min(w * 1.1, c) * size });
     return out; } },
+  panels: { name: 'Panels', make: (n, count, size, seed, ms) => panels(ms, count, size) },
 };
+
+/* Panels: vertical stripes. Each repeat has a wide column (first motif) and a narrow one (second motif,
+   or the first again); the Panel shape fills the wide column, the other stripe shapes (Chevron, Lines...)
+   run along both borders between the columns. Columns stand at the same places in every pattern layer. */
+const WIDE = .56, EDGE = .12;         // shares of one repeat: the wide column, a border stripe
+function panels(ms, count, size) {
+  const P = T / count, z = size / .75, out = [];
+  const plain = ms.map((m, i) => i).filter(i => !ms[i].band);
+  const band = (i, x, w) => {
+    const b = ms[i].band;
+    if (b.solid) return out.push({ m: i, x, y: T / 2, s: T, w, h: T });
+    const rows = Math.max(1, Math.round(T / (w * b.period / 100))), step = T / rows;
+    for (let r = 0; r < rows; r++) out.push({ m: i, x, y: (r + .5) * step, s: step, w, h: step * BAND_OVER });
+  };
+  const column = (i, x, room) => {
+    const m = ms[i], w = Math.min(room, room * 1.6 * m.w / m.h) * .92 * z, h = w * m.h / m.w;
+    const rows = Math.max(1, Math.round(T / (h * 1.08))), fits = Math.min(1, T / rows / h);
+    for (let r = 0; r < rows; r++) out.push({ m: i, x, y: (r + .5) * T / rows, s: Math.max(w, h) * fits });
+  };
+  for (let c = 0; c < count; c++) {
+    const mid = (c + .5) * P;
+    ms.forEach((m, i) => { if (m.band && m.band.panel) band(i, mid, P * WIDE * z); });
+    if (plain.length) {
+      column(plain[0], mid, P * (WIDE - EDGE));
+      column(plain[plain.length - 1], c * P, P * (1 - WIDE - EDGE));
+    }
+    ms.forEach((m, i) => {
+      if (m.band && !m.band.panel) for (const d of [-1, 1]) band(i, (mid + d * P * WIDE / 2 + T) % T, P * EDGE * z);
+    });
+  }
+  return out;
+}
 
 /* Diagonal and Columns, as in the desktop app (pc2/repeats.py build_diagonal).
    Diagonal: upright motifs of one size on a slanted half-drop lattice, n columns of m motifs,
@@ -340,10 +382,11 @@ function fit(m, s) { return m.w >= m.h ? [s, s * m.h / m.w] : [s * m.w / m.h, s]
 function copies(list, motifs) {
   const out = [];
   for (const p of list) {
-    const m = motifs[p.m], [w, h] = fit(m, p.s), reach = Math.hypot(w, h) / 2;
+    const m = motifs[p.m], [w, h] = p.w ? [p.w, p.h] : fit(m, p.s), reach = Math.hypot(w, h) / 2;
     for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) {
       const x = p.x + ox, y = p.y + oy;
       if (x + reach < 0 || x - reach > T || y + reach < 0 || y - reach > T) continue;
+      if (p.w && (x + w / 2 <= 0 || x - w / 2 >= T || y + h / 2 <= 0 || y - h / 2 >= T)) continue;
       out.push({ p, m, w, h, x, y });
     }
   }
@@ -393,6 +436,7 @@ function blended(m) {
   return cv;
 }
 
+let picking = false;            // the shape palette is open
 let previewUrl = null, timer = 0;
 function render() {
   const stage = $('stage'), has = filled().length > 0;
@@ -428,12 +472,18 @@ const wedge = (() => {
   g.beginPath(); g.moveTo(14, 56); g.lineTo(32, 6); g.lineTo(50, 56); g.lineTo(32, 42); g.closePath(); g.fill();
   return { img: c, w: 1, h: 1, blendable: false };
 })();
+const bar = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 8;
+  const g = c.getContext('2d'); g.fillStyle = '#2A1F33'; g.fillRect(2, 0, 4, 8);
+  return { img: c, w: 1, h: 1, blendable: false, band: { solid: true } };
+})();
 function drawIcons() {
   for (const b of $('layouts').children) {
     const cv = b.querySelector('canvas'), id = b.dataset.id;
     b.classList.toggle('on', id === S.layout);
     if (cv.dataset.done) continue;
-    drawTile(cv.getContext('2d'), 88, LAYOUTS[id].make(1, id === 'stripes' ? 3 : 2, .75, 3, [wedge]), [wedge], '#FFF8F2');
+    const ms = id === 'panels' ? [wedge, bar] : [wedge];
+    drawTile(cv.getContext('2d'), 88, LAYOUTS[id].make(1, id === 'stripes' ? 3 : id === 'panels' ? 1 : 2, .75, 3, ms), ms, '#FFF8F2');
     cv.dataset.done = 1;
   }
 }
@@ -715,18 +765,93 @@ async function addFiles(files) {
   showMotifs(); render();
 }
 
+/* ---------- geometric shapes ----------
+   A shape is an SVG motif drawn here, in colours the visitor can change. The ones with `band` are
+   vertical stripes for the Panels layout: `solid` ones are stretched to the whole tile height, the
+   others repeat every `period` units (width 100). A repeating piece is drawn a little longer than
+   its period (BAND_OVER), so neighbour pieces overlap and no hairline shows between them. */
+const BAND_OVER = 1.2;
+const NAVY = '#1E2446', PINK = '#F08DB5', TEAL = '#2E9A93', ORANGE = '#F0803C';
+const poly = (n, r = [50], turn = 0) => {        // regular polygon, or a star when r has two radii
+  const pts = [...Array(n * r.length).keys()].map(i => {
+    const a = (i / (n * r.length) * 360 - 90 + turn) * Math.PI / 180, q = r[i % r.length];
+    return [q * Math.cos(a), q * Math.sin(a)];
+  });
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+  return { w: +(Math.max(...xs) - x).toFixed(2), h: +(Math.max(...ys) - y).toFixed(2),
+           art: c => `<path fill="${c[0]}" d="M${pts.map(p => (p[0] - x).toFixed(2) + ' ' + (p[1] - y).toFixed(2)).join('L')}Z"/>` };
+};
+const times = (period, one) => [-2, -1, 0, 1, 2].map(i => one(i * period, i)).join('');
+const SHAPES = {
+  circle: { name: 'Circle', colors: [ORANGE], art: c => `<circle cx="50" cy="50" r="50" fill="${c[0]}"/>` },
+  ring: { name: 'Ring', colors: [TEAL], art: c => `<circle cx="50" cy="50" r="41" fill="none" stroke="${c[0]}" stroke-width="18"/>` },
+  square: { name: 'Square', colors: [PINK], art: c => `<rect width="100" height="100" fill="${c[0]}"/>` },
+  diamond: { name: 'Diamond', colors: [TEAL], w: 70, art: c => `<path d="M35 0L70 50L35 100L0 50Z" fill="${c[0]}"/>` },
+  triangle: { name: 'Triangle', colors: [ORANGE], ...poly(3) },
+  hexagon: { name: 'Hexagon', colors: [PINK], ...poly(6) },
+  star: { name: 'Star', colors: [ORANGE], ...poly(5, [50, 21]) },
+  panel: { name: 'Panel', colors: [NAVY], band: { solid: true, panel: true }, art: c => `<rect width="100" height="100" fill="${c[0]}"/>` },
+  lines: { name: 'Lines', colors: [TEAL, PINK], band: { solid: true }, art: c =>
+    `<path d="M0 0H14V100H0ZM86 0H100V100H86Z" fill="${c[0]}"/><rect x="32" width="36" height="100" fill="${c[1]}"/>` },
+  chevron: { name: 'Chevron', colors: [PINK, TEAL, NAVY], band: { period: 80 }, art: c =>
+    times(80, y => [0, 1].map(i => `<path d="M0 ${y + i * 40 + 30}L50 ${y + i * 40}L100 ${y + i * 40 + 30}V${y + i * 40 + 71}L50 ${y + i * 40 + 41}L0 ${y + i * 40 + 71}Z" fill="${c[i]}"/>`).join(''))
+    + `<path d="M0 -200H8V300H0ZM92 -200H100V300H92Z" fill="${c[2]}"/>` },
+  zigzag: { name: 'Zigzag', colors: [NAVY], band: { period: 100 }, art: c =>
+    `<path d="M15 -200${times(100, y => `L85 ${y + 50}L15 ${y + 100}`)}" fill="none" stroke="${c[0]}" stroke-width="20" stroke-linejoin="round"/>` },
+  wave: { name: 'Wave', colors: [TEAL], band: { period: 160 }, art: c =>
+    `<path d="M50 -320${times(160, y => `C102 ${y + 27} 102 ${y + 53} 50 ${y + 80}S-2 ${y + 133} 50 ${y + 160}`)}" fill="none" stroke="${c[0]}" stroke-width="16"/>` },
+  beads: { name: 'Beads', colors: [ORANGE, NAVY], band: { period: 150 }, art: c =>
+    times(150, y => `<circle cx="50" cy="${y + 50}" r="38" fill="${c[0]}"/><path d="M50 ${y + 103}L72 ${y + 125}L50 ${y + 147}L28 ${y + 125}Z" fill="${c[1]}"/>`) },
+};
+function shapeSvg(id, colors) {
+  const s = SHAPES[id], repeat = s.band && !s.band.solid, h = repeat ? s.band.period : s.h || 100;
+  const box = repeat ? [0, -(BAND_OVER - 1) / 2 * h, 100, h * BAND_OVER] : [0, 0, s.w || 100, h];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}" width="${box[2]}" height="${box[3]}"${s.band ? ' preserveAspectRatio="none"' : ''}>${s.art(colors)}</svg>`;
+}
+async function drawShape(id, colors) {
+  const n = readSvg(shapeSvg(id, colors), SHAPES[id].name);
+  n.url = URL.createObjectURL(new Blob([n.svg], { type: 'image/svg+xml' }));
+  n.img = await loadImage(n.url);
+  return n;
+}
+async function addShape(id) {
+  const layer = S.L, s = SHAPES[id], colors = [...s.colors];
+  const m = Object.assign(await drawShape(id, colors), { name: s.name, shape: id, colors, band: s.band, blendable: false });
+  if (layer.motifs.length >= MAX_MOTIFS) return;
+  layer.motifs.push(m);
+  layer.open = m;               // its colours
+  if (s.band) toPanels(layer);
+  picking = false;
+  showMotifs(); render();
+}
+// Stripes of different layers must line up, so all Panels layers share Repeats.
+function toPanels(layer) {
+  if (layer.layout === 'panels') return;
+  const other = S.layers.find(l => l.layout === 'panels');
+  Object.assign(layer, { layout: 'panels', size: 75, count: other ? other.count : 2 });
+  showSliders();
+}
+$('shapes').innerHTML = Object.entries(SHAPES).map(([id, s]) =>
+  `<button data-shape="${id}" title="${s.name}" aria-label="${s.name}"><img src="data:image/svg+xml,${encodeURIComponent(shapeSvg(id, s.colors))}" alt=""></button>`).join('');
+$('shapes').onclick = e => { const b = e.target.closest('button'); if (b) addShape(b.dataset.shape); };
+
 const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 function showMotifs() {
   if (!S.motifs.includes(S.open)) S.open = null;
   const cards = S.motifs.map((m, i) =>
-    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : m.opaque ? ': click to remove the background' : ''}">` +
+    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : m.opaque ? ': click to remove the background' : m.shape ? ': click for colours' : ''}">` +
     `<img src="${m.url}" alt="">${m.layers && m.layers.length > 1 ? '<i>≡</i>' : m.opaque ? '<i>✂</i>' : ''}<button data-i="${i}" aria-label="Remove">×</button></div>`);
   $('motifs').innerHTML = cards.join(S.motifs.length === 2 ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
-    + (S.motifs.length < MAX_MOTIFS ? '<button class="m add" id="add" title="Add motifs">+</button>' : '');
+    + (S.motifs.length < MAX_MOTIFS ? '<div class="adds"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>'
+      + `<button class="add${picking ? ' on' : ''}" id="addshape" title="Add a geometric shape or stripe" aria-expanded="${picking}">◆ Shape</button></div>` : '');
+  $('shapes').hidden = !picking || S.motifs.length >= MAX_MOTIFS;
   const m = S.open, box = $('layers');
   box.hidden = !m;
   if (!m) box.innerHTML = '';
-  if (m && m.opaque) {
+  if (m && m.shape) {
+    box.innerHTML = `<b>${escHtml(m.name)}</b><span class="cols">` + m.colors.map((c, i) =>
+      `<input type="color" data-c="${i}" value="${c}" aria-label="Colour ${i + 1}">`).join('') + '</span>';
+  } else if (m && m.opaque) {
     box.innerHTML = `<b>${escHtml(m.name)}</b>` + (m.busy ? `<button disabled>${m.busy}</button>`
       : m.before ? '<button data-cut="undo">↶ Undo</button>' : '<button data-cut="go">✂ Remove background</button>')
       + (m.failed ? '<span>Could not remove the background of this picture.</span>' : '');
@@ -736,11 +861,12 @@ function showMotifs() {
 
 $('motifs').onclick = e => {
   if (e.target.id === 'add') return $('file').click();
+  if (e.target.id === 'addshape') { picking = !picking; return showMotifs(); }
   if (e.target.id === 'swap') { S.motifs.reverse(); showMotifs(); render(); return; }
   const i = e.target.dataset.i;
   if (i !== undefined) { S.motifs.splice(+i, 1); showMotifs(); render(); return; }
   const card = e.target.closest('[data-open]'), m = card && S.motifs[card.dataset.open];
-  if (m && (m.opaque || m.layers && m.layers.length > 1)) { S.open = S.open === m ? null : m; showMotifs(); }
+  if (m && (m.shape || m.opaque || m.layers && m.layers.length > 1)) { S.open = S.open === m ? null : m; showMotifs(); }
 };
 $('layers').onclick = e => {
   const cut = e.target.dataset.cut;
@@ -748,20 +874,32 @@ $('layers').onclick = e => {
 };
 // The motif object is updated in place, so quick clicks on several ticks all count;
 // only the newest picture is kept when two redraws overlap.
+$('layers').oninput = async e => {
+  const m = S.open, i = e.target.dataset.c;
+  if (i === undefined) return;
+  m.colors[i] = e.target.value;
+  const turn = m.turn = (m.turn || 0) + 1, n = await drawShape(m.shape, m.colors);
+  if (turn !== m.turn) return URL.revokeObjectURL(n.url);
+  putPicture(m, n);
+};
+function putPicture(m, n) {
+  URL.revokeObjectURL(m.url);
+  Object.assign(m, { svg: n.svg, inner: n.inner, url: n.url, img: n.img, head: 0, blendKey: null });
+  const thumb = $('motifs').querySelector(`[data-open="${S.motifs.indexOf(m)}"] img`);
+  if (thumb) thumb.src = n.url;
+  render();
+}
 $('layers').onchange = async e => {
+  if (e.target.dataset.l === undefined) return;
   const m = S.open, l = +e.target.dataset.l;
   const hidden = e.target.checked ? m.hidden.filter(x => x !== l) : [...new Set([...m.hidden, l])];
   if (hidden.length === m.layers.length) { e.target.checked = true; return; }   // keep at least one layer
   m.hidden = hidden;
   const n = readSvg(m.source, m.name, hidden), turn = m.turn = (m.turn || 0) + 1;
-  const url = URL.createObjectURL(new Blob([n.svg], { type: 'image/svg+xml' }));
-  const img = await loadImage(url);
-  if (turn !== m.turn) { URL.revokeObjectURL(url); return; }
-  URL.revokeObjectURL(m.url);
-  Object.assign(m, { svg: n.svg, inner: n.inner, url, img, head: 0, blendKey: null });
-  const thumb = $('motifs').querySelector(`[data-open="${S.motifs.indexOf(m)}"] img`);
-  if (thumb) thumb.src = url;
-  render();
+  n.url = URL.createObjectURL(new Blob([n.svg], { type: 'image/svg+xml' }));
+  n.img = await loadImage(n.url);
+  if (turn !== m.turn) return URL.revokeObjectURL(n.url);
+  putPicture(m, n);
 };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('pick').onclick = () => $('file').click();
@@ -782,9 +920,15 @@ document.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 /* ---------- controls ---------- */
 $('layouts').innerHTML = Object.entries(LAYOUTS).map(([id, L]) =>
   `<button class="lay" data-id="${id}"><canvas width="88" height="88"></canvas>${L.name}</button>`).join('');
-$('layouts').onclick = e => { const b = e.target.closest('.lay'); if (b) { S.layout = b.dataset.id; render(); } };
+$('layouts').onclick = e => { const b = e.target.closest('.lay'); if (!b) return;
+  if (b.dataset.id === 'panels') toPanels(S.L); else S.layout = b.dataset.id;
+  render(); };
 ['bg', 'clear', 'blend'].forEach(id => $(id).oninput = later);
-['size', 'count'].forEach(id => $(id).oninput = () => { S.L[id] = +$(id).value; later(); });
+['size', 'count'].forEach(id => $(id).oninput = () => {
+  S.L[id] = +$(id).value;
+  if (id === 'count' && S.layout === 'panels') S.layers.forEach(l => { if (l.layout === 'panels') l.count = S.L.count; });
+  later(); });
+function showSliders() { $('size').value = S.L.size; $('count').value = S.L.count; }
 
 /* layer tabs: 1 2 3 + (add) and × (remove the current one) */
 function showTabs() {
@@ -798,7 +942,8 @@ function showTabs() {
 }
 function toLayer(i) {
   S.cur = i;
-  $('size').value = S.L.size; $('count').value = S.L.count;
+  picking = false;
+  showSliders();
   showMotifs(); render();
 }
 $('tabs').onclick = e => {
@@ -838,13 +983,13 @@ $('svg').onclick = () => {
   S.layers.forEach((l, li) => {
     if (!l.motifs.length) return;
     l.motifs.forEach((m, i) => defs.push(m.kind === 'svg'
-      ? `<symbol id="l${li}motif${i}" viewBox="${m.vb.join(' ')}" overflow="visible">${prefixIds(m.inner, `l${li}m${i}_`)}</symbol>`
+      ? `<symbol id="l${li}motif${i}" viewBox="${m.vb.join(' ')}" ${m.band ? 'preserveAspectRatio="none"' : 'overflow="visible"'}>${prefixIds(m.inner, `l${li}m${i}_`)}</symbol>`
       : `<symbol id="l${li}motif${i}" viewBox="0 0 ${m.w} ${m.h}"><image width="${m.w}" height="${m.h}" href="${blendStrength() ? blended(m).toDataURL('image/png') : m.data}"/></symbol>`));
     uses.push(`<g id="layer${li + 1}" inkscape:groupmode="layer" inkscape:label="Layer ${li + 1}">`);
     for (const { p, w, h, x, y } of copies(placements(l), l.motifs)) {
       const t = `translate(${f(x)} ${f(y)})` + (p.rot ? ` rotate(${f(p.rot)})` : '') +
                 (p.fx || p.fy ? ` scale(${p.fx ? -1 : 1} ${p.fy ? -1 : 1})` : '');
-      const filt = blendStrength() && l.motifs[p.m].kind === 'svg' ? ' filter="url(#blend)"' : '';
+      const filt = blendStrength() && l.motifs[p.m].kind === 'svg' && l.motifs[p.m].blendable !== false ? ' filter="url(#blend)"' : '';
       uses.push(`<use href="#l${li}motif${p.m}" x="${f(-w / 2)}" y="${f(-h / 2)}" width="${f(w)}" height="${f(h)}" transform="${t}"${filt}/>`);
     }
     uses.push('</g>');
