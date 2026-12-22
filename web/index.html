@@ -301,6 +301,8 @@
       <h2>Settings</h2>
       <label class="row"><span>Size</span><input type="range" id="size" min="30" max="130" value="75"><output id="sizeval"></output></label>
       <label class="row"><span>Repeats</span><input type="range" id="count" min="1" max="8" value="3"><output id="countval"></output></label>
+      <label class="row shift" title="Move this layer sideways: 0 is the centre, 50% is half way to the next motif" hidden><span>Shift ↔</span><input type="range" id="dx" min="-100" max="100" step="5" value="0"><output id="dxval"></output></label>
+      <label class="row shift" title="Move this layer up or down: 0 is the centre, 50% is half way to the next motif" hidden><span>Shift ↕</span><input type="range" id="dy" min="-100" max="100" step="5" value="0"><output id="dyval"></output></label>
       <label class="row" title="Space between the motifs up and down, for all layers"><span>Row gap</span><input type="range" id="gap" min="-40" max="100" value="0"><output id="gapval"></output></label>
       <div class="row bgrow"><span>Background</span><input type="color" id="bg" value="#fff3ba" aria-label="Background colour"><button id="bgopen" aria-label="Background colour"></button>
         <input type="text" id="bghex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background colour code"></div>
@@ -347,7 +349,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v27 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v28 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -365,7 +367,7 @@ const PHOTO_NOTE = 'PNG: tap Save Image to keep it in Photos.';
    drawn bottom to top into one tile over one background. S.motifs, S.layout ... are the current layer's. */
 const MAX_LAYERS = 4;
 const newLayer = (first) => ({ motifs: [], layout: 'scatter', seed: 1, open: null, own: null,
-                               size: first ? 75 : 45, count: first ? 3 : 4 });
+                               size: first ? 75 : 45, count: first ? 3 : 4, dx: 0, dy: 0 });
 const S = {
   layers: [newLayer(true)], cur: 0,
   get L() { return this.layers[this.cur]; },
@@ -437,6 +439,7 @@ const LAYOUTS = {
     const out = [], c = T / count, w = T / per;
     for (let r = 0; r < count; r++) for (let k = 0; k < per; k++)
       out.push({ m: r % n, a: k % 2, x: (k + .5 + (r % 2) / 2) * w, y: (r + .5) * c, s: Math.min(w * 1.1, c) * size });
+    out.step = [w, c];
     return out; } },
   panels: { name: 'Panels', make: (n, count, size, seed, ms) => panels(ms, count, size) },
 };
@@ -528,6 +531,7 @@ function diagonal(ms, count, size, chains) {
     out.push({ m: (r + a * c) % k, a: Math.floor((r + a * c) % m / k) % 2, x: (c + .5) / n * T, y: (((r + .5 + c * j / n) / m) % 1) * T,
                s: s * T, fx: chains && c % 2 === 1 });
   out.zy = true;
+  out.step = [T / n, T / m];
   return out;
 }
 
@@ -563,18 +567,28 @@ function places(layer) {
   const isPanel = p => motifs[p.m].band.panel, bands = list.filter(p => p.w);
   const out = [...bands.filter(isPanel), ...own.list.map(p => ({ ...p, s: p.s * layer.size / own.size })),
                ...bands.filter(p => !isPanel(p))];
-  out.zy = list.zy;
+  out.zy = list.zy; out.step = list.step;
   return out;
+}
+/* Shift of a whole layer from the centre, in pattern units before the row gap. The sliders are in percent
+   of the way to the next motif, so 50 % is exactly between two motifs, whatever Repeats is. */
+const EVEN = ['halfdrop', 'brick', 'mirror', 'rotate', 'twoway'];        // layouts that round Repeats up to even
+function shiftOf(layer, list) {
+  const c = T / (EVEN.includes(layer.layout) ? even(layer.count) : layer.count), [sx, sy] = list.step || [c, c];
+  return [layer.dx / 100 * sx, layer.dy / 100 * sy];
 }
 
 function placements(layer = S.L, from = places(layer)) {
   const list = from.map(p => ({ ...p, src: p }));
   list.zy = from.zy;
+  const [dx, dy] = shiftOf(layer, from);
   // a shape's own size: the places stay, only the shape shrinks or grows (stripes: done in panels)
   for (const p of list) {
     const m = layer.motifs[p.m];
     if (!m) continue;
-    if (!p.w) { p.s *= m.scale || 1; p.y *= stretch(); }     // stripes already fit the tile's height
+    if (dx) p.x = wrap(p.x + dx);
+    if (!p.w) { p.s *= m.scale || 1; p.y = (dy ? wrap(p.y + dy) : p.y) * stretch(); }
+    else if (dy && !m.band.solid) p.y = wrap(p.y + dy * stretch(), tileH());     // stripes already fit the tile's height
     if (m.flip === 'all' || m.flip === 'alt' && p.a) p.fx = !p.fx;
   }
   return list;
@@ -1307,18 +1321,18 @@ $('bghex').onchange = () => {
   else if (/^#[0-9a-f]{6}$/i.test(h)) $('bg').value = h;
   newBg();
 };
-['size', 'count'].forEach(id => $(id).oninput = () => {
+['size', 'count', 'dx', 'dy'].forEach(id => $(id).oninput = () => {
   S.L[id] = +$(id).value;
   if (id === 'count' && S.layout === 'panels') S.layers.forEach(l => { if (l.layout === 'panels') l.count = S.L.count; });
   later(); });
 $('gap').oninput = later;
-function showSliders() { $('size').value = S.L.size; $('count').value = S.L.count; paintSliders(); }
+function showSliders() { $('size').value = S.L.size; $('count').value = S.L.count; $('dx').value = S.L.dx; $('dy').value = S.L.dy; paintSliders(); }
 // the pink part of a slider and the numbers next to Size and Repeats
 function paintSliders() {
   for (const r of document.querySelectorAll('input[type=range]'))
     r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min));
   $('sizeval').textContent = $('size').value + '%'; $('countval').textContent = $('count').value;
-  $('gapval').textContent = ($('gap').value > 0 ? '+' : '') + $('gap').value + '%';
+  for (const id of ['gap', 'dx', 'dy']) $(id + 'val').textContent = ($(id).value > 0 ? '+' : '') + $(id).value + '%';
 }
 document.addEventListener('input', paintSliders);
 
@@ -1422,6 +1436,7 @@ function endPick(keep) {
 /* layer tabs: 1 2 3 + (add) and × (remove the current one) */
 function showTabs() {
   $('layerbar').classList.toggle('many', S.layers.length > 1);
+  for (const row of document.querySelectorAll('.shift')) row.hidden = S.layers.length < 2;      // alone, a shifted layer looks the same
   $('tabs').innerHTML = S.layers.map((l, i) =>
     `<button class="tab${i === S.cur ? ' on' : ''}" data-t="${i}" title="Layer ${i + 1}">${i + 1}</button>`).join('')
     + (S.layers.length < MAX_LAYERS ? '<button class="tab" data-t="add" title="Add a layer">+</button>' : '')
@@ -1543,9 +1558,10 @@ function endDrag(keep) {
   if (!on) return;
   stage.classList.remove('moving');
   if (!keep || !moved || !S.layers.includes(layer)) { live.hidden = true; return; }
+  const [dx, dy] = shiftOf(layer, from);         // the list keeps places without the layer's shift
   const top = Math.max(0, ...from.map(p => p.top || 0)) + 1;
   layer.own = { id: ++ownId, key: ownKey(layer), size: layer.size,
-                list: from.filter(p => !p.w).map(p => p === copy.p.src ? { ...p, x: wrap(x), y: wrap(y / stretch()), top } : p) };
+                list: from.filter(p => !p.w).map(p => p === copy.p.src ? { ...p, x: wrap(x - dx), y: wrap(y / stretch() - dy), top } : p) };
   $('tip').hidden = true;
   render();
   keepStep();                   // every drag is a step of its own
@@ -1628,7 +1644,7 @@ function snapshot() {
 }
 const motifIds = new WeakMap(); let motifCount = 0;
 const motifId = m => { if (!motifIds.has(m)) motifIds.set(m, ++motifCount); return motifIds.get(m); };
-const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.gap, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.own && l.own.id,
+const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.gap, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.dx, l.dy, l.own && l.own.id,
   l.motifs.map(({ m, copy }) => [motifId(m), copy.url, copy.flip || '', copy.scale])])]);
 function remember() {
   if (!now) now = snapshot();
