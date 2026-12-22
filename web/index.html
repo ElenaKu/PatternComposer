@@ -91,6 +91,7 @@
   .shapes button { aspect-ratio: 1; min-width: 0; padding: 4px; background: #fff; border: var(--line2); border-radius: 8px; cursor: pointer; }
   .shapes button:hover { box-shadow: 2px 2px 0 var(--ink); }
   .shapes img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .layers .own input { flex: 1; min-width: 0; }
   .cols { display: flex; gap: 6px; padding: 2px 0 4px; }
   .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .lay { border: var(--line2); background: #fff; border-radius: 12px; padding: 6px 4px 4px; cursor: pointer;
@@ -185,7 +186,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v18 (22 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v19 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -275,6 +276,7 @@ function panels(ms, count, size) {
   const plain = ms.map((m, i) => i).filter(i => !ms[i].band);
   const band = (i, x, w) => {
     const b = ms[i].band;
+    w *= ms[i].scale || 1;
     if (b.solid) return out.push({ m: i, x, y: T / 2, s: T, w, h: T });
     const rows = Math.max(1, Math.round(T / (w * b.period / 100))), step = T / rows;
     for (let r = 0; r < rows; r++) out.push({ m: i, x, y: (r + .5) * step, s: step, w, h: step * BAND_OVER });
@@ -373,8 +375,11 @@ function scatter(n, count, size, seed, toss) {
 }
 
 function placements(layer = S.L) {
-  return LAYOUTS[layer.layout].make(Math.max(1, layer.motifs.length), layer.count, layer.size / 100,
-                                    layer.seed, layer.motifs);
+  const list = LAYOUTS[layer.layout].make(Math.max(1, layer.motifs.length), layer.count, layer.size / 100,
+                                          layer.seed, layer.motifs);
+  // a shape's own size: the places stay, only the shape shrinks or grows (stripes: done in panels)
+  for (const p of list) if (!p.w && layer.motifs[p.m]) p.s *= layer.motifs[p.m].scale || 1;
+  return list;
 }
 const filled = () => S.layers.filter(l => l.motifs.length);
 function drawAll(ctx, px) {             // every layer, bottom first, over the background
@@ -779,6 +784,7 @@ async function addFiles(files) {
    others repeat every `period` units (width 100). A repeating piece is drawn a little longer than
    its period (BAND_OVER), so neighbour pieces overlap and no hairline shows between them. */
 const BAND_OVER = 1.2;
+const SMALL = .4;             // a new shape is an accent: much smaller than a motif in the same place
 const NAVY = '#1E2446', PINK = '#F08DB5', TEAL = '#2E9A93', ORANGE = '#F0803C';
 const poly = (n, r = [50], turn = 0) => {        // regular polygon, or a star when r has two radii
   const pts = [...Array(n * r.length).keys()].map(i => {
@@ -824,7 +830,8 @@ async function drawShape(id, colors) {
 }
 async function addShape(id) {
   const layer = S.L, s = SHAPES[id], colors = [...s.colors];
-  const m = Object.assign(await drawShape(id, colors), { name: s.name, shape: id, colors, band: s.band, blendable: false });
+  const m = Object.assign(await drawShape(id, colors), { name: s.name, shape: id, colors, band: s.band, blendable: false,
+                                                          scale: s.band ? 1 : SMALL });
   if (layer.motifs.length >= MAX_MOTIFS) return;
   layer.motifs.push(m);
   layer.open = m;               // its colours
@@ -847,7 +854,7 @@ const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) +
 function showMotifs() {
   if (!S.motifs.includes(S.open)) S.open = null;
   const cards = S.motifs.map((m, i) =>
-    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : m.opaque ? ': click to remove the background' : m.shape ? ': click for colours' : ''}">` +
+    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : m.opaque ? ': click to remove the background' : m.shape ? ': click for colours and size' : ''}">` +
     `<img src="${m.url}" alt="">${m.layers && m.layers.length > 1 ? '<i>≡</i>' : m.opaque ? '<i>✂</i>' : ''}<button data-i="${i}" aria-label="Remove">×</button></div>`);
   $('motifs').innerHTML = cards.join(S.motifs.length === 2 ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
     + (S.motifs.length < MAX_MOTIFS ? '<div class="adds"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>'
@@ -858,7 +865,8 @@ function showMotifs() {
   if (!m) box.innerHTML = '';
   if (m && m.shape) {
     box.innerHTML = `<b>${escHtml(m.name)}</b><span class="cols">` + m.colors.map((c, i) =>
-      `<input type="color" data-c="${i}" value="${c}" aria-label="Colour ${i + 1}">`).join('') + '</span>';
+      `<input type="color" data-c="${i}" value="${c}" aria-label="Colour ${i + 1}">`).join('') + '</span>'
+      + `<label class="own">${m.band ? 'Width' : 'Size'} <input type="range" id="own" min="10" max="200" step="5" value="${Math.round(m.scale * 100)}"></label>`;
   } else if (m && m.opaque) {
     box.innerHTML = `<b>${escHtml(m.name)}</b>` + (m.busy ? `<button disabled>${m.busy}</button>`
       : m.before ? '<button data-cut="undo">↶ Undo</button>' : '<button data-cut="go">✂ Remove background</button>')
@@ -884,6 +892,7 @@ $('layers').onclick = e => {
 // only the newest picture is kept when two redraws overlap.
 $('layers').oninput = async e => {
   const m = S.open, i = e.target.dataset.c;
+  if (e.target.id === 'own') { m.scale = e.target.value / 100; return later(); }
   if (i === undefined) return;
   m.colors[i] = e.target.value;
   const turn = m.turn = (m.turn || 0) + 1, n = await drawShape(m.shape, m.colors);
