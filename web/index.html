@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Seamly – free seamless pattern maker from your PNG or SVG motifs</title>
 <meta name="description" content="Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.">
-<link rel="preload" href="fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/fraunces-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="canonical" href="https://seamly.cc/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#F0287A">
+<meta name="theme-color" content="#FF1F7A">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Seamly">
 <meta property="og:title" content="Seamly – free seamless pattern maker from your PNG or SVG motifs">
@@ -24,174 +24,263 @@
 <meta name="twitter:image" content="https://seamly.cc/og.png">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Seamly", "url": "https://seamly.cc/", "description": "Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.", "applicationCategory": "DesignApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Seamless repeat tiles from your own motifs", "Layouts: grid, half drop, brick, mirror, diagonal, columns, diamond, scatter, toss, turn, two-way, stripes, panels", "Built-in geometric shapes and stripes", "Up to 4 pattern layers with 2 motifs each", "Removes plain white backgrounds from PNG and JPG motifs", "SVG layer on/off", "Blend motifs into a coloured background", "Download PNG 2000, 4000 or 6000 px or vector SVG", "Private: files never leave your browser"], "image": "https://seamly.cc/og.png", "screenshot": "https://seamly.cc/og.png"}</script>
 <style>
-  @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-  @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-display: swap; }
-  @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
-  @font-face { font-family: "SL Inter"; src: url(fonts/inter-latin-800-normal.woff2) format("woff2"); font-weight: 800; font-display: swap; }
-  @font-face { font-family: "SL Fraunces"; src: url(fonts/fraunces-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
-  /* Candy pop, the same look as teename.cc: ink outlines, hard shadows, pastel blocks, hot pink accent */
+  @font-face { font-family: "SL Figtree"; src: url(fonts/figtree-latin-500-normal.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+  @font-face { font-family: "SL Figtree"; src: url(fonts/figtree-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+  @font-face { font-family: "SL Figtree"; src: url(fonts/figtree-latin-800-normal.woff2) format("woff2"); font-weight: 800; font-display: swap; }
+  @font-face { font-family: "SL Figtree"; src: url(fonts/figtree-latin-900-normal.woff2) format("woff2"); font-weight: 900; font-display: swap; }
+  @font-face { font-family: "SL Fraunces"; src: url(fonts/fraunces-latin-900-normal.woff2) format("woff2"); font-weight: 900; font-display: swap; }
+  /* Elena's mockup of 22 Dec: ink outlines with a heavier right and bottom edge, pastel cards, hot pink accent */
   :root {
-    --bg: #FFF8F2; --ink: #2A1F33; --muted: #74667E; --brand: #F0287A;
-    --pop: 3px solid var(--ink); --line2: 2px solid var(--ink);
-    --c-pink: #FFD6E4; --c-mint: #C9F4E2; --c-lemon: #FFF0A3; --c-lilac: #E6D8FF; --c-sky: #CFEAFF;
-    --ui: "SL Inter", system-ui, -apple-system, "Segoe UI", sans-serif; --display: "SL Fraunces", Georgia, serif;
+    --bg: #FDF6F1; --ink: #2B0B25; --muted: #6E5868; --brand: #FF1F7A; --cream: #FFF3BA;
+    --line: 1.5px solid var(--ink); --drop: 2px 3px 0 var(--ink);
+    --c-pink: #FFD2DA; --c-mint: #B5F5D8; --c-lemon: #FFEC78; --c-lilac: #E9DBFF;
+    --ui: "SL Figtree", system-ui, -apple-system, "Segoe UI", sans-serif; --display: "SL Fraunces", Georgia, serif;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { height: 100%; }
-  body { margin: 0; font: 15px/1.45 var(--ui); color: var(--ink); background: var(--bg); display: flex; flex-direction: column; }
-  header { display: flex; align-items: center; gap: 14px; padding: 14px 20px 16px; flex-wrap: wrap; }
-  header h1 { font: 800 26px/1 var(--ui); letter-spacing: -0.02em; margin: 0; }
-  header h1::after { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); margin-left: 3px; }
-  header span { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
-                background: var(--c-lemon); border: var(--line2); border-radius: 999px; padding: 4px 12px; transform: rotate(-2deg);
-                box-shadow: 2px 2px 0 var(--ink); }
-  .app { flex: 1; display: flex; min-height: 0; gap: 20px; padding: 0 20px 20px; }
-  aside { width: 300px; flex: none; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; padding: 2px 8px 8px 2px; }
-  aside > section { background: #fff; border: var(--pop); border-radius: 18px; box-shadow: 4px 4px 0 var(--ink); padding: 14px; }
-  aside > section:nth-of-type(1) { background: var(--c-pink); }
-  aside > section:nth-of-type(2) { background: var(--c-mint); }
-  aside > section:nth-of-type(3) { background: var(--c-lilac); }
-  aside > section:nth-of-type(4) { background: var(--c-lemon); }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--ink); margin: 0 0 8px; font-weight: 800; }
+  body { margin: 0; font: 500 15px/1.4 var(--ui); color: var(--ink); background: var(--bg); display: flex; flex-direction: column; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: var(--line); }
+  header h1 { font: 900 38px/1 var(--ui); letter-spacing: -0.035em; margin: 0; }
+  header h1 i { color: var(--brand); font-style: normal; }
+  .tag { font-size: 16px; font-weight: 800; line-height: 1; text-transform: uppercase; background: var(--c-lemon);
+         border: var(--line); border-radius: 6px; padding: 7px 11px; transform: rotate(-4deg); box-shadow: var(--drop); }
+  .tools { margin-left: auto; display: flex; gap: 12px; }
+  .dlbox { position: relative; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; padding: 6px 18px; border: var(--line);
+         border-radius: 9px; background: #FFFAF7; font-weight: 800; font-size: 17px; cursor: pointer; box-shadow: var(--drop);
+         transition: transform .1s, box-shadow .1s; }
+  .btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .btn:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 3px 4px 0 var(--ink); }
+  .btn:active:not(:disabled) { transform: translate(2px, 3px); box-shadow: 0 0 0 var(--ink); }
+  .btn.main { background: var(--brand); color: #fff; }
+  .btn:disabled { cursor: default; }
+  .btn:disabled svg { opacity: .35; }
+  .btn.icon { width: 50px; padding: 0; }
+  .menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; width: 210px; background: #fff; border: var(--line); border-radius: 12px;
+          box-shadow: var(--drop); padding: 6px; }
+  .menu button { display: flex; justify-content: space-between; width: 100%; border: 0; background: none; border-radius: 8px; padding: 9px 12px;
+                 font-weight: 700; cursor: pointer; }
+  .menu button span { color: var(--muted); font-weight: 500; }
+  .menu button:hover:not(:disabled) { background: var(--c-lemon); }
+  .menu button:disabled { opacity: .4; cursor: default; }
+  .menu p { margin: 4px 12px 6px; color: var(--muted); font-size: 14px; }
+
+  .app { flex: 1; display: flex; min-height: 0; gap: 8px; padding: 14px 14px 8px; }
+  aside { width: 268px; flex: none; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 0 6px 6px 0; }
+  aside > section { border: var(--line); border-radius: 12px; box-shadow: var(--drop); padding: 9px 13px 14px; }
+  .c1 { background: var(--c-pink); } .c2 { background: var(--c-mint); } .c3 { background: var(--c-lilac); }
+  h2 { font-size: 20px; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 9px; font-weight: 800; }
+  .c2 h2 { display: flex; justify-content: space-between; align-items: center; }
+  #more { border: 0; background: none; font-size: 13px; font-weight: 700; cursor: pointer; padding: 2px; text-decoration: underline; text-underline-offset: 3px; }
+  .layerbar { display: none; align-items: center; gap: 8px; margin-bottom: 12px; font-weight: 700; font-size: 14px; }
+  .has .layerbar, .layerbar.many { display: flex; }
+
   .motifs { display: flex; align-items: center; gap: 8px; }
   .motifs .m { width: 92px; flex: none; }
-  .m { position: relative; aspect-ratio: 1; background: #fff; border-radius: 12px; border: var(--line2);
+  .m { position: relative; aspect-ratio: 1; background: #fff; border-radius: 9px; border: var(--line);
        display: flex; align-items: center; justify-content: center; padding: 6px; }
   .m img { max-width: 100%; max-height: 100%; }
   .m button { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; border-radius: 50%;
-              border: var(--line2); background: var(--brand); color: #fff; font-size: 13px; font-weight: 800; line-height: 18px; padding: 0;
+              border: var(--line); background: var(--brand); color: #fff; font-size: 13px; font-weight: 800; line-height: 18px; padding: 0;
               cursor: pointer; display: none; }
-  .m:hover button { display: block; }
+  .m:hover button, .m button:focus-visible { display: block; }
+  @media (hover: none) { .m button { display: block; } }
   .m[data-open] { cursor: pointer; }
   .m.sel { box-shadow: 3px 3px 0 var(--brand); }
   .m i { position: absolute; left: 4px; bottom: 1px; font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); }
-  .layers { margin-top: 10px; background: #fff; border: var(--line2); border-radius: 12px; padding: 6px 10px;
+  .layers { margin-top: 10px; background: #fff; border: var(--line); border-radius: 9px; padding: 6px 10px;
             display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; }
-  .layers[hidden] { display: none; }
-  .layers b { font-size: 12px; color: var(--muted); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layers b { font-size: 13px; color: var(--muted); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .layers label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-  .layers input { accent-color: var(--brand); }
-  .layers button { font: inherit; font-weight: 700; color: var(--ink); background: var(--c-lemon); border: var(--line2);
-                   border-radius: 10px; padding: 6px 10px; margin: 4px 0; cursor: pointer; }
+  .layers button { font-weight: 700; background: var(--c-lemon); border: var(--line); border-radius: 8px; padding: 6px 10px; margin: 4px 0; cursor: pointer; }
   .layers button:disabled { cursor: default; background: #fff; }
-  .swap { border: 0; background: none; color: var(--ink); font-size: 22px; font-weight: 800; cursor: pointer; padding: 0 2px; }
+  .layers .own input { flex: 1; min-width: 0; }
+  .swap { border: 0; background: none; font-size: 22px; font-weight: 800; cursor: pointer; padding: 0 2px; }
   .swap:hover { color: var(--brand); }
-  h2.lh { display: flex; align-items: center; gap: 8px; }
   .tabs { display: flex; gap: 5px; }
-  .tab { width: 28px; height: 26px; border-radius: 8px; border: var(--line2); background: #fff; cursor: pointer;
-         font: inherit; font-size: 13px; font-weight: 800; color: var(--ink); padding: 0; letter-spacing: 0; }
-  .tab.on { background: var(--brand); color: #fff; box-shadow: 2px 2px 0 var(--ink); }
-  .tab.del { border: 0; background: none; color: var(--muted); font-size: 17px; }
-  .adds { width: 92px; height: 92px; display: flex; flex-direction: column; gap: 8px; }
-  .add { flex: 1; cursor: pointer; color: var(--ink); font: 700 14px/1 var(--ui); border: 2px dashed var(--ink); border-radius: 12px;
-         background: rgba(255,255,255,.6); padding: 0; }
-  .add:hover, .add.on { background: #fff; color: var(--brand); }
+  .tab { width: 27px; height: 26px; border-radius: 7px; border: var(--line); background: #fff; cursor: pointer; font-size: 13px; font-weight: 800; padding: 0; }
+  .tab.on { background: var(--brand); color: #fff; }
+  .tab.del { border: 0; background: none; font-size: 17px; width: 18px; }
+  .adds { flex: 1; height: 92px; display: flex; flex-direction: column; gap: 8px; }
+  .adds.wide { flex-direction: row; gap: 12px; height: 42px; }
+  .add { flex: 1; cursor: pointer; font-weight: 800; font-size: 16px; line-height: 1; border: 1.5px dashed var(--ink); border-radius: 9px;
+         background: rgba(255,255,255,.35); padding: 0; white-space: nowrap; }
+  .add:hover, .add.on { background: #fff; }
   .shapes { margin-top: 10px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
-  .shapes[hidden] { display: none; }
-  .shapes button { aspect-ratio: 1; min-width: 0; padding: 4px; background: #fff; border: var(--line2); border-radius: 8px; cursor: pointer; }
-  .shapes button:hover { box-shadow: 2px 2px 0 var(--ink); }
+  .shapes button { aspect-ratio: 1; min-width: 0; padding: 4px; background: #fff; border: var(--line); border-radius: 7px; cursor: pointer; }
+  .shapes button:hover { background: var(--c-lemon); }
   .shapes img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .flips { margin-top: 10px; }
-  .flips[hidden] { display: none; }
   .flips .tab { width: 38px; display: flex; align-items: center; justify-content: center; }
   .flips svg { fill: currentColor; }
-  .layers .own input { flex: 1; min-width: 0; }
   .cols { display: flex; gap: 6px; padding: 2px 0 4px; }
-  .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .lay { border: var(--line2); background: #fff; border-radius: 12px; padding: 6px 4px 4px; cursor: pointer;
-         font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 2px;
-         transition: transform .12s, box-shadow .12s; }
-  .lay canvas { width: 44px; height: 44px; border-radius: 6px; }
-  .lay:hover { transform: translate(-1px, -2px); box-shadow: 2px 3px 0 var(--ink); }
-  .lay.on { background: var(--c-lemon); box-shadow: 3px 3px 0 var(--ink); font-weight: 800; transform: translate(-1px, -1px); }
-  label.row { display: flex; align-items: center; gap: 10px; }
-  label.row span { width: 86px; font-weight: 600; }
-  input[type=range] { accent-color: var(--brand); }
-  label.row input[type=range] { flex: 1; }
-  input[type=color] { width: 38px; height: 30px; border: var(--line2); border-radius: 8px; padding: 2px; background: #fff; cursor: pointer; }
-  .btn { padding: 10px 14px; border-radius: 12px; border: var(--line2); background: #fff; font: inherit;
-         font-weight: 700; cursor: pointer; color: var(--ink); box-shadow: 3px 3px 0 var(--ink); transition: transform .1s, box-shadow .1s; }
-  .btn:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
-  .btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
-  .btn.main { background: var(--brand); color: #fff; }
-  .btn:disabled { opacity: .45; cursor: default; }
-  .dl { display: flex; gap: 8px; }
-  .dl .main { flex: 1; font-size: 16px; }
-  select { font: inherit; font-weight: 600; border: var(--line2); border-radius: 12px; padding: 0 6px; background: #fff; color: var(--ink); }
-  .stage { flex: 1; min-width: 0; border-radius: 28px; position: relative; overflow: hidden;
-           background-color: #fff; border: var(--pop); box-shadow: 8px 8px 0 var(--ink); margin: 0 8px 8px 0; }
-  .stage.empty { display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ink);
-                 background: radial-gradient(circle at 1px 1px, rgba(42,31,51,.13) 1.5px, transparent 0) 0 0 / 22px 22px, var(--c-lemon); }
-  .stage.empty::before, .stage.empty::after { content: ""; position: absolute; border-radius: 50%; }
-  .stage.empty::before { width: 380px; height: 380px; right: -100px; top: -120px; background: var(--c-pink); }
-  .stage.empty::after { width: 240px; height: 240px; left: -60px; bottom: -110px; background: var(--c-mint); }
-  .stage.drag { box-shadow: 8px 8px 0 var(--brand); }
-  .hello { position: relative; z-index: 1; font-size: 17px; font-weight: 500; padding: 20px; }
-  .hello b { display: block; font: 700 clamp(32px, 4.4vw, 54px)/1.02 var(--display); letter-spacing: -0.03em; color: var(--ink); margin-bottom: 18px; }
-  .hello b mark { color: inherit; padding: 0 .06em; background: linear-gradient(transparent 58%, rgba(240,40,122,.85) 58%, rgba(240,40,122,.85) 92%, transparent 92%); }
-  .hello a { display: inline-block; color: var(--ink); cursor: pointer; font-weight: 700; text-decoration: none; background: #fff;
-             border: var(--line2); border-radius: 999px; padding: 8px 18px; margin: 0 4px; box-shadow: 3px 3px 0 var(--ink); transition: transform .1s; }
-  .hello a#pick { background: var(--brand); color: #fff; }
-  .hello a:hover { transform: translate(-1px, -2px); }
-  .zoom { position: absolute; right: 14px; bottom: 14px; background: #fff; border: var(--line2); border-radius: 999px;
-          padding: 6px 14px; display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: 13px; font-weight: 700; box-shadow: 3px 3px 0 var(--ink); }
+
+  .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .lay { border: var(--line); background: #FFFAF7; border-radius: 9px; padding: 7px 2px 6px; cursor: pointer; font-size: 13px; line-height: 1.1; font-weight: 800;
+         display: flex; flex-direction: column; align-items: center; gap: 5px; white-space: nowrap; }
+  .lay svg { width: 54px; height: 41px; fill: #F9618F; }
+  .lay:hover { background: #fff; box-shadow: 1px 2px 0 var(--ink); }
+  .lay.on { background: var(--c-lemon); }
+  .layouts:not(.all) .extra:not(.on) { display: none; }
+
+  .c3 { display: flex; flex-direction: column; gap: 10px; }
+  .c3 h2 { margin: 0; }
+  .row { display: flex; align-items: center; gap: 9px; min-height: 24px; }
+  .row > span:first-child { width: 60px; flex: none; }
+  .row output { width: 40px; text-align: right; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row.bgrow { gap: 8px; }
+  .row.bgrow > span:first-child { width: auto; flex: 1; }
+  #bghex { width: 80px; height: 30px; border: var(--line); border-radius: 7px; background: #FFFAF7; text-align: center; font-size: 14px; padding: 0; }
+  .c3 .btn { margin-top: 2px; font-size: 16px; }
+  .check { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  body:not(.has) .only { display: none; }
+  input[type=checkbox] { accent-color: var(--brand); width: 16px; height: 16px; margin: 0; }
+  input[type=color] { width: 40px; height: 30px; border: var(--line); border-radius: 7px; padding: 0; background: none; cursor: pointer; overflow: hidden; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 0; }
+  input[type=color]::-moz-color-swatch { border: 0; border-radius: 0; }
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 20px; margin: 0; background: none; cursor: pointer; --v: .5; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+    background: linear-gradient(var(--brand), var(--brand)) 0 0 / calc(9px + var(--v) * (100% - 18px)) 100% no-repeat #8E7F96; }
+  input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: #8E7F96; }
+  input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--brand); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #FFFAF7; border: 2px solid var(--ink); }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #FFFAF7; border: 2px solid var(--ink); }
+
+  .stage { flex: 1; min-width: 0; border-radius: 16px; position: relative; overflow: hidden; background-color: #fff; border: var(--line); container-type: size; }
+  .stage.empty { background: var(--cream); }
+  .stage.drag { outline: 5px solid var(--brand); outline-offset: -5px; }
+  .zoom { position: absolute; right: 14px; bottom: 14px; background: #fff; border: var(--line); border-radius: 9px;
+          padding: 5px 12px; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 700; box-shadow: var(--drop); }
   .zoom input { width: 110px; }
   .stage.empty .zoom { display: none; }
-  footer { padding: 0 20px 14px; color: var(--muted); font-size: 13px; }
+
+  /* Start screen. --u is one pixel of the 846 x 617 mockup, so flowers, headline and gallery keep its proportions on any screen. */
+  .hero { --u: min(100cqw / 846, 100cqh / 617); position: absolute; inset: 0; display: none; }
+  .stage.empty .hero { display: block; }
+  .hero > img { position: absolute; pointer-events: none; }
+  .a-right { right: 0; top: 0; width: calc(477 * var(--u)); }
+  .a-left { left: 0; bottom: calc(52 * var(--u)); width: calc(247 * var(--u)); }
+  .a-lily { left: calc(18 * var(--u)); top: calc(8 * var(--u)); width: calc(107 * var(--u)); }
+  .a-leaf { left: calc(126 * var(--u)); top: calc(27 * var(--u)); width: calc(58 * var(--u)); }
+  .hello { position: absolute; inset: 0 0 calc(150 * var(--u)); display: flex; flex-direction: column; align-items: center; justify-content: center;
+           text-align: center; padding-top: calc(70 * var(--u)); font-size: max(15px, 17.5 * var(--u)); line-height: 1.3; }
+  .big { font: 900 calc(88 * var(--u))/.9 var(--display); letter-spacing: -0.035em; margin: 0 0 calc(28 * var(--u)); }
+  .big span { position: relative; display: inline-block; }
+  .big svg { position: absolute; left: -2%; bottom: -.12em; width: 104%; height: .2em; z-index: -1; fill: var(--brand); overflow: visible; }
+  .big span { isolation: isolate; }
+  .hello p:not(.big) { margin: 0; }
+  .go { display: flex; gap: 15px; margin: calc(23 * var(--u)) 0 calc(16 * var(--u)); }
+  .go .btn { min-height: max(44px, 43 * var(--u)); padding: 0 max(18px, 23 * var(--u)); font-size: max(16px, 19 * var(--u)); box-shadow: 2px 4px 0 var(--ink); }
+  .safe { display: flex; align-items: center; gap: 8px; font-size: max(14px, 15.5 * var(--u)); }
+  .safe svg { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .gallery { position: absolute; left: calc(40 * var(--u)); right: calc(20 * var(--u)); bottom: calc(19 * var(--u)); height: calc(130 * var(--u));
+             display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(11 * var(--u)); }
+  .gallery button { padding: 0; border: var(--line); border-radius: 14px; overflow: hidden; cursor: pointer; background: none; min-width: 0; transition: transform .12s, box-shadow .12s; }
+  .gallery img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.04); }
+  .gallery button:hover { transform: translate(-1px, -3px); box-shadow: 3px 5px 0 var(--ink); }
+
+  footer { padding: 0 18px 8px; color: var(--muted); font-size: 12.5px; }
   footer a { color: inherit; }
-  @media (prefers-reduced-motion: reduce) { .btn, .lay, .hello a { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .btn, .gallery button { transition: none; } }
   @media (max-width: 760px) {
     html, body { height: auto; }
-    header, footer { flex: none; }
-    .app { flex-direction: column-reverse; padding: 0 14px 14px; }
-    aside { width: auto; overflow: visible; padding: 0 6px 6px 0; }
-    .stage { min-height: 60vh; box-shadow: 5px 5px 0 var(--ink); border-radius: 24px; }
-    .stage.drag { box-shadow: 5px 5px 0 var(--brand); }
+    header { padding: 10px 12px; gap: 8px; }
+    header h1 { font-size: 30px; }
+    .tag { display: none; }
+    .tools { gap: 8px; }
+    .btn.icon { width: 42px; }
+    #dl { padding: 6px 12px; }
+    .app { flex-direction: column; padding: 12px; gap: 14px; }
+    aside { width: auto; overflow: visible; padding: 0 3px 3px 0; }
+    .stage { order: -1; flex: none; height: max(480px, 64vh); }
+    .hero { --u: calc(100cqw / 480); }
+    .a-left, .a-leaf { display: none; }
+    .a-right { width: 62%; clip-path: polygon(0 0, 100% 0, 100% 100%, 74.5% 100%, 74.5% 62%, 0 62%); }
+    .a-lily { width: 25%; }
+    .hello { inset: 0 0 calc(100 * var(--u)); padding-top: calc(130 * var(--u)); }
+    .big { font-size: calc(76 * var(--u)); }
+    .hello > p:not(.big) { padding: 0 30px; }
+    .go { gap: 10px; }
+    .gallery { left: 12px; right: 12px; bottom: 14px; height: calc(80 * var(--u)); gap: 8px; }
+    .gallery button { border-radius: 10px; }
   }
 </style>
 </head>
 <body>
 <noscript><p style="padding:20px">Seamly is a free seamless pattern maker: upload PNG or SVG motifs, choose a layout (grid, half drop, brick, mirror, diagonal, scatter, toss) and download a seamless tile as PNG or SVG. It needs JavaScript. <a href="/about">How it works</a>.</p></noscript>
-<header><h1>Seamly</h1><span>Seamless patterns from your motifs</span></header>
+<header>
+  <h1>Seamly<i>.</i></h1><span class="tag">Pattern maker</span>
+  <div class="tools">
+    <button class="btn icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M9 5L4 10L9 15M4 10H15A4.5 4.5 0 0 1 15 19H12"/></svg></button>
+    <button class="btn icon" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="M15 5L20 10L15 15M20 10H9A4.5 4.5 0 0 0 9 19H12"/></svg></button>
+    <div class="dlbox">
+      <button class="btn main" id="dl" aria-expanded="false" aria-controls="dlmenu">Download <svg viewBox="0 0 24 24"><path d="M12 4V20M6 14L12 20L18 14"/></svg></button>
+      <div class="menu" id="dlmenu" hidden>
+        <p id="dlhint">Add a motif first.</p>
+        <button data-px="2000">PNG <span>2000 px</span></button>
+        <button data-px="4000">PNG <span>4000 px</span></button>
+        <button data-px="6000">PNG <span>6000 px</span></button>
+        <button>SVG <span>vector</span></button>
+      </div>
+    </div>
+  </div>
+</header>
 <div class="app">
   <aside>
-    <section>
-      <h2 class="lh">Layer <span class="tabs" id="tabs"></span></h2>
+    <section class="c1">
       <h2>Motifs</h2>
+      <div class="layerbar" id="layerbar">Layer <span class="tabs" id="tabs"></span></div>
       <div class="motifs" id="motifs"></div>
       <div class="shapes" id="shapes" hidden></div>
       <div class="tabs flips" id="flips" hidden></div>
       <div class="layers" id="layers" hidden></div>
       <input type="file" id="file" accept=".png,.svg,.jpg,.jpeg,.webp,image/png,image/svg+xml,image/jpeg,image/webp" multiple hidden>
     </section>
-    <section>
-      <h2>Layout</h2>
+    <section class="c2">
+      <h2>Layout <button id="more" aria-expanded="false">More</button></h2>
       <div class="layouts" id="layouts"></div>
     </section>
-    <section style="display:flex;flex-direction:column;gap:8px">
-      <label class="row"><span>Size</span><input type="range" id="size" min="30" max="130" value="75"></label>
-      <label class="row"><span>Repeats</span><input type="range" id="count" min="1" max="8" value="3"></label>
-      <label class="row"><span>Background</span><input type="color" id="bg" value="#f6efe6">
-        <label style="display:flex;gap:4px;align-items:center;font-weight:600"><input type="checkbox" id="clear"> none</label></label>
-      <label class="row" title="Paper and pale washes of the motifs let the background through, like paint on coloured paper"><span>Blend</span><input type="range" id="blend" min="0" max="100" value="0"></label>
-      <button class="btn" id="shuffle">↻ Shuffle</button>
-    </section>
-    <section>
-      <h2>Download tile</h2>
-      <div class="dl">
-        <button class="btn main" id="png" disabled>PNG</button>
-        <select id="px" aria-label="PNG size"><option>2000</option><option selected>4000</option><option>6000</option></select>
-        <button class="btn" id="svg" disabled>SVG</button>
-      </div>
+    <section class="c3">
+      <h2>Settings</h2>
+      <label class="row"><span>Size</span><input type="range" id="size" min="30" max="130" value="75"><output id="sizeval"></output></label>
+      <label class="row"><span>Repeats</span><input type="range" id="count" min="1" max="8" value="3"><output id="countval"></output></label>
+      <div class="row bgrow"><span>Background</span><input type="color" id="bg" value="#fff3ba" aria-label="Background colour">
+        <input type="text" id="bghex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background colour code"></div>
+      <label class="check only" title="No background: a transparent PNG or SVG"><input type="checkbox" id="clear"> Transparent background</label>
+      <label class="row only" title="Paper and pale washes of the motifs let the background through, like paint on coloured paper"><span>Blend</span><input type="range" id="blend" min="0" max="100" value="0"></label>
+      <button class="btn" id="shuffle"><svg viewBox="0 0 24 24"><path d="M3 7H6C11 7 12 17 17 17H21M18 14L21 17L18 20M3 17H6C8 17 9.300 15.500 10.300 13.800M13.500 9.500C14.400 8 15.400 7 17 7H21M18 4L21 7L18 10"/></svg>Shuffle</button>
     </section>
   </aside>
   <div class="stage empty" id="stage">
-    <div class="hello" id="hello"><b>Drop your motifs. <mark>Get a seamless pattern.</mark></b>
-      <a id="pick">Choose PNG or SVG files</a> <a id="sample">Try a sample</a></div>
-    <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
+    <div class="hero">
+      <img class="a-left" src="art/left.webp" alt=""><img class="a-right" src="art/right.webp" alt="">
+      <img class="a-lily" src="art/lily.webp" alt=""><img class="a-leaf" src="art/leaf.webp" alt="">
+      <div class="hello">
+        <p class="big">Your art.<br>On <span>repeat.<svg viewBox="0 0 270 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 11C60 1 150 -4 266 3C272 5 271 13 264 15C180 8 90 11 6 21C-1 22 -4 13 2 11Z"/></svg></span></p>
+        <p>Turn your PNG or SVG motifs into seamless patterns.</p>
+        <div class="go">
+          <button class="btn main" id="pick">Upload motifs <svg viewBox="0 0 24 24"><path d="M12 20V4M6 10L12 4L18 10"/></svg></button>
+          <button class="btn" id="sample">Try a sample</button>
+        </div>
+        <p class="safe"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7A4 4 0 0 1 16 7V10M12 14.500V16.500"/></svg>Your artwork stays in your browser.</p>
+      </div>
+      <div class="gallery" id="gallery">
+        <button data-s="lilies" title="Try the lilies" aria-label="Try the lilies"><img src="art/lilies.webp" alt=""></button>
+        <button data-s="lemons" title="Try the lemons" aria-label="Try the lemons"><img src="art/lemons.webp" alt=""></button>
+        <button data-s="foxes" title="Try the foxes" aria-label="Try the foxes"><img src="art/foxes.webp" alt=""></button>
+        <button data-s="daisies" title="Try the daisies" aria-label="Try the daisies"><img src="art/daisies.webp" alt=""></button>
+      </div>
+    </div>
+    <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55" aria-label="Zoom"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v21 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v22 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -472,8 +561,10 @@ function render() {
   const stage = $('stage'), has = filled().length > 0;
   showTabs();
   stage.classList.toggle('empty', !has);
-  $('hello').style.display = has ? 'none' : '';
-  $('png').disabled = $('svg').disabled = !has;
+  document.body.classList.toggle('has', has);
+  for (const b of $('dlmenu').querySelectorAll('button')) b.disabled = !has;
+  $('dlhint').hidden = has;
+  remember();
   $('shuffle').style.display = LAYOUTS[S.layout].random ? '' : 'none';
   showFlips();
   drawIcons();
@@ -496,26 +587,34 @@ function zoom() {
   $('stage').style.backgroundSize = `${px}px ${px}px` + (background() ? '' : ', 20px 20px');
 }
 
-/* layout buttons: tiny previews drawn with wedges, so flips and turns show */
-const wedge = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'); g.fillStyle = '#F0287A';
-  g.beginPath(); g.moveTo(14, 56); g.lineTo(32, 6); g.lineTo(50, 56); g.lineTo(32, 42); g.closePath(); g.fill();
-  return { img: c, w: 1, h: 1, blendable: false };
-})();
-const bar = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 8;
-  const g = c.getContext('2d'); g.fillStyle = '#2A1F33'; g.fillRect(2, 0, 4, 8);
-  return { img: c, w: 1, h: 1, blendable: false, band: { solid: true } };
-})();
+/* layout buttons: small dot drawings. The nine of the start screen, the rest open with "More". */
+const BASIC = ['grid', 'halfdrop', 'brick', 'mirror', 'diagonal', 'columns', 'diamond', 'scatter', 'toss'];
+const dots = (pts, r = 3.4) => pts.map(([x, y, q]) => `<circle cx="${x}" cy="${y}" r="${q || r}"/>`).join('');
+const arrows = pts => pts.map(([x, y, a]) => `<path d="M0 -6.500L5 6L0 3L-5 6Z" transform="translate(${x} ${y}) rotate(${a})"/>`).join('');
+const ICONS = {
+  grid: dots([12, 24, 36].flatMap(x => [6, 18, 30].map(y => [x, y]))),
+  halfdrop: dots([[8, 5], [8, 18], [8, 31], [24, 11.5], [24, 24.5], [40, 5], [40, 18], [40, 31]]),
+  brick: dots([[12, 6], [24, 6], [36, 6], [6, 18], [18, 18], [30, 18], [42, 18], [12, 30], [24, 30], [36, 30]]),
+  mirror: [10, 38].map(x => `<path d="M${x} 8Q${x + 1} 17 ${x + 9} 18Q${x + 1} 19 ${x} 28Q${x - 1} 19 ${x - 9} 18Q${x - 1} 17 ${x} 8Z"/>`).join('')
+        + '<path d="M24 2V34" stroke="#2B0B25" stroke-width="1.6" stroke-dasharray="4 3"/>',
+  diagonal: dots([[6, 30], [14, 22], [22, 14], [30, 6], [20, 31], [28, 23], [36, 15], [44, 7]], 3),
+  columns: dots([12, 24, 36].flatMap(x => [4.5, 13.5, 22.5, 31.5].map(y => [x, y, x === 24 ? 2.2 : 3.2]))),
+  diamond: dots([[24, 4], [33, 11], [40, 18], [33, 25], [24, 32], [15, 25], [8, 18], [15, 11], [24, 18]]),
+  scatter: dots([[24, 5], [11, 17], [37, 17], [24, 30]], 3.8),
+  toss: dots([[10, 10, 4.2], [24, 7, 3], [38, 11, 4.4], [8, 27, 3], [22, 23, 4.4], [37, 28, 3.4]]),
+  rotate: arrows([[14, 9, 0], [34, 9, 90], [34, 27, 180], [14, 27, 270]]),
+  twoway: arrows([[9, 9, 0], [24, 9, 180], [39, 9, 0], [9, 27, 0], [24, 27, 0], [39, 27, 0]]),
+  stripes: '<path d="M2 12H46V14H2ZM2 22H46V24H2Z" fill="#2B0B25"/>' + dots([8, 24, 40].flatMap(x => [5, 18, 31].map(y => [x, y])), 3),
+  panels: '<path d="M14 0H16V36H14ZM32 0H34V36H32Z" fill="#2B0B25"/>' + dots([[7, 9], [7, 27], [41, 9], [41, 27]], 3) + dots([[24, 9], [24, 27]], 5),
+};
+let moreLayouts = false;
 function drawIcons() {
+  $('layouts').classList.toggle('all', moreLayouts);
+  $('more').textContent = moreLayouts ? 'Less' : 'More';
+  $('more').setAttribute('aria-expanded', moreLayouts);
   for (const b of $('layouts').children) {
-    const cv = b.querySelector('canvas'), id = b.dataset.id;
-    b.classList.toggle('on', id === S.layout);
-    if (cv.dataset.done) continue;
-    const ms = id === 'panels' ? [wedge, bar] : [wedge];
-    drawTile(cv.getContext('2d'), 88, LAYOUTS[id].make(1, id === 'stripes' ? 3 : id === 'panels' ? 1 : 2, .75, 3, ms), ms, '#FFF8F2');
-    cv.dataset.done = 1;
+    b.classList.toggle('on', b.dataset.id === S.layout);
+    b.setAttribute('aria-pressed', b.dataset.id === S.layout);
   }
 }
 
@@ -759,7 +858,6 @@ async function removeBackground(m) {
   showMotifs(); render();
 }
 function undoBackground(m) {
-  URL.revokeObjectURL(m.url);
   Object.assign(m, m.before, { before: null, head: 0, blendKey: null });
   showMotifs(); render();
 }
@@ -885,8 +983,8 @@ function showMotifs() {
     `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.shape ? ': click for colours and size' : m.opaque ? ': click to flip or remove the background' : m.layers && m.layers.length > 1 ? ': click for flip and layers' : ': click to flip'}">` +
     `<img src="${m.url}" alt=""><i>${m.opaque ? '✂' : '≡'}</i><button data-i="${i}" aria-label="Remove">×</button></div>`);
   $('motifs').innerHTML = cards.join(S.motifs.length === 2 ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
-    + (S.motifs.length < MAX_MOTIFS ? '<div class="adds"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>'
-      + `<button class="add${picking ? ' on' : ''}" id="addshape" title="Add a geometric shape or stripe" aria-expanded="${picking}">◆ Shape</button></div>` : '');
+    + (S.motifs.length < MAX_MOTIFS ? `<div class="adds${S.motifs.length ? '' : ' wide'}"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>`
+      + `<button class="add${picking ? ' on' : ''}" id="addshape" title="Add a geometric shape or stripe" aria-expanded="${picking}">◇ Shape</button></div>` : '');
   $('shapes').hidden = !picking || S.motifs.length >= MAX_MOTIFS;
   const m = S.open, box = $('layers');
   showFlips();
@@ -932,8 +1030,7 @@ $('layers').oninput = async e => {
   if (turn !== m.turn) return URL.revokeObjectURL(n.url);
   putPicture(m, n);
 };
-function putPicture(m, n) {
-  URL.revokeObjectURL(m.url);
+function putPicture(m, n) {          // the old picture's link stays valid: Undo may bring it back
   Object.assign(m, { svg: n.svg, inner: n.inner, url: n.url, img: n.img, head: 0, blendKey: null });
   const thumb = $('motifs').querySelector(`[data-open="${S.motifs.indexOf(m)}"] img`);
   if (thumb) thumb.src = n.url;
@@ -953,14 +1050,37 @@ $('layers').onchange = async e => {
 };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('pick').onclick = () => $('file').click();
-$('sample').onclick = () => {
+/* samples: "Try a sample" keeps the chosen layout, a gallery picture also brings its own settings */
+const SAMPLES = {
+  lilies: { files: ['lily', 'leaf'], bg: '#fff3ba', layout: 'scatter', size: 75, count: 3 },
+  lemons: { files: ['lemon', 'blossom'], bg: '#2e6b93', layout: 'halfdrop', size: 80, count: 4 },
+  foxes: { files: ['fox', 'oak'], bg: '#ffe6b9', layout: 'brick', size: 85, count: 4 },
+  daisies: { files: ['daisy'], bg: '#5f7d3c', layout: 'halfdrop', size: 105, count: 4 },
+};
+async function trySample(id, whole) {
+  const s = SAMPLES[id], layer = S.L;
+  let files;
+  try {
+    files = await Promise.all(s.files.map(async n => {
+      const r = await fetch(`art/${n}.webp`);
+      if (!r.ok) throw new Error(r.status);
+      return new File([await r.blob()], n + '.webp', { type: 'image/webp' });
+    }));
+  } catch (e) { files = drawnSample(); }        // the page opened from a folder: pictures can't be read there
+  if (layer.motifs.length || S.L !== layer) return;
+  if (whole) { layer.layout = s.layout; layer.size = s.size; layer.count = s.count; showSliders(); }
+  $('bg').value = s.bg; showBg();
+  await addFiles(files);
+}
+function drawnSample() {
   const petals = [0, 60, 120, 180, 240, 300].map(a =>
     `<ellipse cx="50" cy="26" rx="13" ry="22" fill="#d9764a" transform="rotate(${a} 50 50)"/>`).join('');
   const flower = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${petals}<circle cx="50" cy="50" r="11" fill="#f3d27a"/></svg>`;
   const leaf = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 100"><path d="M30 98 C30 70 30 40 30 6" stroke="#3d6b52" stroke-width="3" fill="none"/><path d="M30 40 C8 34 2 14 8 4 C24 8 32 22 30 40Z M30 62 C52 56 58 36 52 26 C36 30 28 44 30 62Z" fill="#5f8f6b"/></svg>`;
-  addFiles([new File([flower], 'flower.svg', { type: 'image/svg+xml' }),
-            new File([leaf], 'sprig.svg', { type: 'image/svg+xml' })]);
-};
+  return [new File([flower], 'flower.svg', { type: 'image/svg+xml' }), new File([leaf], 'sprig.svg', { type: 'image/svg+xml' })];
+}
+$('sample').onclick = () => trySample('lilies', false);
+$('gallery').onclick = e => { const b = e.target.closest('button'); if (b) trySample(b.dataset.s, true); };
 
 const stage = $('stage');
 ['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); stage.classList.add('drag'); }));
@@ -969,19 +1089,36 @@ document.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 
 /* ---------- controls ---------- */
 $('layouts').innerHTML = Object.entries(LAYOUTS).map(([id, L]) =>
-  `<button class="lay" data-id="${id}"><canvas width="88" height="88"></canvas>${L.name}</button>`).join('');
+  `<button class="lay${BASIC.includes(id) ? '' : ' extra'}" data-id="${id}"><svg viewBox="0 0 48 36" aria-hidden="true">${ICONS[id]}</svg>${L.name}</button>`).join('');
+$('more').onclick = () => { moreLayouts = !moreLayouts; drawIcons(); };
 $('layouts').onclick = e => { const b = e.target.closest('.lay'); if (!b) return;
   if (b.dataset.id === 'panels') toPanels(S.L); else S.layout = b.dataset.id;
   render(); };
-['bg', 'clear', 'blend'].forEach(id => $(id).oninput = later);
+$('clear').oninput = $('blend').oninput = later;
+$('bg').oninput = () => { showBg(); later(); };
+function showBg() { $('bghex').value = $('bg').value.toUpperCase(); }
+$('bghex').onchange = () => {
+  const h = $('bghex').value.trim().replace(/^#?/, '#');
+  if (/^#[0-9a-f]{3}$/i.test(h)) $('bg').value = h.replace(/[0-9a-f]/gi, '$&$&');
+  else if (/^#[0-9a-f]{6}$/i.test(h)) $('bg').value = h;
+  showBg(); later();
+};
 ['size', 'count'].forEach(id => $(id).oninput = () => {
   S.L[id] = +$(id).value;
   if (id === 'count' && S.layout === 'panels') S.layers.forEach(l => { if (l.layout === 'panels') l.count = S.L.count; });
   later(); });
-function showSliders() { $('size').value = S.L.size; $('count').value = S.L.count; }
+function showSliders() { $('size').value = S.L.size; $('count').value = S.L.count; paintSliders(); }
+// the pink part of a slider and the numbers next to Size and Repeats
+function paintSliders() {
+  for (const r of document.querySelectorAll('input[type=range]'))
+    r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min));
+  $('sizeval').textContent = $('size').value + '%'; $('countval').textContent = $('count').value;
+}
+document.addEventListener('input', paintSliders);
 
 /* layer tabs: 1 2 3 + (add) and × (remove the current one) */
 function showTabs() {
+  $('layerbar').classList.toggle('many', S.layers.length > 1);
   $('tabs').innerHTML = S.layers.map((l, i) =>
     `<button class="tab${i === S.cur ? ' on' : ''}" data-t="${i}" title="Layer ${i + 1}">${i + 1}</button>`).join('')
     + (S.layers.length < MAX_LAYERS ? '<button class="tab" data-t="add" title="Add a layer">+</button>' : '')
@@ -1012,6 +1149,69 @@ $('zoom').oninput = zoom;
 window.onresize = zoom;
 $('shuffle').onclick = () => { S.seed++; render(); };
 
+/* ---------- undo and redo ----------
+   render() runs after every change and calls remember(). A step is a copy of all the settings with
+   shallow copies of the motifs (their pictures are shared, not copied). Quick changes in a row, like
+   dragging a slider, make one step. Switching layer tabs is not a step. */
+const MAX_STEPS = 60, past = [], future = [];
+let now = null, stepTimer = 0;
+const NOT_KEPT = ['turn', 'busy', 'failed'];       // of a motif: work in progress, not a setting
+function snapshot() {
+  return { cur: S.cur, bg: $('bg').value, clear: $('clear').checked, blend: $('blend').value,
+    layers: S.layers.map(l => ({ ...l, open: null, motifs: l.motifs.map(m => {
+      const copy = { ...m };
+      if (m.colors) copy.colors = [...m.colors];
+      NOT_KEPT.forEach(k => delete copy[k]);
+      return { m, copy };
+    }) })) };
+}
+const motifIds = new WeakMap(); let motifCount = 0;
+const motifId = m => { if (!motifIds.has(m)) motifIds.set(m, ++motifCount); return motifIds.get(m); };
+const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.layers.map(l => [l.layout, l.seed, l.size, l.count,
+  l.motifs.map(({ m, copy }) => [motifId(m), copy.url, copy.flip || '', copy.scale])])]);
+function remember() {
+  if (!now) now = snapshot();
+  clearTimeout(stepTimer);
+  stepTimer = setTimeout(keepStep, 350);
+  showSteps();
+}
+function keepStep() {
+  clearTimeout(stepTimer);
+  const s = snapshot();
+  if (looks(s) !== looks(now)) {
+    past.push(now); future.length = 0;
+    if (past.length > MAX_STEPS) past.shift();
+  }
+  now = s;
+  showSteps();
+}
+function showSteps() { $('undo').disabled = !past.length && looks(snapshot()) === looks(now); $('redo').disabled = !future.length; }
+function step(from, to) {
+  keepStep();
+  if (!from.length) return;
+  to.push(now);
+  const s = now = from.pop();
+  S.layers = s.layers.map(l => ({ ...l, motifs: l.motifs.map(({ m, copy }) => {
+    const turn = (m.turn || 0) + 1, { busy, failed } = m;       // a picture still being drawn is dropped
+    Object.keys(m).forEach(k => delete m[k]);
+    return Object.assign(m, copy, copy.colors && { colors: [...copy.colors] }, { turn, busy, failed });
+  }) }));
+  S.cur = Math.min(s.cur, S.layers.length - 1);
+  $('bg').value = s.bg; $('clear').checked = s.clear; $('blend').value = s.blend;
+  picking = false;
+  showBg(); showSliders(); showMotifs(); render();
+}
+$('undo').onclick = () => step(past, future);
+$('redo').onclick = () => step(future, past);
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.type === 'text') return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) step(past, future);
+  else if (k === 'y' || k === 'z') step(future, past);
+  else return;
+  e.preventDefault();
+});
+
 /* ---------- downloads ---------- */
 function save(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -1022,13 +1222,25 @@ const fileName = ext => `pattern_${S.layout}_${S.seed}.${ext}`;
 const hit = k => { try { navigator.sendBeacon('/api/hit?k=' + k); } catch (e) {} };
 if (location.protocol.startsWith('http') && !/^(localhost|127\.)/.test(location.hostname)) hit('open');
 
-$('png').onclick = () => {
-  const px = +$('px').value, cv = document.createElement('canvas'); cv.width = cv.height = px;
-  drawAll(cv.getContext('2d'), px);
-  cv.toBlob(b => { save(b, fileName('png')); hit('png'); }, 'image/png');
+const closeMenu = () => { $('dlmenu').hidden = true; $('dl').setAttribute('aria-expanded', false); };
+$('dl').onclick = () => { const open = $('dlmenu').hidden; $('dlmenu').hidden = !open; $('dl').setAttribute('aria-expanded', open); };
+document.addEventListener('click', e => { if (!e.target.closest('.dlbox')) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+
+$('dlmenu').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  closeMenu();
+  if (b.dataset.px) savePng(+b.dataset.px); else saveSvg();
 };
 
-$('svg').onclick = () => {
+function savePng(px) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = px;
+  drawAll(cv.getContext('2d'), px);
+  cv.toBlob(b => { save(b, fileName('png')); hit('png'); }, 'image/png');
+}
+
+function saveSvg() {
   const f = n => +n.toFixed(2), defs = [], uses = [];
   S.layers.forEach((l, li) => {
     if (!l.motifs.length) return;
@@ -1059,9 +1271,9 @@ ${uses.join('\n')}
 </svg>`;
   save(new Blob([svg], { type: 'image/svg+xml' }), fileName('svg'));
   hit('svg');
-};
+}
 
-showMotifs(); render();
+showBg(); showSliders(); showMotifs(); render();
 </script>
 </body>
 </html>
