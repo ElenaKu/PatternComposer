@@ -175,7 +175,30 @@
     .zoom span, .zoom input { display: none; }
     .zoom button { display: block; }
     input[type=range] { --th: 28px; height: 36px; }
+    #bg { display: none; }
+    #bgopen { display: block; }
   }
+  /* Background colour on phones: the pattern stays on the screen above a small panel, and a finger on it picks a colour. */
+  #bgopen { width: 48px; height: 34px; border: var(--line); border-radius: 7px; padding: 0; cursor: pointer; }
+  @media (hover: hover) { #bgopen { display: none; } }
+  .bgpanel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; background: var(--c-lilac); border-top: var(--line);
+             padding: 12px 16px calc(10px + env(safe-area-inset-bottom)); }
+  .bgpanel .top { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+  .bgpanel .top b { flex: 1; font-weight: 800; }
+  .bgpanel .top i { width: 34px; height: 34px; border: var(--line); border-radius: 9px; }
+  .bgpanel .top span { min-width: 76px; }
+  .bgpanel p { margin: 8px 0; display: flex; align-items: center; gap: 6px; }
+  .bgpanel svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .swatches { display: flex; justify-content: space-between; gap: 6px; }
+  .swatches button { width: 42px; height: 42px; border: var(--line); border-radius: 50%; padding: 0; cursor: pointer; }
+  .swatches button.on { box-shadow: 0 0 0 3px var(--brand); }
+  .fold { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 42px; margin-top: 4px; border: 0; background: none; padding: 0; font-weight: 700; cursor: pointer; }
+  .fold[aria-expanded=true] svg { transform: rotate(90deg); }
+  .bgpanel .check { min-height: 36px; }
+  body.bgmode { overflow: hidden; }
+  body.bgmode .stage { position: fixed; inset: 0 0 var(--panel, 240px); height: auto; z-index: 10; border-width: 0; border-radius: 0; touch-action: none; }
+  body.bgmode .tip { display: none; }
+  .loupe { position: fixed; z-index: 12; width: 112px; height: 112px; border-radius: 50%; border: 10px solid #fff; outline: var(--line); pointer-events: none; }
 
   /* Start screen. --u is one pixel of the 846 x 617 mockup, so flowers, headline and gallery keep its proportions on any screen. */
   .hero { --u: min(100cqw / 846, 100cqh / 617); position: absolute; inset: 0; display: none; }
@@ -269,7 +292,7 @@
       <label class="row"><span>Size</span><input type="range" id="size" min="30" max="130" value="75"><output id="sizeval"></output></label>
       <label class="row"><span>Repeats</span><input type="range" id="count" min="1" max="8" value="3"><output id="countval"></output></label>
       <label class="row" title="Space between the motifs up and down, for all layers"><span>Row gap</span><input type="range" id="gap" min="-40" max="100" value="0"><output id="gapval"></output></label>
-      <div class="row bgrow"><span>Background</span><input type="color" id="bg" value="#fff3ba" aria-label="Background colour">
+      <div class="row bgrow"><span>Background</span><input type="color" id="bg" value="#fff3ba" aria-label="Background colour"><button id="bgopen" aria-label="Background colour"></button>
         <input type="text" id="bghex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background colour code"></div>
       <label class="check only" title="No background: a transparent PNG or SVG"><input type="checkbox" id="clear"> Transparent background</label>
       <label class="row only" title="Paper and pale washes of the motifs let the background through, like paint on coloured paper"><span>Blend</span><input type="range" id="blend" min="0" max="100" value="0"></label>
@@ -301,7 +324,20 @@
     <div class="zoom"><span>Zoom</span><input type="range" id="zoom" min="10" max="100" step="any" value="55" aria-label="Zoom"><button id="zoomout" aria-label="Zoom out">−</button><button id="zoomin" aria-label="Zoom in">+</button></div>
   </div>
 </div>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v24 (22 Dec)</footer>
+<div class="bgpanel" id="bgpanel" hidden>
+  <div class="top"><b>Background</b><i id="bgnow"></i><span id="bgcode"></span><button class="btn" id="bgdone">Done</button></div>
+  <p><svg viewBox="0 0 24 24"><path d="M4 20L5 16L13 8L16 11L8 19ZM12 7L17 12M14.500 6.500L17 4A2.100 2.100 0 0 1 20 7L17.500 9.500"/></svg>Touch the pattern to pick a colour</p>
+  <div class="swatches" id="swatches" role="group" aria-label="Colours from your motifs"></div>
+  <button class="fold" id="mix" aria-expanded="false">Custom colour <svg viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></svg></button>
+  <div id="mixer" hidden>
+    <label class="row"><span>Colour</span><input type="range" id="hue" min="0" max="359" step="any"></label>
+    <label class="row"><span>Strength</span><input type="range" id="sat" min="0" max="100" step="any"></label>
+    <label class="row"><span>Light</span><input type="range" id="lum" min="0" max="100" step="any"></label>
+  </div>
+  <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
+</div>
+<canvas class="loupe" id="loupe" hidden></canvas>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v25 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -530,8 +566,8 @@ function placements(layer = S.L, from = places(layer)) {
   return list;
 }
 const filled = () => S.layers.filter(l => l.motifs.length);
-function drawAll(ctx, px, quick) {      // every layer, bottom first, over the background
-  drawTile(ctx, px, [], [], background());
+function drawAll(ctx, px, quick, bg = background()) {      // every layer, bottom first, over the background
+  drawTile(ctx, px, [], [], bg);
   for (const l of filled()) drawTile(ctx, px, placements(l), l.motifs, null, false, quick);
 }
 
@@ -616,6 +652,7 @@ function blended(m) {
 
 let picking = false;            // the shape palette is open
 const CHECKER = 'repeating-conic-gradient(#eee 0 25%, #fff 0 50%)';
+let shown = null;               // the tile on the screen, for picking colours from it
 let previewUrl = null, timer = 0, drawn = 0;
 function render() {
   const stage = $('stage'), has = filled().length > 0, turn = ++drawn;
@@ -631,18 +668,25 @@ function render() {
   drawIcons();
   if (!has) { $('live').hidden = true; stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
   const cv = document.createElement('canvas'); cv.width = 1200; cv.height = tilePy(1200);
-  drawAll(cv.getContext('2d'), 1200, true);
+  drawAll(cv.getContext('2d'), 1200, true, null);
+  shown = cv;
   cv.toBlob(async b => {
     const url = URL.createObjectURL(b);
     await loadImage(url);                     // shown only when ready, so nothing blinks after a drag
     if (turn !== drawn) return URL.revokeObjectURL(url);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = url;
-    stage.style.backgroundImage = `url(${url})` + (background() ? '' : ', ' + CHECKER);
-    stage.style.backgroundColor = background() ? '' : '#fff';
-    zoom();
+    paintBg();
     requestAnimationFrame(() => { if (!drag || !drag.on) $('live').hidden = true; });
   });
+}
+// The preview picture is the motifs alone; their background is painted by the page, so it changes at once.
+function paintBg() {
+  if (!previewUrl || !filled().length) return;
+  const bg = background();
+  $('stage').style.backgroundImage = `url(${previewUrl})` + (bg ? '' : ', ' + CHECKER);
+  $('stage').style.backgroundColor = bg || '#fff';
+  zoom();
 }
 function later() { clearTimeout(timer); timer = setTimeout(render, 30); }
 function background() { return $('clear').checked ? null : $('bg').value; }
@@ -1171,14 +1215,19 @@ $('layouts').onclick = e => { const b = e.target.closest('.lay'); if (!b) return
   if (b.dataset.id === 'panels') toPanels(S.L); else S.layout = b.dataset.id;
   S.L.own = null;               // also a way back to the tidy layout
   render(); };
-$('clear').oninput = $('blend').oninput = later;
-$('bg').oninput = () => { showBg(); later(); };
-function showBg() { $('bghex').value = $('bg').value.toUpperCase(); }
+$('blend').oninput = later;
+$('bg').oninput = $('clear').oninput = newBg;
+function newBg() { showBg(); paintBg(); remember(); }
+function showBg() { $('bghex').value = $('bg').value.toUpperCase(); 
+  $('bgopen').style.background = $('bgnow').style.background = $('bg').value; $('bgcode').textContent = $('bghex').value;
+  $('clear2').checked = $('clear').checked;
+  for (const b of $('swatches').children) b.classList.toggle('on', b.dataset.c === $('bg').value && !$('clear').checked);
+}
 $('bghex').onchange = () => {
   const h = $('bghex').value.trim().replace(/^#?/, '#');
   if (/^#[0-9a-f]{3}$/i.test(h)) $('bg').value = h.replace(/[0-9a-f]/gi, '$&$&');
   else if (/^#[0-9a-f]{6}$/i.test(h)) $('bg').value = h;
-  showBg(); later();
+  newBg();
 };
 ['size', 'count'].forEach(id => $(id).oninput = () => {
   S.L[id] = +$(id).value;
@@ -1194,6 +1243,99 @@ function paintSliders() {
   $('gapval').textContent = ($('gap').value > 0 ? '+' : '') + $('gap').value + '%';
 }
 document.addEventListener('input', paintSliders);
+
+/* ---------- background colour on phones ----------
+   The system colour picker covers the pattern there, so a panel of our own opens under it: a finger on the
+   pattern picks a colour with a magnifier, or take a colour of the motifs, or mix one with the sliders. */
+const hex2 = v => Math.round(v).toString(16).padStart(2, '0');
+const toHex = c => '#' + [...c].slice(0, 3).map(hex2).join('');
+function toHsl(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2;
+  const h = !d ? 0 : hi === r ? (g - b) / d : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, d ? 100 * d / (1 - Math.abs(2 * l - 1)) : 0, l * 100];
+}
+function fromHsl(h, s, l) {
+  const a = s / 100 * Math.min(l, 100 - l) / 100, part = n => { const k = (n + h / 30) % 12; return 255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
+  return toHex([part(0), part(8), part(4)]);
+}
+function motifColours(most = 6) {       // the main colours of all motifs, each clearly different from the others
+  const found = new Map(), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+  for (const m of new Set(filled().flatMap(l => l.motifs))) {
+    cv.width = cv.height = 64;
+    const [w, h] = fit(m, 64);
+    g.drawImage(m.img, 0, 0, w, h);
+    const d = g.getImageData(0, 0, 64, 64).data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 200) continue;
+      const key = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | d[i + 2] >> 4, f = found.get(key) || [0, 0, 0, 0];
+      for (let c = 0; c < 3; c++) f[c] += d[i + c];
+      f[3]++; found.set(key, f);
+    }
+  }
+  const out = [];
+  for (const f of [...found.values()].sort((a, b) => b[3] - a[3])) {
+    const c = f.slice(0, 3).map(v => v / f[3]);
+    if (out.every(o => Math.hypot(o[0] - c[0], o[1] - c[1], o[2] - c[2]) > 50)) out.push(c);
+    if (out.length === most) break;
+  }
+  return out.map(toHex);
+}
+const bgMode = () => !$('bgpanel').hidden;
+function showMix() { [$('hue').value, $('sat').value, $('lum').value] = toHsl($('bg').value); paintSliders(); }
+function setBg(hex) { $('bg').value = hex; $('clear').checked = false; newBg(); }
+let pageY = 0;
+$('bgopen').onclick = () => {
+  pageY = window.scrollY;
+  $('swatches').innerHTML = motifColours().map(c => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
+  $('bgpanel').hidden = false;
+  showBg(); showMix();
+  document.body.classList.toggle('bgmode', filled().length > 0);       // no motifs yet: only the panel
+  fitPanel();
+};
+function fitPanel() { document.body.style.setProperty('--panel', $('bgpanel').offsetHeight + 'px'); zoom(); }
+$('mix').onclick = () => {
+  $('mixer').hidden = !$('mixer').hidden;
+  $('mix').setAttribute('aria-expanded', !$('mixer').hidden);
+  fitPanel();
+};
+$('clear2').oninput = () => { $('clear').checked = $('clear2').checked; newBg(); };
+$('bgdone').onclick = () => {
+  $('bgpanel').hidden = true;
+  document.body.classList.remove('bgmode');
+  window.scrollTo(0, pageY);
+  zoom();
+};
+$('swatches').onclick = e => { const c = e.target.dataset.c; if (c) { setBg(c); showMix(); } };
+['hue', 'sat', 'lum'].forEach(id => $(id).oninput = () => setBg(fromHsl(+$('hue').value, +$('sat').value, +$('lum').value)));
+
+let picked = null;              // the finger that picks: { id, hex }
+function pickAt(e) {
+  const box = stage.getBoundingClientRect(), px = tilePx(), py = px * stretch(), cv = $('loupe'), D = 112 - 20, Z = 4;
+  const x = wrap(e.clientX - box.left - stage.clientLeft - view.x, px), y = wrap(e.clientY - box.top - stage.clientTop - view.y, py);
+  const at = (v, side, n) => Math.min(n - 1, Math.floor(v / side * n));
+  const c = shown.getContext('2d').getImageData(at(x, px, shown.width), at(y, py, shown.height), 1, 1).data;
+  picked.hex = c[3] < 128 ? null : toHex(c);
+  cv.width = cv.height = D * 2;
+  const g = cv.getContext('2d');
+  g.scale(2, 2);
+  g.fillStyle = background() || '#fff'; g.fillRect(0, 0, D, D);
+  for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1])
+    g.drawImage(shown, D / 2 + (i * px - x) * Z, D / 2 + (j * py - y) * Z, px * Z, py * Z);
+  g.lineWidth = 3; g.strokeStyle = '#2B0B25'; g.strokeRect(D / 2 - 6, D / 2 - 6, 12, 12);
+  g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.strokeRect(D / 2 - 6, D / 2 - 6, 12, 12);
+  cv.style.borderColor = picked.hex || background() || '#fff';
+  const top = e.clientY - 112 - 36;         // over the finger; near the top edge beside it
+  cv.style.top = Math.max(4, top) + 'px';
+  cv.style.left = Math.max(4, Math.min(window.innerWidth - 116, top < 4 ? e.clientX + (e.clientX > window.innerWidth / 2 ? -160 : 48) : e.clientX - 56)) + 'px';
+  cv.hidden = false;
+}
+function endPick(keep) {
+  if (!picked) return;
+  const { hex } = picked;
+  picked = null; $('loupe').hidden = true;
+  if (keep && hex) { setBg(hex); showMix(); }
+}
 
 /* layer tabs: 1 2 3 + (add) and × (remove the current one) */
 function showTabs() {
@@ -1329,6 +1471,7 @@ function endDrag(keep) {
 stage.addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button || e.target.closest('.zoom') || !filled().length) return;
   endDrag(false);
+  if (bgMode()) { if (shown) { picked = { id: e.pointerId }; pickAt(e); } return; }
   const found = motifAt(e);
   if (!found) return;
   const { x, y } = found.copy;
@@ -1337,6 +1480,7 @@ stage.addEventListener('pointerdown', e => {
   else e.preventDefault();
 });
 stage.addEventListener('pointermove', e => {
+  if (picked) { if (e.pointerId === picked.id) pickAt(e); return; }
   if (!drag) {
     if (e.pointerType === 'mouse') stage.classList.toggle('grab', !e.target.closest('.zoom') && filled().length > 0 && !!motifAt(e));
     return;
@@ -1353,8 +1497,8 @@ stage.addEventListener('pointermove', e => {
   drag.x = wrap(drag.copy.x + dx * T / tilePx()); drag.y = wrap(drag.copy.y + dy * T / tilePx(), tileH());
   if (!frame) frame = requestAnimationFrame(drawDrag);
 });
-stage.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) endDrag(true); });
-stage.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) endDrag(false); });
+stage.addEventListener('pointerup', e => { if (picked && e.pointerId === picked.id) endPick(true); if (drag && e.pointerId === drag.id) endDrag(true); });
+stage.addEventListener('pointercancel', e => { endPick(false); if (drag && e.pointerId === drag.id) endDrag(false); });
 stage.addEventListener('touchmove', e => { if (drag && drag.on) e.preventDefault(); }, { passive: false });
 /* Two fingers zoom the pattern, and move it, instead of the whole page (iPhones ignore the page's own
    limits on zooming, so the event itself is stopped). */
@@ -1368,7 +1512,7 @@ stage.addEventListener('touchstart', e => {
   if (e.touches.length !== 2 || !filled().length) { pinch = null; return; }
   e.preventDefault();
   if (drag && drag.on && drag.moved) return;       // a motif is being moved: a second finger changes nothing
-  endDrag(false);
+  endDrag(false); endPick(false);
   pinch = { ...fingers(e), px: tilePx() };
   pinch.d0 = pinch.d;
 }, { passive: false });
@@ -1381,7 +1525,7 @@ stage.addEventListener('touchmove', e => {
 }, { passive: false });
 ['touchend', 'touchcancel'].forEach(t => stage.addEventListener(t, () => { pinch = null; }));
 stage.addEventListener('gesturestart', e => { if (filled().length) e.preventDefault(); });
-stage.addEventListener('contextmenu', e => { if (drag && drag.touch) e.preventDefault(); });
+stage.addEventListener('contextmenu', e => { if (picked || drag && drag.touch) e.preventDefault(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(false); });
 
 /* ---------- undo and redo ----------
