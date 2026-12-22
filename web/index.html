@@ -22,7 +22,7 @@
 <meta name="twitter:title" content="Seamly – free seamless pattern maker from your PNG or SVG motifs">
 <meta name="twitter:description" content="Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.">
 <meta name="twitter:image" content="https://seamly.cc/og.png">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Seamly", "url": "https://seamly.cc/", "description": "Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.", "applicationCategory": "DesignApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Seamless repeat tiles from your own motifs", "Layouts: grid, half drop, brick, mirror, diagonal, columns, diamond, scatter, toss, turn, two-way, stripes, panels", "Built-in geometric shapes and stripes", "Up to 4 pattern layers with 2 motifs each", "Removes plain white backgrounds from PNG and JPG motifs", "SVG layer on/off", "Blend motifs into a coloured background", "Download PNG 2000, 4000 or 6000 px or vector SVG", "Private: files never leave your browser"], "image": "https://seamly.cc/og.png", "screenshot": "https://seamly.cc/og.png"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Seamly", "url": "https://seamly.cc/", "description": "Free seamless pattern maker. Upload a PNG, JPG or SVG motif and get a seamless repeat tile in seconds: grid, half drop, brick, mirror, diagonal, scatter, toss and more. Download PNG up to 6000 px or vector SVG. Runs in your browser, no sign-up.", "applicationCategory": "DesignApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Seamless repeat tiles from your own motifs", "Layouts: grid, half drop, brick, mirror, diagonal, columns, diamond, scatter, toss, turn, two-way, stripes, panels", "Built-in geometric shapes and stripes", "Up to 4 pattern layers with 2 motifs each", "Removes plain white backgrounds from PNG and JPG motifs", "Drag any motif to move it, the repeat updates live", "SVG layer on/off", "Blend motifs into a coloured background", "Download PNG 2000, 4000 or 6000 px or vector SVG", "Private: files never leave your browser"], "image": "https://seamly.cc/og.png", "screenshot": "https://seamly.cc/og.png"}</script>
 <style>
   @font-face { font-family: "SL Figtree"; src: url(fonts/figtree-latin-500-normal.woff2) format("woff2"); font-weight: 500; font-display: swap; }
   @font-face { font-family: "SL Figtree"; src: url(fonts/figtree-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
@@ -158,6 +158,14 @@
   .zoom { position: absolute; right: 14px; bottom: 14px; background: #fff; border: var(--line); border-radius: 9px;
           padding: 5px 12px; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 700; box-shadow: var(--drop); }
   .zoom input { width: 110px; }
+  .live { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .stage:not(.empty) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .stage.grab { cursor: grab; }
+  .stage.moving { cursor: grabbing; }
+  .tip { position: absolute; left: 14px; bottom: 14px; background: #fff; border: var(--line); border-radius: 9px; padding: 5px 12px;
+         font-size: 14px; font-weight: 700; box-shadow: var(--drop); pointer-events: none; }
+  .stage.empty .tip, .tip .touch { display: none; }
+  @media (hover: none) { .tip .touch { display: inline; } .tip .mouse { display: none; } }
   .stage.empty .zoom { display: none; }
 
   /* Start screen. --u is one pixel of the 846 x 617 mockup, so flowers, headline and gallery keep its proportions on any screen. */
@@ -199,6 +207,7 @@
     .app { flex-direction: column; padding: 12px; gap: 14px; }
     aside { width: auto; overflow: visible; padding: 0 3px 3px 0; }
     .stage { order: -1; flex: none; height: max(480px, 64vh); }
+    .tip { bottom: auto; top: 14px; }
     .hero { --u: calc(100cqw / 480); }
     .a-left, .a-leaf { display: none; }
     .a-right { width: 62%; clip-path: polygon(0 0, 100% 0, 100% 100%, 74.5% 100%, 74.5% 62%, 0 62%); }
@@ -277,10 +286,12 @@
         <button data-s="daisies" title="Try the daisies" aria-label="Try the daisies"><img src="art/daisies.webp" alt=""></button>
       </div>
     </div>
+    <canvas class="live" id="live" hidden></canvas>
+    <div class="tip" id="tip"><span class="mouse">Drag a motif to move it</span><span class="touch">Hold a motif, then move it</span></div>
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55" aria-label="Zoom"></div>
   </div>
 </div>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v22 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v23 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -289,7 +300,7 @@ const MAX_MOTIFS = 2;
 /* Pattern layers: each layer has its own motifs (at most 2), layout, size, repeats and seed; they are
    drawn bottom to top into one tile over one background. S.motifs, S.layout ... are the current layer's. */
 const MAX_LAYERS = 4;
-const newLayer = (first) => ({ motifs: [], layout: 'scatter', seed: 1, open: null,
+const newLayer = (first) => ({ motifs: [], layout: 'scatter', seed: 1, open: null, own: null,
                                size: first ? 75 : 45, count: first ? 3 : 4 });
 const S = {
   layers: [newLayer(true)], cur: 0,
@@ -475,9 +486,26 @@ function scatter(n, count, size, seed, toss) {
   return out;
 }
 
-function placements(layer = S.L) {
-  const list = LAYOUTS[layer.layout].make(Math.max(1, layer.motifs.length), layer.count, layer.size / 100,
-                                          layer.seed, layer.motifs);
+/* Places changed by hand. The first drag in a layer keeps the layout's places as the layer's own list
+   (layer.own = { id, key, size, list }), with the dragged motif moved. Size still scales the motifs where
+   they stand; another layout, Repeats, Shuffle or number of motifs has another key, so the layout's
+   places are used again. A drag makes a new `own` and never changes the old one: Undo steps share it.
+   Stripes always come from the layout. */
+const ownKey = l => [l.layout, l.count, l.seed, l.motifs.length].join();
+function places(layer) {
+  const { own, motifs } = layer;
+  const list = LAYOUTS[layer.layout].make(Math.max(1, motifs.length), layer.count, layer.size / 100, layer.seed, motifs);
+  if (!own || own.key !== ownKey(layer)) return list;
+  const isPanel = p => motifs[p.m].band.panel, bands = list.filter(p => p.w);
+  const out = [...bands.filter(isPanel), ...own.list.map(p => ({ ...p, s: p.s * layer.size / own.size })),
+               ...bands.filter(p => !isPanel(p))];
+  out.zy = list.zy;
+  return out;
+}
+
+function placements(layer = S.L, from = places(layer)) {
+  const list = from.map(p => ({ ...p, src: p }));
+  list.zy = from.zy;
   // a shape's own size: the places stay, only the shape shrinks or grows (stripes: done in panels)
   for (const p of list) {
     const m = layer.motifs[p.m];
@@ -488,16 +516,17 @@ function placements(layer = S.L) {
   return list;
 }
 const filled = () => S.layers.filter(l => l.motifs.length);
-function drawAll(ctx, px) {             // every layer, bottom first, over the background
+function drawAll(ctx, px, quick) {      // every layer, bottom first, over the background
   drawTile(ctx, px, [], [], background());
-  for (const l of filled()) drawTile(ctx, px, placements(l), l.motifs, null, false);
+  for (const l of filled()) drawTile(ctx, px, placements(l), l.motifs, null, false, quick);
 }
 
 /* ---------- drawing ---------- */
 function fit(m, s) { return m.w >= m.h ? [s, s * m.h / m.w] : [s * m.w / m.h, s]; }
 
-// Every copy that shows in the tile, the wrap-around ones included. list.zy (Diagonal, Columns):
-// copies drawn in order of height, the lower one on top, so heads lie over the stems above.
+// Every copy that shows in the tile, the wrap-around ones included. Motifs moved by hand (p.top) lie
+// over the others, the last moved on top. list.zy (Diagonal, Columns): copies drawn in order of
+// height, the lower one on top, so heads lie over the stems above.
 function copies(list, motifs) {
   const out = [];
   for (const p of list) {
@@ -509,22 +538,34 @@ function copies(list, motifs) {
       out.push({ p, m, w, h, x, y });
     }
   }
-  if (list.zy) out.sort((a, b) => a.y - b.y);
-  return out;
+  return out.sort((a, b) => (a.p.top || 0) - (b.p.top || 0) || (list.zy ? a.y - b.y : 0));
 }
 
-function drawTile(ctx, px, list, motifs, bg, clear = true) {
+function drawTile(ctx, px, list, motifs, bg, clear = true, quick = false) {
   const k = px / T;
   if (clear) ctx.clearRect(0, 0, px, px);
   if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, px, px); }
-  for (const { p, m, w, h, x, y } of copies(list, motifs)) {
-    ctx.save();
-    ctx.translate(x * k, y * k);
-    if (p.rot) ctx.rotate(p.rot * Math.PI / 180);
-    ctx.scale(p.fx ? -1 : 1, p.fy ? -1 : 1);
-    ctx.drawImage(m.blendable === false ? m.img : blended(m), -w * k / 2, -h * k / 2, w * k, h * k);
-    ctx.restore();
+  for (const c of copies(list, motifs)) drawCopy(ctx, k, c, quick);
+}
+// Quick drawing, for the screen only: an SVG motif is turned into a bitmap once, not once per copy.
+function bitmapOf(m, size) {
+  const want = Math.ceil(size * 1.5 / 64) * 64;
+  if (m.bitImg !== m.img || m.bitSize < want || m.bitSize > want * 2) {
+    const [w, h] = fit(m, want), cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w)); cv.height = Math.max(1, Math.round(h));
+    cv.getContext('2d').drawImage(m.img, 0, 0, cv.width, cv.height);
+    m.bit = cv; m.bitImg = m.img; m.bitSize = want;
   }
+  return m.bit;
+}
+function drawCopy(ctx, k, { p, m, w, h, x, y }, quick) {
+  const pic = m.blendable === false || !blendStrength() ? m.img : blended(m);
+  ctx.save();
+  ctx.translate(x * k, y * k);
+  if (p.rot) ctx.rotate(p.rot * Math.PI / 180);
+  ctx.scale(p.fx ? -1 : 1, p.fy ? -1 : 1);
+  ctx.drawImage(quick && pic === m.img && m.kind === 'svg' && !m.band ? bitmapOf(m, Math.max(w, h) * k) : pic, -w * k / 2, -h * k / 2, w * k, h * k);
+  ctx.restore();
 }
 
 /* Blend: the motif's paper white and pale washes turn see-through, so a coloured background shows
@@ -556,9 +597,11 @@ function blended(m) {
 }
 
 let picking = false;            // the shape palette is open
-let previewUrl = null, timer = 0;
+const CHECKER = 'repeating-conic-gradient(#eee 0 25%, #fff 0 50%)';
+let previewUrl = null, timer = 0, drawn = 0;
 function render() {
-  const stage = $('stage'), has = filled().length > 0;
+  const stage = $('stage'), has = filled().length > 0, turn = ++drawn;
+  scene = null;
   showTabs();
   stage.classList.toggle('empty', !has);
   document.body.classList.toggle('has', has);
@@ -568,22 +611,26 @@ function render() {
   $('shuffle').style.display = LAYOUTS[S.layout].random ? '' : 'none';
   showFlips();
   drawIcons();
-  if (!has) { stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
+  if (!has) { $('live').hidden = true; stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
   const cv = document.createElement('canvas'); cv.width = cv.height = 1200;
-  drawAll(cv.getContext('2d'), 1200);
-  cv.toBlob(b => {
+  drawAll(cv.getContext('2d'), 1200, true);
+  cv.toBlob(async b => {
+    const url = URL.createObjectURL(b);
+    await loadImage(url);                     // shown only when ready, so nothing blinks after a drag
+    if (turn !== drawn) return URL.revokeObjectURL(url);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = URL.createObjectURL(b);
-    stage.style.backgroundImage = `url(${previewUrl})`;
+    previewUrl = url;
+    stage.style.backgroundImage = `url(${url})` + (background() ? '' : ', ' + CHECKER);
     stage.style.backgroundColor = background() ? '' : '#fff';
-    if (!background()) stage.style.backgroundImage += ', repeating-conic-gradient(#eee 0 25%, #fff 0 50%)';
     zoom();
+    requestAnimationFrame(() => { if (!drag || !drag.on) $('live').hidden = true; });
   });
 }
 function later() { clearTimeout(timer); timer = setTimeout(render, 30); }
 function background() { return $('clear').checked ? null : $('bg').value; }
+const tilePx = () => Math.max(60, $('stage').clientWidth * $('zoom').value / 100);
 function zoom() {
-  const px = Math.max(60, $('stage').clientWidth * $('zoom').value / 100);
+  const px = tilePx();
   $('stage').style.backgroundSize = `${px}px ${px}px` + (background() ? '' : ', 20px 20px');
 }
 
@@ -1093,6 +1140,7 @@ $('layouts').innerHTML = Object.entries(LAYOUTS).map(([id, L]) =>
 $('more').onclick = () => { moreLayouts = !moreLayouts; drawIcons(); };
 $('layouts').onclick = e => { const b = e.target.closest('.lay'); if (!b) return;
   if (b.dataset.id === 'panels') toPanels(S.L); else S.layout = b.dataset.id;
+  S.L.own = null;               // also a way back to the tidy layout
   render(); };
 $('clear').oninput = $('blend').oninput = later;
 $('bg').oninput = () => { showBg(); later(); };
@@ -1149,13 +1197,141 @@ $('zoom').oninput = zoom;
 window.onresize = zoom;
 $('shuffle').onclick = () => { S.seed++; render(); };
 
+/* ---------- moving motifs by hand ----------
+   A drag moves one motif of the tile, and with it all its repeats. While it lasts, the pattern is shown
+   on the canvas #live: everything under the motif and everything over it are drawn once, when the drag
+   starts, the motif itself is one small picture, so a frame costs the same with any number of motifs.
+   Mouse: press and move. Touch: hold first, because a quick swipe scrolls the page. */
+const HOLD = 220, live = $('live');
+let drag = null, scene = null, frame = 0, ownId = 0;
+const wrap = v => (v % T + T) % T;
+function getScene() {           // what is where now; render() drops it
+  return scene = scene || filled().map(layer => {
+    const from = places(layer), list = placements(layer, from);
+    return { layer, from, list, copies: copies(list, layer.motifs) };
+  });
+}
+function alphaAt(m, u, v) {     // how opaque the motif is at u, v (0..1)
+  if (m.hitImg !== m.img) {
+    const k = 128 / Math.max(m.w, m.h), cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(m.w * k)); cv.height = Math.max(1, Math.round(m.h * k));
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(m.img, 0, 0, cv.width, cv.height);
+    m.hit = g.getImageData(0, 0, cv.width, cv.height); m.hitImg = m.img;
+  }
+  const { width: W, height: H, data } = m.hit;
+  return data[(Math.min(H - 1, Math.floor(v * H)) * W + Math.min(W - 1, Math.floor(u * W))) * 4 + 3];
+}
+// The motif under the pointer: the top one with paint there, else the nearest one whose box is there.
+function motifAt(e) {
+  const box = stage.getBoundingClientRect(), k = T / tilePx();
+  const x = wrap((e.clientX - box.left - stage.clientLeft) * k), y = wrap((e.clientY - box.top - stage.clientTop) * k);
+  let near = null, best = Infinity;
+  for (const part of [...getScene()].reverse()) for (const c of [...part.copies].reverse()) {
+    if (c.p.w) continue;        // a stripe
+    const a = -(c.p.rot || 0) * Math.PI / 180, dx = x - c.x, dy = y - c.y;
+    const u = (dx * Math.cos(a) - dy * Math.sin(a)) * (c.p.fx ? -1 : 1) / c.w + .5;
+    const v = (dx * Math.sin(a) + dy * Math.cos(a)) * (c.p.fy ? -1 : 1) / c.h + .5;
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+    if (alphaAt(c.m, u, v) > 40) return { part, copy: c };
+    if (Math.hypot(dx, dy) < best) { best = Math.hypot(dx, dy); near = { part, copy: c }; }
+  }
+  return near;
+}
+function startDrag() {
+  const { part, copy } = drag, dpr = Math.min(2, window.devicePixelRatio || 1);
+  live.width = Math.round(stage.clientWidth * dpr); live.height = Math.round(stage.clientHeight * dpr);
+  const px = Math.min(1200, Math.round(tilePx() * dpr)), k = px / T, parts = getScene(), at = parts.indexOf(part);
+  const sheet = (w = px) => { const cv = document.createElement('canvas'); cv.width = cv.height = w; return cv; };
+  const under = sheet(), over = sheet(), tile = sheet(), half = Math.ceil(Math.hypot(copy.w, copy.h) * k / 2) + 1, one = sheet(half * 2);
+  drawTile(under.getContext('2d'), px, [], [], background());
+  parts.forEach((q, i) => q.copies.forEach(c => { if (c.p !== copy.p) drawCopy((i > at ? over : under).getContext('2d'), k, c, true); }));
+  const g = one.getContext('2d');
+  g.translate(half, half);
+  drawCopy(g, k, { ...copy, x: 0, y: 0 }, true);
+  Object.assign(drag, { on: true, k, dpr, under, over: at < parts.length - 1 && over, tile, one, half });
+  live.style.background = background() ? '' : `${CHECKER} 0 0 / 20px 20px`;
+  stage.classList.add('moving');
+  drawDrag();
+  live.hidden = false;
+}
+function drawDrag() {
+  frame = 0;
+  if (!drag || !drag.on) return;
+  const { copy, k, dpr, under, over, tile, one, half } = drag, px = tile.width, g = tile.getContext('2d');
+  g.clearRect(0, 0, px, px);
+  g.drawImage(under, 0, 0);
+  for (const { x, y } of copies([{ ...copy.p, x: drag.x, y: drag.y }], { [copy.p.m]: copy.m })) {
+    g.drawImage(one, x * k - half, y * k - half);
+    g.save();                   // a thin frame shows what is held
+    g.translate(x * k, y * k); g.rotate((copy.p.rot || 0) * Math.PI / 180);
+    g.strokeStyle = '#F9618F'; g.lineWidth = 2 * px / tilePx(); g.setLineDash([g.lineWidth * 3, g.lineWidth * 2]);
+    g.strokeRect(-copy.w * k / 2, -copy.h * k / 2, copy.w * k, copy.h * k);
+    g.restore();
+  }
+  if (over) g.drawImage(over, 0, 0);
+  const ctx = live.getContext('2d'), step = tilePx() * dpr;
+  ctx.clearRect(0, 0, live.width, live.height);
+  for (let j = 0; j * step < live.height; j++) for (let i = 0; i * step < live.width; i++) {
+    const x = Math.round(i * step), y = Math.round(j * step);       // whole pixels: no hairlines between tiles
+    ctx.drawImage(tile, x, y, Math.round((i + 1) * step) - x, Math.round((j + 1) * step) - y);
+  }
+}
+function endDrag(keep) {
+  if (!drag) return;
+  const { on, part, copy, x, y, moved } = drag, { layer, from } = part;
+  clearTimeout(drag.hold);
+  drag = null;
+  if (!on) return;
+  stage.classList.remove('moving');
+  if (!keep || !moved || !S.layers.includes(layer)) { live.hidden = true; return; }
+  const top = Math.max(0, ...from.map(p => p.top || 0)) + 1;
+  layer.own = { id: ++ownId, key: ownKey(layer), size: layer.size,
+                list: from.filter(p => !p.w).map(p => p === copy.p.src ? { ...p, x: wrap(x), y: wrap(y), top } : p) };
+  $('tip').hidden = true;
+  render();
+  keepStep();                   // every drag is a step of its own
+}
+stage.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button || e.target.closest('.zoom') || !filled().length) return;
+  endDrag(false);
+  const found = motifAt(e);
+  if (!found) return;
+  const { x, y } = found.copy;
+  drag = { ...found, id: e.pointerId, x0: e.clientX, y0: e.clientY, x, y, moved: false, touch: e.pointerType !== 'mouse' };
+  if (drag.touch) drag.hold = setTimeout(startDrag, HOLD);
+  else e.preventDefault();
+});
+stage.addEventListener('pointermove', e => {
+  if (!drag) {
+    if (e.pointerType === 'mouse') stage.classList.toggle('grab', !e.target.closest('.zoom') && filled().length > 0 && !!motifAt(e));
+    return;
+  }
+  if (e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.on) {
+    if (Math.hypot(dx, dy) < (drag.touch ? 8 : 3)) return;
+    if (drag.touch) return endDrag(false);        // a swipe
+    stage.setPointerCapture(e.pointerId);
+    startDrag();
+  }
+  if (Math.hypot(dx, dy) >= 3) drag.moved = true;
+  drag.x = wrap(drag.copy.x + dx * T / tilePx()); drag.y = wrap(drag.copy.y + dy * T / tilePx());
+  if (!frame) frame = requestAnimationFrame(drawDrag);
+});
+stage.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) endDrag(true); });
+stage.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) endDrag(false); });
+stage.addEventListener('touchmove', e => { if (drag && drag.on) e.preventDefault(); }, { passive: false });
+stage.addEventListener('contextmenu', e => { if (drag && drag.touch) e.preventDefault(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(false); });
+
 /* ---------- undo and redo ----------
    render() runs after every change and calls remember(). A step is a copy of all the settings with
    shallow copies of the motifs (their pictures are shared, not copied). Quick changes in a row, like
    dragging a slider, make one step. Switching layer tabs is not a step. */
 const MAX_STEPS = 60, past = [], future = [];
 let now = null, stepTimer = 0;
-const NOT_KEPT = ['turn', 'busy', 'failed'];       // of a motif: work in progress, not a setting
+const NOT_KEPT = ['turn', 'busy', 'failed', 'hit', 'hitImg', 'bit', 'bitImg', 'bitSize'];       // of a motif: work in progress, not a setting
 function snapshot() {
   return { cur: S.cur, bg: $('bg').value, clear: $('clear').checked, blend: $('blend').value,
     layers: S.layers.map(l => ({ ...l, open: null, motifs: l.motifs.map(m => {
@@ -1167,7 +1343,7 @@ function snapshot() {
 }
 const motifIds = new WeakMap(); let motifCount = 0;
 const motifId = m => { if (!motifIds.has(m)) motifIds.set(m, ++motifCount); return motifIds.get(m); };
-const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.layers.map(l => [l.layout, l.seed, l.size, l.count,
+const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.own && l.own.id,
   l.motifs.map(({ m, copy }) => [motifId(m), copy.url, copy.flip || '', copy.scale])])]);
 function remember() {
   if (!now) now = snapshot();
@@ -1187,6 +1363,7 @@ function keepStep() {
 }
 function showSteps() { $('undo').disabled = !past.length && looks(snapshot()) === looks(now); $('redo').disabled = !future.length; }
 function step(from, to) {
+  endDrag(false);
   keepStep();
   if (!from.length) return;
   to.push(now);
