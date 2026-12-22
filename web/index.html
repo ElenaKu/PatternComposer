@@ -91,6 +91,7 @@
   .shapes button { aspect-ratio: 1; min-width: 0; padding: 4px; background: #fff; border: var(--line2); border-radius: 8px; cursor: pointer; }
   .shapes button:hover { box-shadow: 2px 2px 0 var(--ink); }
   .shapes img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .layers .own select { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 10px; }
   .layers .own input { flex: 1; min-width: 0; }
   .cols { display: flex; gap: 6px; padding: 2px 0 4px; }
   .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -186,7 +187,7 @@
     <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55"></div>
   </div>
 </div>
-<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v19 (22 Dec)</footer>
+<footer>Everything runs in your browser: your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v20 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -210,37 +211,41 @@ const S = {
 function rng(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 }
+/* `a` of a placement: 0 or 1 by turns down each column (along each row in Stripes), for motifs whose
+   Flip is "every other". It must close up across the tile edge, so those layouts get even counts. */
+const turns = (n, r, k) => (n > 1 ? r : r + k) % 2;
+const flipsByTurns = ms => (ms || []).some(m => m.flip === 'alt');
 function even(n) { return n % 2 ? n + 1 : n; }
 
 const LAYOUTS = {
-  grid: { name: 'Grid', make(n, count, size) {
-    const out = [], c = T / count;
+  grid: { name: 'Grid', make(n, count, size, seed, ms) {
+    const out = [], c = T / (count = flipsByTurns(ms) ? even(count) : count);
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
-      out.push({ m: (r + k) % n, x: (k + .5) * c, y: (r + .5) * c, s: c * size });
+      out.push({ m: (r + k) % n, a: turns(n, r, k), x: (k + .5) * c, y: (r + .5) * c, s: c * size });
     return out; } },
   halfdrop: { name: 'Half drop', make(n, count, size) {
     const out = [], c = T / (count = even(count));
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
-      out.push({ m: (r + k) % n, x: (k + .5) * c, y: (r + .5 + (k % 2) / 2) * c, s: c * size });
+      out.push({ m: (r + k) % n, a: turns(n, r, k), x: (k + .5) * c, y: (r + .5 + (k % 2) / 2) * c, s: c * size });
     return out; } },
   brick: { name: 'Brick', make(n, count, size) {
     const out = [], c = T / (count = even(count));
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
-      out.push({ m: (r + k) % n, x: (k + .5 + (r % 2) / 2) * c, y: (r + .5) * c, s: c * size });
+      out.push({ m: (r + k) % n, a: turns(n, r, k), x: (k + .5 + (r % 2) / 2) * c, y: (r + .5) * c, s: c * size });
     return out; } },
   mirror: { name: 'Mirror', make(n, count, size) {
     const out = [], c = T / (count = even(count));
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
-      out.push({ m: (Math.floor(r / 2) + Math.floor(k / 2)) % n, x: (k + .5) * c, y: (r + .5) * c,
+      out.push({ m: (Math.floor(r / 2) + Math.floor(k / 2)) % n, a: r % 2, x: (k + .5) * c, y: (r + .5) * c,
                  s: c * size, fx: k % 2 === 1, fy: r % 2 === 1 });
     return out; } },
   diagonal: { name: 'Diagonal', make: (n, count, size, seed, ms) => diagonal(ms, count, size, false) },
   columns: { name: 'Columns', make: (n, count, size, seed, ms) => diagonal(ms, count, size, true) },
-  diamond: { name: 'Diamond', make(n, count, size) {
-    const out = [], c = T / count;
+  diamond: { name: 'Diamond', make(n, count, size, seed, ms) {
+    const out = [], c = T / (count = flipsByTurns(ms) ? even(count) : count);
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++) {
-      out.push({ m: 0, x: (k + .5) * c, y: (r + .5) * c, s: c * size * .8 });
-      out.push({ m: n > 1 ? 1 + (r + k) % (n - 1) : 0, x: k * c, y: r * c, s: c * size * .45 });
+      out.push({ m: 0, a: (r + k) % 2, x: (k + .5) * c, y: (r + .5) * c, s: c * size * .8 });
+      out.push({ m: n > 1 ? 1 + (r + k) % (n - 1) : 0, a: (r + k) % 2, x: k * c, y: r * c, s: c * size * .45 });
     }
     return out; } },
   scatter: { name: 'Scatter', random: true, make(n, count, size, seed) { return scatter(n, count, size, seed, false); } },
@@ -248,7 +253,7 @@ const LAYOUTS = {
   rotate: { name: 'Turn', make(n, count, size) {
     const out = [], c = T / (count = even(count));
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
-      out.push({ m: (Math.floor(r / 2) + Math.floor(k / 2)) % n, x: (k + .5) * c, y: (r + .5) * c,
+      out.push({ m: (Math.floor(r / 2) + Math.floor(k / 2)) % n, a: r % 2, x: (k + .5) * c, y: (r + .5) * c,
                  s: c * size, rot: [0, 90, 270, 180][(r % 2) * 2 + (k % 2)] });
     return out; } },
   // Two-way: straight rows, every other motif of every other row upside down (a half turn), the rest
@@ -256,13 +261,14 @@ const LAYOUTS = {
   twoway: { name: 'Two-way', make(n, count, size) {
     const out = [], c = T / (count = even(count));
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
-      out.push({ m: k % n, x: (k + .5) * c, y: (r + .5) * c, s: c * size,
+      out.push({ m: k % n, a: (r + k) % 2, x: (k + .5) * c, y: (r + .5) * c, s: c * size,
                  rot: r % 2 === 0 && k % 2 === 1 ? 180 : 0 });
     return out; } },
-  stripes: { name: 'Stripes', make(n, count, size) {
-    const out = [], c = T / count, per = Math.max(2, Math.round(count * 1.5)), w = T / per;
+  stripes: { name: 'Stripes', make(n, count, size, seed, ms) {
+    const want = Math.max(2, Math.round(count * 1.5)), per = flipsByTurns(ms) ? even(want) : want;
+    const out = [], c = T / count, w = T / per;
     for (let r = 0; r < count; r++) for (let k = 0; k < per; k++)
-      out.push({ m: r % n, x: (k + .5 + (r % 2) / 2) * w, y: (r + .5) * c, s: Math.min(w * 1.1, c) * size });
+      out.push({ m: r % n, a: k % 2, x: (k + .5 + (r % 2) / 2) * w, y: (r + .5) * c, s: Math.min(w * 1.1, c) * size });
     return out; } },
   panels: { name: 'Panels', make: (n, count, size, seed, ms) => panels(ms, count, size) },
 };
@@ -283,8 +289,9 @@ function panels(ms, count, size) {
   };
   const column = (i, x, room) => {
     const m = ms[i], w = Math.min(room, room * 1.6 * m.w / m.h) * .92 * z, h = w * m.h / m.w;
-    const rows = Math.max(1, Math.round(T / (h * 1.08))), fits = Math.min(1, T / rows / h);
-    for (let r = 0; r < rows; r++) out.push({ m: i, x, y: (r + .5) * T / rows, s: Math.max(w, h) * fits });
+    const fit = Math.max(1, Math.round(T / (h * 1.08))), rows = m.flip === 'alt' ? even(fit) : fit;
+    const fits = Math.min(1, T / rows / h);
+    for (let r = 0; r < rows; r++) out.push({ m: i, a: r % 2, x, y: (r + .5) * T / rows, s: Math.max(w, h) * fits });
   };
   for (let c = 0; c < count; c++) {
     const mid = (c + .5) * P;
@@ -329,16 +336,17 @@ function diagonal(ms, count, size, chains) {
   if (chains) { drop = .5; ky = .92 / Math.sqrt(tight); }
   const longest = 1 / (kx * wn * count);
   const nt = 1 / (kx * wn * longest), mt = 1 / (ky * hn * longest);
+  const round = flipsByTurns(ms) ? 2 * k : k;      // a column holds whole rounds of motifs, flipped ones included
   const turn = (n, m, j) => {
+    if (m % round) return null;
     if (chains && (n % 2 || j * 2 !== n)) return null;
     if (k === 1) return 1;
-    if (m % k) return null;
     for (const a of [...Array(k - 1).keys()].map(i => i + 1).concat([0])) if (((n * a - j) % k + k) % k === 0) return a;
     return null;
   };
   let best = null;
   for (let n = 2; n < Math.ceil(nt) + 4 * Math.max(2, k); n++)
-    for (let m = 2; m < Math.ceil(mt) + 4 * Math.max(2, k); m++) {
+    for (let m = 2; m < Math.ceil(mt) + 4 * Math.max(2, round); m++) {
       const j = Math.max(1, Math.min(n - 1, Math.round(drop * n))), a = turn(n, m, j);
       if (a === null) continue;
       const s = Math.min(Math.sqrt((1 / n) / (kx * wn) * (1 / m) / (ky * hn)), .9);
@@ -349,7 +357,7 @@ function diagonal(ms, count, size, chains) {
     }
   const { n, m, j, a, s } = best, out = [];
   for (let c = 0; c < n; c++) for (let r = 0; r < m; r++)
-    out.push({ m: (r + a * c) % k, x: (c + .5) / n * T, y: (((r + .5 + c * j / n) / m) % 1) * T,
+    out.push({ m: (r + a * c) % k, a: Math.floor((r + a * c) % m / k) % 2, x: (c + .5) / n * T, y: (((r + .5 + c * j / n) / m) % 1) * T,
                s: s * T, fx: chains && c % 2 === 1 });
   out.zy = true;
   return out;
@@ -378,7 +386,12 @@ function placements(layer = S.L) {
   const list = LAYOUTS[layer.layout].make(Math.max(1, layer.motifs.length), layer.count, layer.size / 100,
                                           layer.seed, layer.motifs);
   // a shape's own size: the places stay, only the shape shrinks or grows (stripes: done in panels)
-  for (const p of list) if (!p.w && layer.motifs[p.m]) p.s *= layer.motifs[p.m].scale || 1;
+  for (const p of list) {
+    const m = layer.motifs[p.m];
+    if (!m) continue;
+    if (!p.w) p.s *= m.scale || 1;
+    if (m.flip === 'all' || m.flip === 'alt' && p.a) p.fx = !p.fx;
+  }
   return list;
 }
 const filled = () => S.layers.filter(l => l.motifs.length);
@@ -458,6 +471,7 @@ function render() {
   $('hello').style.display = has ? 'none' : '';
   $('png').disabled = $('svg').disabled = !has;
   $('shuffle').style.display = LAYOUTS[S.layout].random ? '' : 'none';
+  if ($('fliprow')) $('fliprow').style.display = LAYOUTS[S.layout].random ? 'none' : '';
   drawIcons();
   if (!has) { stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
   const cv = document.createElement('canvas'); cv.width = cv.height = 1200;
@@ -851,11 +865,15 @@ $('shapes').innerHTML = Object.entries(SHAPES).map(([id, s]) =>
 $('shapes').onclick = e => { const b = e.target.closest('button'); if (b) addShape(b.dataset.shape); };
 
 const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+// Scatter and Toss already flip copies at random, so there Flip is hidden (render does it on a layout change).
+const FLIPS = { '': 'None', alt: 'Every other', all: 'All' };
+const flipRow = m => `<label class="own" id="fliprow"${LAYOUTS[S.layout].random ? ' style="display:none"' : ''}>Flip <select id="flip">`
+  + Object.entries(FLIPS).map(([v, n]) => `<option value="${v}"${(m.flip || '') === v ? ' selected' : ''}>${n}</option>`).join('') + '</select></label>';
 function showMotifs() {
   if (!S.motifs.includes(S.open)) S.open = null;
   const cards = S.motifs.map((m, i) =>
-    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.layers && m.layers.length > 1 ? ': click for layers' : m.opaque ? ': click to remove the background' : m.shape ? ': click for colours and size' : ''}">` +
-    `<img src="${m.url}" alt="">${m.layers && m.layers.length > 1 ? '<i>≡</i>' : m.opaque ? '<i>✂</i>' : ''}<button data-i="${i}" aria-label="Remove">×</button></div>`);
+    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.shape ? ': click for colours and size' : m.opaque ? ': click to flip or remove the background' : m.layers && m.layers.length > 1 ? ': click for flip and layers' : ': click to flip'}">` +
+    `<img src="${m.url}" alt=""><i>${m.opaque ? '✂' : '≡'}</i><button data-i="${i}" aria-label="Remove">×</button></div>`);
   $('motifs').innerHTML = cards.join(S.motifs.length === 2 ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
     + (S.motifs.length < MAX_MOTIFS ? '<div class="adds"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>'
       + `<button class="add${picking ? ' on' : ''}" id="addshape" title="Add a geometric shape or stripe" aria-expanded="${picking}">◆ Shape</button></div>` : '');
@@ -868,10 +886,10 @@ function showMotifs() {
       `<input type="color" data-c="${i}" value="${c}" aria-label="Colour ${i + 1}">`).join('') + '</span>'
       + `<label class="own">${m.band ? 'Width' : 'Size'} <input type="range" id="own" min="10" max="200" step="5" value="${Math.round(m.scale * 100)}"></label>`;
   } else if (m && m.opaque) {
-    box.innerHTML = `<b>${escHtml(m.name)}</b>` + (m.busy ? `<button disabled>${m.busy}</button>`
+    box.innerHTML = `<b>${escHtml(m.name)}</b>` + flipRow(m) + (m.busy ? `<button disabled>${m.busy}</button>`
       : m.before ? '<button data-cut="undo">↶ Undo</button>' : '<button data-cut="go">✂ Remove background</button>')
       + (m.failed ? '<span>Could not remove the background of this picture.</span>' : '');
-  } else if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + m.layers.map((n, i) =>
+  } else if (m) box.innerHTML = `<b>${escHtml(m.name)}</b>` + flipRow(m) + (m.layers && m.layers.length > 1 ? m.layers : []).map((n, i) =>
     `<label><input type="checkbox" data-l="${i}"${m.hidden.includes(i) ? '' : ' checked'}> ${escHtml(n)}</label>`).join('');
 }
 
@@ -882,7 +900,7 @@ $('motifs').onclick = e => {
   const i = e.target.dataset.i;
   if (i !== undefined) { S.motifs.splice(+i, 1); showMotifs(); render(); return; }
   const card = e.target.closest('[data-open]'), m = card && S.motifs[card.dataset.open];
-  if (m && (m.shape || m.opaque || m.layers && m.layers.length > 1)) { S.open = S.open === m ? null : m; showMotifs(); }
+  if (m) { S.open = S.open === m ? null : m; showMotifs(); }
 };
 $('layers').onclick = e => {
   const cut = e.target.dataset.cut;
@@ -892,6 +910,7 @@ $('layers').onclick = e => {
 // only the newest picture is kept when two redraws overlap.
 $('layers').oninput = async e => {
   const m = S.open, i = e.target.dataset.c;
+  if (e.target.id === 'flip') { m.flip = e.target.value; return later(); }
   if (e.target.id === 'own') { m.scale = e.target.value / 100; return later(); }
   if (i === undefined) return;
   m.colors[i] = e.target.value;
