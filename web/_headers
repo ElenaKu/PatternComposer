@@ -1,0 +1,8 @@
+# Cross-origin isolation lets the background removal use several CPU cores.
+# With it the pages can only load files from seamly.cc itself.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+
+/cutout/v1/*
+  Cache-Control: public, max-age=31536000, immutable
