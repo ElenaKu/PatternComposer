@@ -144,13 +144,13 @@
   input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
   input[type=color]::-webkit-color-swatch { border: 0; border-radius: 0; }
   input[type=color]::-moz-color-swatch { border: 0; border-radius: 0; }
-  input[type=range] { -webkit-appearance: none; appearance: none; height: 20px; margin: 0; background: none; cursor: pointer; --v: .5; }
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 20px; margin: 0; background: none; cursor: pointer; --v: .5; --th: 18px; }
   input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
-    background: linear-gradient(var(--brand), var(--brand)) 0 0 / calc(9px + var(--v) * (100% - 18px)) 100% no-repeat #8E7F96; }
+    background: linear-gradient(var(--brand), var(--brand)) 0 0 / calc(var(--th) / 2 + var(--v) * (100% - var(--th))) 100% no-repeat #8E7F96; }
   input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: #8E7F96; }
   input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--brand); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #FFFAF7; border: 2px solid var(--ink); }
-  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #FFFAF7; border: 2px solid var(--ink); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--th); height: var(--th); margin-top: calc(3px - var(--th) / 2); border-radius: 50%; background: #FFFAF7; border: 2px solid var(--ink); }
+  input[type=range]::-moz-range-thumb { width: calc(var(--th) - 4px); height: calc(var(--th) - 4px); border-radius: 50%; background: #FFFAF7; border: 2px solid var(--ink); }
 
   .stage { flex: 1; min-width: 0; border-radius: 16px; position: relative; overflow: hidden; background-color: #fff; border: var(--line); container-type: size; }
   .stage.empty { background: var(--cream); }
@@ -158,6 +158,8 @@
   .zoom { position: absolute; right: 14px; bottom: 14px; background: #fff; border: var(--line); border-radius: 9px;
           padding: 5px 12px; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 700; box-shadow: var(--drop); }
   .zoom input { width: 110px; }
+  .zoom button { display: none; width: 46px; height: 44px; border: 0; padding: 0; background: none; font: 800 26px/1 var(--ui); cursor: pointer; touch-action: manipulation; }
+  .zoom button + button { border-left: var(--line); }
   .live { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .stage:not(.empty) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .stage.grab { cursor: grab; }
@@ -167,6 +169,13 @@
   .stage.empty .tip, .tip .touch { display: none; }
   @media (hover: none) { .tip .touch { display: inline; } .tip .mouse { display: none; } }
   .stage.empty .zoom { display: none; }
+  .stage:not(.empty) { touch-action: pan-y; }       /* one finger scrolls the page, two fingers zoom the pattern */
+  @media (hover: none) {        /* phones and tablets: big − and + instead of the small slider, larger knobs in Settings */
+    .zoom { padding: 0; gap: 0; }
+    .zoom span, .zoom input { display: none; }
+    .zoom button { display: block; }
+    input[type=range] { --th: 28px; height: 36px; }
+  }
 
   /* Start screen. --u is one pixel of the 846 x 617 mockup, so flowers, headline and gallery keep its proportions on any screen. */
   .hero { --u: min(100cqw / 846, 100cqh / 617); position: absolute; inset: 0; display: none; }
@@ -259,6 +268,7 @@
       <h2>Settings</h2>
       <label class="row"><span>Size</span><input type="range" id="size" min="30" max="130" value="75"><output id="sizeval"></output></label>
       <label class="row"><span>Repeats</span><input type="range" id="count" min="1" max="8" value="3"><output id="countval"></output></label>
+      <label class="row" title="Space between the motifs up and down, for all layers"><span>Row gap</span><input type="range" id="gap" min="-40" max="100" value="0"><output id="gapval"></output></label>
       <div class="row bgrow"><span>Background</span><input type="color" id="bg" value="#fff3ba" aria-label="Background colour">
         <input type="text" id="bghex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background colour code"></div>
       <label class="check only" title="No background: a transparent PNG or SVG"><input type="checkbox" id="clear"> Transparent background</label>
@@ -287,15 +297,19 @@
       </div>
     </div>
     <canvas class="live" id="live" hidden></canvas>
-    <div class="tip" id="tip"><span class="mouse">Drag a motif to move it</span><span class="touch">Hold a motif, then move it</span></div>
-    <div class="zoom">Zoom <input type="range" id="zoom" min="10" max="100" value="55" aria-label="Zoom"></div>
+    <div class="tip" id="tip"><span class="mouse">Drag a motif to move it</span><span class="touch">Hold a motif to move it, pinch to zoom</span></div>
+    <div class="zoom"><span>Zoom</span><input type="range" id="zoom" min="10" max="100" step="any" value="55" aria-label="Zoom"><button id="zoomout" aria-label="Zoom out">−</button><button id="zoomin" aria-label="Zoom in">+</button></div>
   </div>
 </div>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v23 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v24 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
-const T = 1000;               // tile side in pattern units
+const T = 1000;               // tile width in pattern units
+/* Row gap: the layouts fill a T×T square, then the tile gets taller or lower and the rows move apart or
+   together with it; the motifs keep their size. One tile for all layers, so one gap for all of them. */
+const stretch = () => 1 + $('gap').value / 100;
+const tileH = () => T * stretch();
 const MAX_MOTIFS = 2;
 /* Pattern layers: each layer has its own motifs (at most 2), layout, size, repeats and seed; they are
    drawn bottom to top into one tile over one background. S.motifs, S.layout ... are the current layer's. */
@@ -382,13 +396,13 @@ const LAYOUTS = {
    run along both borders between the columns. Columns stand at the same places in every pattern layer. */
 const WIDE = .56, EDGE = .12;         // shares of one repeat: the wide column, a border stripe
 function panels(ms, count, size) {
-  const P = T / count, z = size / .75, out = [];
+  const H = tileH(), P = T / count, z = size / .75, out = [];
   const plain = ms.map((m, i) => i).filter(i => !ms[i].band);
   const band = (i, x, w) => {
     const b = ms[i].band;
     w *= ms[i].scale || 1;
-    if (b.solid) return out.push({ m: i, x, y: T / 2, s: T, w, h: T });
-    const rows = Math.max(1, Math.round(T / (w * b.period / 100))), step = T / rows;
+    if (b.solid) return out.push({ m: i, x, y: H / 2, s: T, w, h: H });
+    const rows = Math.max(1, Math.round(H / (w * b.period / 100))), step = H / rows;
     for (let r = 0; r < rows; r++) out.push({ m: i, x, y: (r + .5) * step, s: step, w, h: step * BAND_OVER });
   };
   const column = (i, x, room) => {
@@ -510,7 +524,7 @@ function placements(layer = S.L, from = places(layer)) {
   for (const p of list) {
     const m = layer.motifs[p.m];
     if (!m) continue;
-    if (!p.w) p.s *= m.scale || 1;
+    if (!p.w) { p.s *= m.scale || 1; p.y *= stretch(); }     // stripes already fit the tile's height
     if (m.flip === 'all' || m.flip === 'alt' && p.a) p.fx = !p.fx;
   }
   return list;
@@ -528,24 +542,28 @@ function fit(m, s) { return m.w >= m.h ? [s, s * m.h / m.w] : [s * m.w / m.h, s]
 // over the others, the last moved on top. list.zy (Diagonal, Columns): copies drawn in order of
 // height, the lower one on top, so heads lie over the stems above.
 function copies(list, motifs) {
-  const out = [];
+  const out = [], H = tileH();
   for (const p of list) {
     const m = motifs[p.m], [w, h] = p.w ? [p.w, p.h] : fit(m, p.s), reach = Math.hypot(w, h) / 2;
-    for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) {
+    for (const ox of [-T, 0, T]) for (const oy of [-H, 0, H]) {
       const x = p.x + ox, y = p.y + oy;
-      if (x + reach < 0 || x - reach > T || y + reach < 0 || y - reach > T) continue;
-      if (p.w && (x + w / 2 <= 0 || x - w / 2 >= T || y + h / 2 <= 0 || y - h / 2 >= T)) continue;
+      if (x + reach < 0 || x - reach > T || y + reach < 0 || y - reach > H) continue;
+      if (p.w && (x + w / 2 <= 0 || x - w / 2 >= T || y + h / 2 <= 0 || y - h / 2 >= H)) continue;
       out.push({ p, m, w, h, x, y });
     }
   }
   return out.sort((a, b) => (a.p.top || 0) - (b.p.top || 0) || (list.zy ? a.y - b.y : 0));
 }
 
+const tilePy = px => Math.round(px * stretch());        // height of a tile px wide
 function drawTile(ctx, px, list, motifs, bg, clear = true, quick = false) {
-  const k = px / T;
-  if (clear) ctx.clearRect(0, 0, px, px);
-  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, px, px); }
+  const k = px / T, py = tilePy(px);
+  if (clear) ctx.clearRect(0, 0, px, py);
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, px, py); }
+  ctx.save();
+  ctx.scale(1, py / (tileH() * k));      // the height in whole pixels, so the seam stays exact
   for (const c of copies(list, motifs)) drawCopy(ctx, k, c, quick);
+  ctx.restore();
 }
 // Quick drawing, for the screen only: an SVG motif is turned into a bitmap once, not once per copy.
 function bitmapOf(m, size) {
@@ -612,7 +630,7 @@ function render() {
   showFlips();
   drawIcons();
   if (!has) { $('live').hidden = true; stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
-  const cv = document.createElement('canvas'); cv.width = cv.height = 1200;
+  const cv = document.createElement('canvas'); cv.width = 1200; cv.height = tilePy(1200);
   drawAll(cv.getContext('2d'), 1200, true);
   cv.toBlob(async b => {
     const url = URL.createObjectURL(b);
@@ -628,10 +646,21 @@ function render() {
 }
 function later() { clearTimeout(timer); timer = setTimeout(render, 30); }
 function background() { return $('clear').checked ? null : $('bg').value; }
+const view = { x: 0, y: 0 };   // where the corner of a tile is on the stage, in screen pixels
 const tilePx = () => Math.max(60, $('stage').clientWidth * $('zoom').value / 100);
 function zoom() {
-  const px = tilePx();
-  $('stage').style.backgroundSize = `${px}px ${px}px` + (background() ? '' : ', 20px 20px');
+  const px = tilePx(), py = px * stretch();
+  view.x = (view.x % px + px) % px; view.y = (view.y % py + py) % py;
+  $('stage').style.backgroundSize = `${px}px ${py}px` + (background() ? '' : ', 20px 20px');
+  $('stage').style.backgroundPosition = `${view.x}px ${view.y}px` + (background() ? '' : ', 0 0');
+}
+// Zoom to a tile `px` wide; the point x, y of the stage stays in place (or moves to x2, y2).
+function zoomTo(px, x, y, x2 = x, y2 = y) {
+  const w = $('stage').clientWidth, old = tilePx();
+  $('zoom').value = Math.max(60, px) / w * 100;       // the slider keeps it within its limits
+  const by = tilePx() / old;
+  view.x = x2 - (x - view.x) * by; view.y = y2 - (y - view.y) * by;
+  zoom(); paintSliders();
 }
 
 /* layout buttons: small dot drawings. The nine of the start screen, the rest open with "More". */
@@ -1155,12 +1184,14 @@ $('bghex').onchange = () => {
   S.L[id] = +$(id).value;
   if (id === 'count' && S.layout === 'panels') S.layers.forEach(l => { if (l.layout === 'panels') l.count = S.L.count; });
   later(); });
+$('gap').oninput = later;
 function showSliders() { $('size').value = S.L.size; $('count').value = S.L.count; paintSliders(); }
 // the pink part of a slider and the numbers next to Size and Repeats
 function paintSliders() {
   for (const r of document.querySelectorAll('input[type=range]'))
     r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min));
   $('sizeval').textContent = $('size').value + '%'; $('countval').textContent = $('count').value;
+  $('gapval').textContent = ($('gap').value > 0 ? '+' : '') + $('gap').value + '%';
 }
 document.addEventListener('input', paintSliders);
 
@@ -1194,6 +1225,8 @@ $('tabs').onclick = e => {
   toLayer(+t);
 };
 $('zoom').oninput = zoom;
+for (const [id, by] of [['zoomout', 1 / 1.3], ['zoomin', 1.3]])
+  $(id).onclick = () => zoomTo(tilePx() * by, stage.clientWidth / 2, stage.clientHeight / 2);
 window.onresize = zoom;
 $('shuffle').onclick = () => { S.seed++; render(); };
 
@@ -1204,7 +1237,7 @@ $('shuffle').onclick = () => { S.seed++; render(); };
    Mouse: press and move. Touch: hold first, because a quick swipe scrolls the page. */
 const HOLD = 220, live = $('live');
 let drag = null, scene = null, frame = 0, ownId = 0;
-const wrap = v => (v % T + T) % T;
+const wrap = (v, side = T) => (v % side + side) % side;
 function getScene() {           // what is where now; render() drops it
   return scene = scene || filled().map(layer => {
     const from = places(layer), list = placements(layer, from);
@@ -1225,7 +1258,7 @@ function alphaAt(m, u, v) {     // how opaque the motif is at u, v (0..1)
 // The motif under the pointer: the top one with paint there, else the nearest one whose box is there.
 function motifAt(e) {
   const box = stage.getBoundingClientRect(), k = T / tilePx();
-  const x = wrap((e.clientX - box.left - stage.clientLeft) * k), y = wrap((e.clientY - box.top - stage.clientTop) * k);
+  const x = wrap((e.clientX - box.left - stage.clientLeft - view.x) * k), y = wrap((e.clientY - box.top - stage.clientTop - view.y) * k, tileH());
   let near = null, best = Infinity;
   for (const part of [...getScene()].reverse()) for (const c of [...part.copies].reverse()) {
     if (c.p.w) continue;        // a stripe
@@ -1242,8 +1275,8 @@ function startDrag() {
   const { part, copy } = drag, dpr = Math.min(2, window.devicePixelRatio || 1);
   live.width = Math.round(stage.clientWidth * dpr); live.height = Math.round(stage.clientHeight * dpr);
   const px = Math.min(1200, Math.round(tilePx() * dpr)), k = px / T, parts = getScene(), at = parts.indexOf(part);
-  const sheet = (w = px) => { const cv = document.createElement('canvas'); cv.width = cv.height = w; return cv; };
-  const under = sheet(), over = sheet(), tile = sheet(), half = Math.ceil(Math.hypot(copy.w, copy.h) * k / 2) + 1, one = sheet(half * 2);
+  const sheet = (w = px, h = tilePy(px)) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv; };
+  const under = sheet(), over = sheet(), tile = sheet(), half = Math.ceil(Math.hypot(copy.w, copy.h) * k / 2) + 1, one = sheet(half * 2, half * 2);
   drawTile(under.getContext('2d'), px, [], [], background());
   parts.forEach((q, i) => q.copies.forEach(c => { if (c.p !== copy.p) drawCopy((i > at ? over : under).getContext('2d'), k, c, true); }));
   const g = one.getContext('2d');
@@ -1259,7 +1292,7 @@ function drawDrag() {
   frame = 0;
   if (!drag || !drag.on) return;
   const { copy, k, dpr, under, over, tile, one, half } = drag, px = tile.width, g = tile.getContext('2d');
-  g.clearRect(0, 0, px, px);
+  g.clearRect(0, 0, px, tile.height);
   g.drawImage(under, 0, 0);
   for (const { x, y } of copies([{ ...copy.p, x: drag.x, y: drag.y }], { [copy.p.m]: copy.m })) {
     g.drawImage(one, x * k - half, y * k - half);
@@ -1270,11 +1303,12 @@ function drawDrag() {
     g.restore();
   }
   if (over) g.drawImage(over, 0, 0);
-  const ctx = live.getContext('2d'), step = tilePx() * dpr;
+  const ctx = live.getContext('2d'), step = tilePx() * dpr, down = step * stretch();
+  const left = view.x * dpr - step, up = view.y * dpr - down;
   ctx.clearRect(0, 0, live.width, live.height);
-  for (let j = 0; j * step < live.height; j++) for (let i = 0; i * step < live.width; i++) {
-    const x = Math.round(i * step), y = Math.round(j * step);       // whole pixels: no hairlines between tiles
-    ctx.drawImage(tile, x, y, Math.round((i + 1) * step) - x, Math.round((j + 1) * step) - y);
+  for (let j = 0; up + j * down < live.height; j++) for (let i = 0; left + i * step < live.width; i++) {
+    const x = Math.round(left + i * step), y = Math.round(up + j * down);       // whole pixels: no hairlines between tiles
+    ctx.drawImage(tile, x, y, Math.round(left + (i + 1) * step) - x, Math.round(up + (j + 1) * down) - y);
   }
 }
 function endDrag(keep) {
@@ -1287,7 +1321,7 @@ function endDrag(keep) {
   if (!keep || !moved || !S.layers.includes(layer)) { live.hidden = true; return; }
   const top = Math.max(0, ...from.map(p => p.top || 0)) + 1;
   layer.own = { id: ++ownId, key: ownKey(layer), size: layer.size,
-                list: from.filter(p => !p.w).map(p => p === copy.p.src ? { ...p, x: wrap(x), y: wrap(y), top } : p) };
+                list: from.filter(p => !p.w).map(p => p === copy.p.src ? { ...p, x: wrap(x), y: wrap(y / stretch()), top } : p) };
   $('tip').hidden = true;
   render();
   keepStep();                   // every drag is a step of its own
@@ -1316,12 +1350,37 @@ stage.addEventListener('pointermove', e => {
     startDrag();
   }
   if (Math.hypot(dx, dy) >= 3) drag.moved = true;
-  drag.x = wrap(drag.copy.x + dx * T / tilePx()); drag.y = wrap(drag.copy.y + dy * T / tilePx());
+  drag.x = wrap(drag.copy.x + dx * T / tilePx()); drag.y = wrap(drag.copy.y + dy * T / tilePx(), tileH());
   if (!frame) frame = requestAnimationFrame(drawDrag);
 });
 stage.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) endDrag(true); });
 stage.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) endDrag(false); });
 stage.addEventListener('touchmove', e => { if (drag && drag.on) e.preventDefault(); }, { passive: false });
+/* Two fingers zoom the pattern, and move it, instead of the whole page (iPhones ignore the page's own
+   limits on zooming, so the event itself is stopped). */
+let pinch = null;
+function fingers(e) {
+  const box = stage.getBoundingClientRect(), [a, b] = e.touches;
+  return { x: (a.clientX + b.clientX) / 2 - box.left - stage.clientLeft, y: (a.clientY + b.clientY) / 2 - box.top - stage.clientTop,
+           d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)) };
+}
+stage.addEventListener('touchstart', e => {
+  if (e.touches.length !== 2 || !filled().length) { pinch = null; return; }
+  e.preventDefault();
+  if (drag && drag.on && drag.moved) return;       // a motif is being moved: a second finger changes nothing
+  endDrag(false);
+  pinch = { ...fingers(e), px: tilePx() };
+  pinch.d0 = pinch.d;
+}, { passive: false });
+stage.addEventListener('touchmove', e => {
+  if (!pinch || e.touches.length !== 2) return;
+  if (e.cancelable) e.preventDefault();
+  const f = fingers(e);
+  zoomTo(pinch.px * f.d / pinch.d0, pinch.x, pinch.y, f.x, f.y);
+  pinch.x = f.x; pinch.y = f.y;
+}, { passive: false });
+['touchend', 'touchcancel'].forEach(t => stage.addEventListener(t, () => { pinch = null; }));
+stage.addEventListener('gesturestart', e => { if (filled().length) e.preventDefault(); });
 stage.addEventListener('contextmenu', e => { if (drag && drag.touch) e.preventDefault(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(false); });
 
@@ -1333,7 +1392,7 @@ const MAX_STEPS = 60, past = [], future = [];
 let now = null, stepTimer = 0;
 const NOT_KEPT = ['turn', 'busy', 'failed', 'hit', 'hitImg', 'bit', 'bitImg', 'bitSize'];       // of a motif: work in progress, not a setting
 function snapshot() {
-  return { cur: S.cur, bg: $('bg').value, clear: $('clear').checked, blend: $('blend').value,
+  return { cur: S.cur, bg: $('bg').value, clear: $('clear').checked, blend: $('blend').value, gap: $('gap').value,
     layers: S.layers.map(l => ({ ...l, open: null, motifs: l.motifs.map(m => {
       const copy = { ...m };
       if (m.colors) copy.colors = [...m.colors];
@@ -1343,7 +1402,7 @@ function snapshot() {
 }
 const motifIds = new WeakMap(); let motifCount = 0;
 const motifId = m => { if (!motifIds.has(m)) motifIds.set(m, ++motifCount); return motifIds.get(m); };
-const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.own && l.own.id,
+const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.gap, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.own && l.own.id,
   l.motifs.map(({ m, copy }) => [motifId(m), copy.url, copy.flip || '', copy.scale])])]);
 function remember() {
   if (!now) now = snapshot();
@@ -1374,7 +1433,7 @@ function step(from, to) {
     return Object.assign(m, copy, copy.colors && { colors: [...copy.colors] }, { turn, busy, failed });
   }) }));
   S.cur = Math.min(s.cur, S.layers.length - 1);
-  $('bg').value = s.bg; $('clear').checked = s.clear; $('blend').value = s.blend;
+  $('bg').value = s.bg; $('clear').checked = s.clear; $('blend').value = s.blend; $('gap').value = s.gap;
   picking = false;
   showBg(); showSliders(); showMotifs(); render();
 }
@@ -1412,13 +1471,14 @@ $('dlmenu').onclick = e => {
 };
 
 function savePng(px) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = px;
-  drawAll(cv.getContext('2d'), px);
+  const cv = document.createElement('canvas');      // px is the longer side
+  cv.width = Math.round(px / Math.max(1, stretch())); cv.height = Math.min(px, tilePy(cv.width));
+  drawAll(cv.getContext('2d'), cv.width);
   cv.toBlob(b => { save(b, fileName('png')); hit('png'); }, 'image/png');
 }
 
 function saveSvg() {
-  const f = n => +n.toFixed(2), defs = [], uses = [];
+  const f = n => +n.toFixed(2), H = f(tileH()), defs = [], uses = [];
   S.layers.forEach((l, li) => {
     if (!l.motifs.length) return;
     l.motifs.forEach((m, i) => defs.push(m.kind === 'svg'
@@ -1435,13 +1495,13 @@ function saveSvg() {
   });
   const bg = background();
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${T}" height="${T}" viewBox="0 0 ${T} ${T}">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${T}" height="${H}" viewBox="0 0 ${T} ${H}">
 <defs>
-<clipPath id="tile"><rect width="${T}" height="${T}"/></clipPath>
+<clipPath id="tile"><rect width="${T}" height="${H}"/></clipPath>
 ${blendStrength() ? `<filter id="blend" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  ${[.2126, .7152, .0722].map(v => -(v * blendStrength()).toFixed(4)).join(' ')} 1 0"/></filter>` : ''}
 ${defs.join('\n')}
 </defs>
-${bg ? `<rect width="${T}" height="${T}" fill="${bg}"/>` : ''}
+${bg ? `<rect width="${T}" height="${H}" fill="${bg}"/>` : ''}
 <g clip-path="url(#tile)">
 ${uses.join('\n')}
 </g>
