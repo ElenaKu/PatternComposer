@@ -120,6 +120,10 @@
   .flips { margin-top: 10px; }
   .flips .tab { width: 38px; display: flex; align-items: center; justify-content: center; }
   .flips svg { fill: currentColor; }
+  .flips .tab + .gap { margin-left: 8px; }
+  #turnrow { margin-top: 8px; }
+  #turnrow > span:first-child { width: auto; }
+  @media (hover: none) { .flips .tab { width: 44px; height: 36px; } }
   .cols { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 4px; }
   .layers .cols :is(button, input) { width: 24px; height: 24px; margin: 0; border: var(--line); border-radius: 50%; padding: 0; cursor: pointer; }
   .layers .cols button[data-slot] { width: 40px; border-radius: 7px; }
@@ -317,6 +321,7 @@
       <div class="motifs" id="motifs"></div>
       <div class="shapes" id="shapes" hidden></div>
       <div class="tabs flips" id="flips" hidden></div>
+      <label class="row" id="turnrow" title="Turn the motif" hidden><span>Angle</span><input type="range" id="angle" min="-180" max="180" step="5" value="0"><output id="angleval"></output></label>
       <div class="layers" id="layers" hidden></div>
       <input type="file" id="file" accept=".png,.svg,.jpg,.jpeg,.webp,image/png,image/svg+xml,image/jpeg,image/webp" multiple hidden>
     </section>
@@ -379,7 +384,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v29 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v30 (22 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -416,6 +421,37 @@ function rng(seed) {
 const turns = (n, r, k) => (n > 1 ? r : r + k) % 2;
 const flipsByTurns = ms => (ms || []).some(m => m.flip === 'alt');
 function even(n) { return n % 2 ? n + 1 : n; }
+
+/* A motif turned by hand (m.angle, degrees clockwise) takes another room than its picture. boxOf gives the
+   width and height it takes, in shares of the picture's longer side. The turned room is measured on the
+   paint itself, because the corners of the picture are usually empty; `margin` puts the empty edges of an
+   SVG back, so the room does not jump at the first degree. */
+function paintOf(m, angle) {
+  const N = 128, L = 90, [w, h] = fit(m, L), cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.translate(N / 2, N / 2); g.rotate(angle * Math.PI / 180);
+  g.drawImage(m.img, -w / 2, -h / 2, w, h);
+  const a = g.getImageData(0, 0, N, N).data, rows = [];
+  let x0 = N, x1 = -1;
+  for (let y = 0; y < N; y++) {
+    let c = 0;
+    for (let x = 0; x < N; x++) if (a[(y * N + x) * 4 + 3] > 90) { c++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+    rows.push(c);
+  }
+  const span = least => { const at = rows.map((v, y) => v >= least ? y : -1).filter(y => y >= 0); return at.length ? at[at.length - 1] - at[0] + 1 : 0; };
+  const tall = span(1);
+  return tall ? { w: (x1 - x0 + 1) / L, h: tall / L, head: span(Math.max(1, .5 * Math.max(...rows))) / tall } : null;
+}
+function turned(m) {
+  if (m.turnedImg !== m.img || m.turnedBy !== m.angle) {
+    const flat = paintOf(m, 0), now = paintOf(m, m.angle), margin = flat && 1 / Math.max(flat.w, flat.h);
+    m.turned = flat && now ? { box: [now.w * margin, now.h * margin], head: now.head } : { box: fit(m, 1), head: 1 };
+    m.turnedImg = m.img; m.turnedBy = m.angle;
+  }
+  return m.turned;
+}
+const boxOf = m => m.angle ? turned(m).box : fit(m, 1);
 
 const LAYOUTS = {
   grid: { name: 'Grid', make(n, count, size, seed, ms) {
@@ -489,10 +525,10 @@ function panels(ms, count, size) {
     for (let r = 0; r < rows; r++) out.push({ m: i, x, y: (r + .5) * step, s: step, w, h: step * BAND_OVER });
   };
   const column = (i, x, room) => {
-    const m = ms[i], w = Math.min(room, room * 1.6 * m.w / m.h) * .92 * z, h = w * m.h / m.w;
+    const m = ms[i], [bw, bh] = boxOf(m), w = Math.min(room, room * 1.6 * bw / bh) * .92 * z, h = w * bh / bw;
     const fit = Math.max(1, Math.round(T / (h * 1.08))), rows = m.flip === 'alt' ? even(fit) : fit;
     const fits = Math.min(1, T / rows / h);
-    for (let r = 0; r < rows; r++) out.push({ m: i, a: r % 2, x, y: (r + .5) * T / rows, s: Math.max(w, h) * fits });
+    for (let r = 0; r < rows; r++) out.push({ m: i, a: r % 2, x, y: (r + .5) * T / rows, s: w / bw * fits });
   };
   for (let c = 0; c < count; c++) {
     const mid = (c + .5) * P;
@@ -517,6 +553,7 @@ function panels(ms, count, size) {
    Several motifs take turns, motif (r + a*c) % count, with n, m, a picked so the turns close
    up across the tile edges. Repeats sets the number of columns. */
 function headShare(m) {        // the head: rows at least half as wide as the widest row
+  if (m.angle) return turned(m).head;
   if (m.head) return m.head;
   const H = 64, W = Math.max(4, Math.round(H * m.w / m.h)), cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -529,7 +566,7 @@ function headShare(m) {        // the head: rows at least half as wide as the wi
 }
 function diagonal(ms, count, size, chains) {
   const k = ms.length || 1;
-  const boxes = ms.map(m => [m.w / Math.max(m.w, m.h), m.h / Math.max(m.w, m.h)]);
+  const boxes = ms.map(boxOf);
   const wn = boxes.reduce((s, b) => s + b[0], 0) / k, hn = boxes.reduce((s, b) => s + b[1], 0) / k;
   const head = ms.reduce((s, m) => s + headShare(m), 0) / k;
   const tight = Math.pow(1.15, (size - .75) / .15);
@@ -619,7 +656,12 @@ function placements(layer = S.L, from = places(layer)) {
     if (dx) p.x = wrap(p.x + dx);
     if (!p.w) { p.s *= m.scale || 1; p.y = (dy ? wrap(p.y + dy) : p.y) * stretch(); }
     else if (dy && !m.band.solid) p.y = wrap(p.y + dy * stretch(), tileH());     // stripes already fit the tile's height
-    if (m.flip === 'all' || m.flip === 'alt' && p.a) p.fx = !p.fx;
+    /* The motif's own mirroring and angle are how the motif itself looks; the mirroring of the layout and
+       of "every other" is done to that look, so a mirrored copy leans the other way. */
+    if (m.flip === 'alt' && p.a) p.fx = !p.fx;
+    if (m.angle) p.rot = (p.rot || 0) + (!p.fx === !p.fy ? m.angle : -m.angle);
+    if (m.flip === 'all') p.fx = !p.fx;
+    if (m.upside) p.fy = !p.fy;
   }
   return list;
 }
@@ -1186,20 +1228,29 @@ $('shapes').innerHTML = Object.entries(SHAPES).map(([id, s]) =>
 $('shapes').onclick = e => { const b = e.target.closest('button'); if (b) addShape(b.dataset.shape); };
 
 const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-// Flip of the open motif: three picture buttons, two copies on each. Scatter and Toss already flip
-// copies at random, so there the row is hidden (render calls this on a layout change).
+// Under the open motif: how its copies are mirrored (three pictures, two copies on each), upside down,
+// a quarter turn, and the angle. Scatter flips copies at random, so there the first three are hidden; Toss
+// turns them at random too, and stripes always stand upright: no buttons (render calls this on a layout change).
+// Mirroring a shape changes nothing or is the same as turning it, so shapes only turn.
 const FLIPS = [['', 'All copies as they are', 0, 0], ['alt', 'Every other copy mirrored', 0, 1], ['all', 'All copies mirrored', 1, 1]];
 function showFlips() {
   const m = S.open, half = (x, back) => `<path d="${back ? `M${x + 9} 2V14H${x}Z` : `M${x} 2V14H${x + 9}Z`}"/>`;
-  $('flips').hidden = !m || !!m.shape || !!LAYOUTS[S.layout].random;
-  if (!$('flips').hidden) $('flips').innerHTML = FLIPS.map(([v, name, a, b]) =>
-    `<button class="tab${(m.flip || '') === v ? ' on' : ''}" data-flip="${v}" title="${name}" aria-label="${name}" aria-pressed="${(m.flip || '') === v}">`
-    + `<svg viewBox="0 0 24 16" width="24" height="16">${half(1, a)}${half(14, b)}</svg></button>`).join('');
+  const button = (attr, on, name, pic) => `<button class="tab${on ? ' on' : ''}${attr.includes('flip') ? '' : ' gap'}" ${attr} title="${name}" aria-label="${name}"`
+    + `${on === null ? '' : ` aria-pressed="${on}"`}><svg viewBox="0 0 24 16" width="24" height="16">${pic}</svg></button>`;
+  const none = !m || !!m.band || S.layout === 'toss';
+  $('flips').hidden = $('turnrow').hidden = none;
+  if (none) return;
+  $('flips').innerHTML = (m.shape || LAYOUTS[S.layout].random ? '' : FLIPS.map(([v, name, a, b]) =>
+      button(`data-flip="${v}"`, (m.flip || '') === v, name, half(1, a) + half(14, b))).join(''))
+    + (m.shape ? '' : button('data-upside', !!m.upside, 'Upside down: mirrored top to bottom', '<path d="M5 7V0L19 7ZM5 9V16L19 9Z"/>'))
+    + button('data-turn', null, 'Quarter turn', '<path d="M17.500 8A5.500 5.500 0 1 1 14.500 3.100" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/><path d="M13 0L19 3.300L13.300 6.800Z"/>');
+  $('angle').value = m.angle || 0;
+  paintSliders();
 }
 function showMotifs() {
   if (!S.motifs.includes(S.open)) S.open = null;
   const cards = S.motifs.map((m, i) =>
-    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.shape ? ': click for colours and size' : m.opaque ? ': click to flip or remove the background' : m.layers && m.layers.length > 1 ? ': click for flip and layers' : ': click to flip'}">` +
+    `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.shape ? ': click for colours, size and angle' : m.opaque ? ': click to flip, turn or remove the background' : m.layers && m.layers.length > 1 ? ': click to flip, turn and choose layers' : ': click to flip or turn'}">` +
     `<img src="${m.url}" alt=""><i>${m.opaque ? '✂' : '≡'}</i><button data-i="${i}" aria-label="Remove">×</button></div>`);
   $('motifs').innerHTML = cards.join(S.motifs.length === 2 ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
     + (S.motifs.length < MAX_MOTIFS ? `<div class="adds${S.motifs.length ? '' : ' wide'}"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>`
@@ -1257,8 +1308,15 @@ $('motifs').onclick = e => {
 };
 $('flips').onclick = e => {
   const b = e.target.closest('button');
-  if (b) { S.open.flip = b.dataset.flip; showFlips(); later(); }
+  if (!b) return;
+  const m = S.open, mirrored = () => (m.flip === 'all') !== !!m.upside, was = mirrored();
+  if (b.dataset.flip !== undefined) m.flip = b.dataset.flip;
+  else if (b.dataset.upside !== undefined) m.upside = !m.upside;
+  else m.angle = (m.angle || 0) > 90 ? m.angle - 270 : (m.angle || 0) + 90;
+  if (mirrored() !== was) m.angle = -(m.angle || 0);        // the mirror image of a leaning motif leans the other way
+  showFlips(); later();
 };
+$('angle').oninput = e => { S.open.angle = +e.target.value; later(); };
 $('layers').onclick = e => {
   const { cut, slot, pick } = e.target.dataset;
   if (slot) { S.open.slot = +slot; paintCols(S.open); }
@@ -1362,6 +1420,7 @@ function paintSliders() {
   for (const r of document.querySelectorAll('input[type=range]'))
     r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min));
   $('sizeval').textContent = $('size').value + '%'; $('countval').textContent = $('count').value;
+  $('angleval').textContent = $('angle').value + '°';
   for (const id of ['gap', 'dx', 'dy']) $(id + 'val').textContent = ($(id).value > 0 ? '+' : '') + $(id).value + '%';
 }
 document.addEventListener('input', paintSliders);
@@ -1674,7 +1733,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(fals
    dragging a slider, make one step. Switching layer tabs is not a step. */
 const MAX_STEPS = 60, past = [], future = [];
 let now = null, stepTimer = 0;
-const NOT_KEPT = ['turn', 'slot', 'busy', 'failed', 'hit', 'hitImg', 'bit', 'bitImg', 'bitSize'];       // of a motif: work in progress, not a setting
+const NOT_KEPT = ['turn', 'slot', 'busy', 'failed', 'hit', 'hitImg', 'turned', 'turnedImg', 'turnedBy', 'bit', 'bitImg', 'bitSize'];       // of a motif: work in progress, not a setting
 function snapshot() {
   return { cur: S.cur, bg: $('bg').value, clear: $('clear').checked, blend: $('blend').value, gap: $('gap').value,
     layers: S.layers.map(l => ({ ...l, open: null, motifs: l.motifs.map(m => {
@@ -1687,7 +1746,7 @@ function snapshot() {
 const motifIds = new WeakMap(); let motifCount = 0;
 const motifId = m => { if (!motifIds.has(m)) motifIds.set(m, ++motifCount); return motifIds.get(m); };
 const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.gap, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.dx, l.dy, l.own && l.own.id,
-  l.motifs.map(({ m, copy }) => [motifId(m), copy.url, copy.flip || '', copy.scale])])]);
+  l.motifs.map(({ m, copy }) => [motifId(m), copy.url, copy.flip || '', copy.scale, !!copy.upside, copy.angle || 0])])]);
 function remember() {
   if (!now) now = snapshot();
   clearTimeout(stepTimer);
