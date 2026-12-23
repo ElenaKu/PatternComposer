@@ -84,6 +84,9 @@
 
   .motifs { display: flex; align-items: center; gap: 8px; }
   .motifs .m { width: 92px; flex: none; }
+  .motifs.lots { flex-wrap: wrap; }
+  .motifs.lots .m { width: 51px; padding: 3px; }
+  .motifs.lots .adds { flex-basis: 100%; }
   .m { position: relative; aspect-ratio: 1; background: #fff; border-radius: 9px; border: var(--line);
        display: flex; align-items: center; justify-content: center; padding: 6px; }
   .m img { max-width: 100%; max-height: 100%; }
@@ -140,6 +143,18 @@
   .lay:hover { background: #fff; box-shadow: 1px 2px 0 var(--ink); }
   .lay.on { background: var(--c-lemon); }
   .layouts:not(.all) .extra:not(.on) { display: none; }
+  .lay.wide { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 8px; font-size: 15px; padding: 5px; }
+  .has .lay.wide { font-size: 15px; }
+  .lay.wide svg, .has .lay.wide svg { width: 36px; height: 27px; }
+  .handrows { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding: 3px 0 5px; }
+  .handrows .row { flex-wrap: wrap; gap: 6px; }
+  .handrows .row > span:first-child { width: 50px; }
+  .handrows button { width: 48px; height: 42px; padding: 3px; border: var(--line); border-radius: 8px; background: #FFFAF7; cursor: pointer;
+                     display: flex; align-items: center; justify-content: center; }
+  .handrows button:hover { background: #fff; box-shadow: 1px 2px 0 var(--ink); }
+  .handrows button.on { background: var(--c-lemon); }
+  .handrows img { max-width: 100%; max-height: 100%; }
+  .handrows svg { width: 36px; height: 27px; fill: #F9618F; }
 
   .c3, .c4 { display: flex; flex-direction: column; gap: 10px; }
   .c3 h2, .c4 h2 { margin: 0; }
@@ -192,6 +207,24 @@
     #bg { display: none; }
     #bgopen { display: block; }
   }
+  /* By hand: the block being repeated, the chosen motif with its two knobs, and its buttons */
+  .cellbox, .pickbox { position: absolute; pointer-events: none; }
+  .cellbox { border: 1.5px dashed var(--ink); opacity: .55; }
+  .pickbox { border: 2px dashed var(--brand); }
+  .knob { position: absolute; width: 28px; height: 28px; border-radius: 50%; border: var(--line); background: var(--brand); color: #fff; padding: 4px;
+          pointer-events: auto; touch-action: none; cursor: grab; }
+  .knob::after { content: ""; position: absolute; inset: -9px; }      /* room for a finger */
+  .knob svg, .handbar svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .knob.turn { left: calc(50% - 14px); top: -40px; }
+  .knob.size { right: -18px; bottom: -18px; cursor: nwse-resize; }
+  .handbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; background: #fff; border: var(--line);
+             border-radius: 9px; box-shadow: var(--drop); overflow: hidden; }
+  .handbar button { width: 42px; height: 40px; padding: 10px; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+  .handbar button + button { border-left: var(--line); }
+  .handbar button:hover { background: var(--c-lemon); }
+  .stage.moving :is(.pickbox, .handbar) { visibility: hidden; }
+  .stage.picked .tip { display: none; }
+  body.bgmode :is(.cellbox, .pickbox, .handbar) { display: none; }
   /* Background colour on phones: the pattern stays on the screen above a small panel, and a finger on it picks a colour. */
   #bgopen { width: 48px; height: 34px; border: var(--line); border-radius: 7px; padding: 0; cursor: pointer; }
   @media (hover: hover) { #bgopen { display: none; } }
@@ -368,6 +401,18 @@
     </div>
     <canvas class="live" id="live" hidden></canvas>
     <div class="tip" id="tip"><span class="mouse">Drag a motif to move it</span><span class="touch">Hold a motif to move it, pinch to zoom</span></div>
+    <div class="cellbox" id="cellbox" hidden></div>
+    <div class="pickbox" id="pickbox" hidden>
+      <span class="knob turn" data-knob="turn" title="Turn"><svg viewBox="0 0 24 24"><path d="M19 12A7 7 0 1 1 15.500 6M12 3L16 6L13 10"/></svg></span>
+      <span class="knob size" data-knob="size" title="Resize"><svg viewBox="0 0 24 24"><path d="M5 5L19 19M5 11V5H11M19 13V19H13"/></svg></span>
+    </div>
+    <div class="handbar" id="handbar" role="group" aria-label="Chosen motif" hidden>
+      <button data-do="copy" title="Duplicate (Ctrl+D)" aria-label="Duplicate"><svg viewBox="0 0 24 24"><path d="M9 9H21V21H9ZM5 15H3V3H15V5"/></svg></button>
+      <button data-do="flip" title="Mirror" aria-label="Mirror"><svg viewBox="0 0 24 24"><path d="M12 2V22M8 6V18H2ZM16 6V18H22Z"/></svg></button>
+      <button data-do="up" title="Bring forward" aria-label="Bring forward"><svg viewBox="0 0 24 24"><path d="M12 20V4M5 11L12 4L19 11"/></svg></button>
+      <button data-do="down" title="Send backward" aria-label="Send backward"><svg viewBox="0 0 24 24"><path d="M12 4V20M5 13L12 20L19 13"/></svg></button>
+      <button data-do="del" title="Delete (Del)" aria-label="Delete"><svg viewBox="0 0 24 24"><path d="M4 6H20M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17"/></svg></button>
+    </div>
     <div class="zoom"><span>Zoom</span><input type="range" id="zoom" min="10" max="100" step="any" value="55" aria-label="Zoom"><button id="zoomout" aria-label="Zoom out">−</button><button id="zoomin" aria-label="Zoom in">+</button></div>
   </div>
 </div>
@@ -384,7 +429,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v30 (22 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v31 (23 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -393,7 +438,8 @@ const T = 1000;               // tile width in pattern units
    together with it; the motifs keep their size. One tile for all layers, so one gap for all of them. */
 const stretch = () => 1 + $('gap').value / 100;
 const tileH = () => T * stretch();
-const MAX_MOTIFS = 2;
+const MAX_MOTIFS = 2, MAX_BY_HAND = 8;
+const maxMotifs = l => l.layout === 'hand' ? MAX_BY_HAND : MAX_MOTIFS;
 // iPhone and iPad (which calls itself a Mac) save a PNG to Photos through the share sheet, see photo()
 const toPhotos = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) &&
   !!navigator.canShare && navigator.canShare({ files: [new File([''], 'a.png', { type: 'image/png' })] });
@@ -401,7 +447,7 @@ const PHOTO_NOTE = 'PNG: tap Save Image to keep it in Photos.';
 /* Pattern layers: each layer has its own motifs (at most 2), layout, size, repeats and seed; they are
    drawn bottom to top into one tile over one background. S.motifs, S.layout ... are the current layer's. */
 const MAX_LAYERS = 4;
-const newLayer = (first) => ({ motifs: [], layout: 'scatter', seed: 1, open: null, own: null,
+const newLayer = (first) => ({ motifs: [], layout: 'scatter', seed: 1, open: null, own: null, hand: null, other: null,
                                size: first ? 75 : 45, count: first ? 3 : 4, dx: 0, dy: 0 });
 const S = {
   layers: [newLayer(true)], cur: 0,
@@ -454,6 +500,7 @@ function turned(m) {
 const boxOf = m => m.angle ? turned(m).box : fit(m, 1);
 
 const LAYOUTS = {
+  hand: { name: 'By hand', make: () => [] },        // see handPlaces
   grid: { name: 'Grid', make(n, count, size, seed, ms) {
     const out = [], c = T / (count = flipsByTurns(ms) ? even(count) : count);
     for (let r = 0; r < count; r++) for (let k = 0; k < count; k++)
@@ -628,6 +675,7 @@ function scatter(n, count, size, seed, toss) {
    Stripes always come from the layout. */
 const ownKey = l => [l.layout, l.count, l.seed, l.motifs.length].join();
 function places(layer) {
+  if (layer.layout === 'hand') return handPlaces(layer);
   const { own, motifs } = layer;
   const list = LAYOUTS[layer.layout].make(Math.max(1, motifs.length), layer.count, layer.size / 100, layer.seed, motifs);
   if (!own || own.key !== ownKey(layer)) return list;
@@ -636,6 +684,43 @@ function places(layer) {
                ...bands.filter(p => !isPanel(p))];
   out.zy = list.zy; out.step = list.step;
   return out;
+}
+/* By hand: the visitor builds one block, and the block is repeated: full drop, half drop (every other
+   column half a block lower) or brick (every other row half a block aside). layer.hand = { id, drop, list };
+   an item is { m, x, y, s, rot, fx } in shares of the block, drawn in the order of the list. Repeats is the
+   number of blocks across the tile, even for half drop and brick, so the tile always closes up. As with
+   `own`, a change makes a new `hand`: Undo steps share the old one. */
+const handCount = l => l.hand && l.hand.drop !== 'full' ? even(l.count) : l.count;
+function handPlaces(layer) {
+  const { hand, motifs } = layer, n = handCount(layer), c = T / n, out = [];
+  (hand ? hand.list : []).forEach((it, item) => {
+    const m = motifs[it.m];
+    if (!m || m.band) return;
+    const s = Math.min(it.s * c * layer.size / 100, 1.4 * T / (m.scale || 1));
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++)
+      out.push({ m: it.m, item, s, rot: it.rot, fx: it.fx, x: wrap((k + it.x + (hand.drop === 'brick' ? r % 2 / 2 : 0)) * c),
+                 y: wrap((r + it.y + (hand.drop === 'half' ? k % 2 / 2 : 0)) * c) });
+  });
+  out.step = [c, c];
+  return out;
+}
+function setHand(layer, change) { layer.hand = { drop: 'full', list: [], ...layer.hand, ...change, id: ++ownId }; }
+// One more copy of motif m, in the emptiest place of the block.
+function addByHand(layer, m) {
+  if (layer.motifs[m].band) return;
+  const { drop, list } = layer.hand || { drop: 'full', list: [] }, last = list.findLast(it => it.m === m);
+  const s = last ? last.s : list.length ? .35 : .6, N = 16;
+  const size = it => it.s * ((layer.motifs[it.m] || {}).scale || 1);
+  let best = { room: -Infinity, x: .5, y: .5 };
+  if (list.length) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = i / N, y = j / N;
+    let room = Infinity;
+    for (const it of list) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++)
+      room = Math.min(room, Math.hypot(it.x + a + (drop === 'brick' ? b % 2 / 2 : 0) - x, it.y + b + (drop === 'half' ? a % 2 / 2 : 0) - y) - size(it) / 2);
+    if (room > best.room + 1e-9) best = { room, x, y };
+  }
+  setHand(layer, { list: [...list, { m, x: best.x, y: best.y, s, rot: 0, fx: false }] });
+  if (layer === S.L) chosen = list.length;
 }
 /* Shift of a whole layer from the centre, in pattern units before the row gap. The sliders are in percent
    of the way to the next motif, so 50 % is exactly between two motifs, whatever Repeats is. */
@@ -767,16 +852,19 @@ function render() {
   $('shuffle').style.display = LAYOUTS[S.layout].random ? '' : 'none';
   showFlips();
   drawIcons();
+  showHand();
+  showPick();
   if (!has) { $('live').hidden = true; stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
   const cv = document.createElement('canvas'); cv.width = 1200; cv.height = tilePy(1200);
   drawAll(cv.getContext('2d'), 1200, true, null);
   shown = cv;
+  if (S.layout === 'hand') showAtOnce(cv); else waiting = null;
   cv.toBlob(async b => {
     const url = URL.createObjectURL(b);
     await loadImage(url);                     // shown only when ready, so nothing blinks after a drag
     if (turn !== drawn) return URL.revokeObjectURL(url);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = url;
+    previewUrl = url; waiting = null;
     paintBg();
     requestAnimationFrame(() => { if (!drag || !drag.on) $('live').hidden = true; });
   });
@@ -798,6 +886,8 @@ function zoom() {
   view.x = (view.x % px + px) % px; view.y = (view.y % py + py) % py;
   $('stage').style.backgroundSize = `${px}px ${py}px` + (background() ? '' : ', 20px 20px');
   $('stage').style.backgroundPosition = `${view.x}px ${view.y}px` + (background() ? '' : ', 0 0');
+  if (waiting) waiting();
+  showPick();
 }
 // Zoom to a tile `px` wide; the point x, y of the stage stays in place (or moves to x2, y2).
 function zoomTo(px, x, y, x2 = x, y2 = y) {
@@ -813,6 +903,8 @@ const BASIC = ['grid', 'halfdrop', 'brick', 'mirror', 'diagonal', 'columns', 'di
 const dots = (pts, r = 3.4) => pts.map(([x, y, q]) => `<circle cx="${x}" cy="${y}" r="${q || r}"/>`).join('');
 const arrows = pts => pts.map(([x, y, a]) => `<path d="M0 -6.500L5 6L0 3L-5 6Z" transform="translate(${x} ${y}) rotate(${a})"/>`).join('');
 const ICONS = {
+  hand: dots([[33, 9]], 6) + '<rect x="5" y="3" width="38" height="30" rx="3" fill="none" stroke="#2B0B25" stroke-width="2" stroke-dasharray="4 3"/>'
+      + '<path d="M16 14V28L20 24.500L23 30L26 28.500L23 23H28Z" fill="#2B0B25"/>',
   grid: dots([12, 24, 36].flatMap(x => [6, 18, 30].map(y => [x, y]))),
   halfdrop: dots([[8, 5], [8, 18], [8, 31], [24, 11.5], [24, 24.5], [40, 5], [40, 18], [40, 31]]),
   brick: dots([[12, 6], [24, 6], [36, 6], [6, 18], [18, 18], [30, 18], [42, 18], [12, 30], [24, 30], [36, 30]]),
@@ -833,7 +925,7 @@ function drawIcons() {
   $('layouts').classList.toggle('all', moreLayouts);
   $('more').textContent = moreLayouts ? 'Less' : 'More';
   $('more').setAttribute('aria-expanded', moreLayouts);
-  for (const b of $('layouts').children) {
+  for (const b of $('layouts').querySelectorAll('.lay')) {
     b.classList.toggle('on', b.dataset.id === S.layout);
     b.setAttribute('aria-pressed', b.dataset.id === S.layout);
   }
@@ -1090,7 +1182,7 @@ function loadImage(url) {
 async function addFiles(files) {
   const layer = S.L;            // files land in the layer that was open when they were dropped
   for (const f of files) {
-    if (layer.motifs.length >= MAX_MOTIFS) break;
+    if (layer.motifs.length >= maxMotifs(layer)) break;
     try {
       let m;
       if (/svg/i.test(f.type) || /\.svg$/i.test(f.name)) {
@@ -1109,6 +1201,7 @@ async function addFiles(files) {
       m.img = await loadImage(m.url);
       m.name = f.name;
       layer.motifs.push(m);
+      if (layer.layout === 'hand') addByHand(layer, layer.motifs.length - 1);
       if (m.opaque && !m.plain) layer.open = m;      // still has its background: show the button that removes it
     } catch (e) { alert('Could not read ' + f.name); }
   }
@@ -1209,18 +1302,33 @@ async function addShape(id) {
   const layer = S.L, s = SHAPES[id], found = motifColours(true), colors = shapeColours(id, found);
   const m = Object.assign(await drawShape(id, colors), { name: s.name, shape: id, colors, undressed: !found.length, band: s.band, blendable: false,
                                                           scale: s.band ? 1 : SMALL });
-  if (layer.motifs.length >= MAX_MOTIFS) return;
+  if (layer.motifs.length >= maxMotifs(layer)) return;
   layer.motifs.push(m);
   layer.open = m;               // its colours
   if (s.band) toPanels(layer);
+  else if (layer.layout === 'hand') addByHand(layer, layer.motifs.length - 1);
   picking = false;
   showMotifs(); render();
+}
+// By hand has Size and Repeats of its own, so the tidy layouts find theirs as they were, and the other way round.
+function toLayout(layer, id) {
+  if ((layer.layout === 'hand') !== (id === 'hand')) {
+    const { size, count } = layer;
+    Object.assign(layer, layer.other || { size: 100, count: 1 }, { other: { size, count } });
+  }
+  layer.layout = id;
+  if (id === 'hand' && !(layer.hand && layer.hand.list.length)) {
+    layer.motifs.forEach((m, i) => addByHand(layer, i));
+    if (layer === S.L) chosen = 0;
+  }
+  showSliders();
 }
 // Stripes of different layers must line up, so all Panels layers share Repeats.
 function toPanels(layer) {
   if (layer.layout === 'panels') return;
   const other = S.layers.find(l => l.layout === 'panels');
-  Object.assign(layer, { layout: 'panels', size: 75, count: other ? other.count : 2 });
+  toLayout(layer, 'panels');
+  Object.assign(layer, { size: 75, count: other ? other.count : 2 });
   showSliders();
 }
 $('shapes').innerHTML = Object.entries(SHAPES).map(([id, s]) =>
@@ -1229,7 +1337,7 @@ $('shapes').onclick = e => { const b = e.target.closest('button'); if (b) addSha
 
 const escHtml = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 // Under the open motif: how its copies are mirrored (three pictures, two copies on each), upside down,
-// a quarter turn, and the angle. Scatter flips copies at random, so there the first three are hidden; Toss
+// a quarter turn, and the angle. Scatter flips copies at random and By hand mirrors them one by one, so there the first three are hidden; Toss
 // turns them at random too, and stripes always stand upright: no buttons (render calls this on a layout change).
 // Mirroring a shape changes nothing or is the same as turning it, so shapes only turn.
 const FLIPS = [['', 'All copies as they are', 0, 0], ['alt', 'Every other copy mirrored', 0, 1], ['all', 'All copies mirrored', 1, 1]];
@@ -1240,7 +1348,7 @@ function showFlips() {
   const none = !m || !!m.band || S.layout === 'toss';
   $('flips').hidden = $('turnrow').hidden = none;
   if (none) return;
-  $('flips').innerHTML = (m.shape || LAYOUTS[S.layout].random ? '' : FLIPS.map(([v, name, a, b]) =>
+  $('flips').innerHTML = (m.shape || LAYOUTS[S.layout].random || S.layout === 'hand' ? '' : FLIPS.map(([v, name, a, b]) =>
       button(`data-flip="${v}"`, (m.flip || '') === v, name, half(1, a) + half(14, b))).join(''))
     + (m.shape ? '' : button('data-upside', !!m.upside, 'Upside down: mirrored top to bottom', '<path d="M5 7V0L19 7ZM5 9V16L19 9Z"/>'))
     + button('data-turn', null, 'Quarter turn', '<path d="M17.500 8A5.500 5.500 0 1 1 14.500 3.100" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/><path d="M13 0L19 3.300L13.300 6.800Z"/>');
@@ -1249,13 +1357,16 @@ function showFlips() {
 }
 function showMotifs() {
   if (!S.motifs.includes(S.open)) S.open = null;
+  const lots = S.motifs.length > (S.layout === 'hand' ? 1 : 2);        // small cards, the add buttons under them
   const cards = S.motifs.map((m, i) =>
     `<div class="m${m === S.open ? ' sel' : ''}" data-open="${i}" title="${escHtml(m.name)}${m.shape ? ': click for colours, size and angle' : m.opaque ? ': click to flip, turn or remove the background' : m.layers && m.layers.length > 1 ? ': click to flip, turn and choose layers' : ': click to flip or turn'}">` +
     `<img src="${m.url}" alt=""><i>${m.opaque ? '✂' : '≡'}</i><button data-i="${i}" aria-label="Remove">×</button></div>`);
-  $('motifs').innerHTML = cards.join(S.motifs.length === 2 ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
-    + (S.motifs.length < MAX_MOTIFS ? `<div class="adds${S.motifs.length ? '' : ' wide'}"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>`
+  $('motifs').innerHTML = cards.join(S.motifs.length === 2 && !lots ? '<button class="swap" id="swap" title="Swap motifs">⇄</button>' : '')
+    + (S.motifs.length < maxMotifs(S.L) ? `<div class="adds${S.motifs.length && !lots ? '' : ' wide'}"><button class="add" id="add" title="Add PNG or SVG files">+ File</button>`
       + `<button class="add${picking ? ' on' : ''}" id="addshape" title="Add a geometric shape or stripe" aria-expanded="${picking}">◇ Shape</button></div>` : '');
-  $('shapes').hidden = !picking || S.motifs.length >= MAX_MOTIFS;
+  $('shapes').hidden = !picking || S.motifs.length >= maxMotifs(S.L);
+  $('motifs').classList.toggle('lots', lots);
+  for (const b of $('shapes').children) b.hidden = !!SHAPES[b.dataset.shape].band && S.layout === 'hand';      // stripes need Panels
   if (!$('shapes').hidden) paintShapes();
   const m = S.open, box = $('layers');
   showFlips();
@@ -1302,7 +1413,10 @@ $('motifs').onclick = e => {
   if (e.target.id === 'addshape') { picking = !picking; return showMotifs(); }
   if (e.target.id === 'swap') { S.motifs.reverse(); showMotifs(); render(); return; }
   const i = e.target.dataset.i;
-  if (i !== undefined) { S.motifs.splice(+i, 1); showMotifs(); render(); return; }
+  if (i !== undefined) {
+    S.motifs.splice(+i, 1);
+    if (S.L.hand) { chosen = -1; setHand(S.L, { list: S.L.hand.list.filter(it => it.m !== +i).map(it => it.m > +i ? { ...it, m: it.m - 1 } : it) }); }
+    showMotifs(); render(); return; }
   const card = e.target.closest('[data-open]'), m = card && S.motifs[card.dataset.open];
   if (m) { S.open = S.open === m ? null : m; showMotifs(); }
 };
@@ -1368,7 +1482,7 @@ async function trySample(id, whole) {
     }));
   } catch (e) { files = drawnSample(); }        // the page opened from a folder: pictures can't be read there
   if (layer.motifs.length || S.L !== layer) return;
-  if (whole) { layer.layout = s.layout; layer.size = s.size; layer.count = s.count; showSliders(); }
+  if (whole) { toLayout(layer, s.layout); layer.size = s.size; layer.count = s.count; showSliders(); }
   $('bg').value = s.bg; showBg();
   await addFiles(files);
 }
@@ -1389,12 +1503,13 @@ document.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 
 /* ---------- controls ---------- */
 $('layouts').innerHTML = Object.entries(LAYOUTS).map(([id, L]) =>
-  `<button class="lay${BASIC.includes(id) ? '' : ' extra'}" data-id="${id}"><svg viewBox="0 0 48 36" aria-hidden="true">${ICONS[id]}</svg>${L.name}</button>`).join('');
+  `<button class="lay${id === 'hand' ? ' wide' : BASIC.includes(id) ? '' : ' extra'}" data-id="${id}"><svg viewBox="0 0 48 36" aria-hidden="true">${ICONS[id]}</svg>${L.name}</button>`
+  + (id === 'hand' ? '<div class="handrows" id="handrows" hidden></div>' : '')).join('');
 $('more').onclick = () => { moreLayouts = !moreLayouts; drawIcons(); };
 $('layouts').onclick = e => { const b = e.target.closest('.lay'); if (!b) return;
-  if (b.dataset.id === 'panels') toPanels(S.L); else S.layout = b.dataset.id;
+  if (b.dataset.id === 'panels') toPanels(S.L); else toLayout(S.L, b.dataset.id);
   S.L.own = null;               // also a way back to the tidy layout
-  render(); };
+  showMotifs(); render(); };          // showMotifs: By hand takes more motifs
 $('blend').oninput = later;
 $('bg').oninput = $('clear').oninput = newBg;
 function newBg() { showBg(); paintBg(); remember(); if (picking) paintShapes(); }
@@ -1548,6 +1663,7 @@ $('blocks').onclick = e => { const b = e.target.closest('button'); if (b) openBl
 openBlock('c1');
 function toLayer(i) {
   S.cur = i;
+  chosen = -1;
   picking = false;
   showSliders();
   showMotifs(); render();
@@ -1611,19 +1727,37 @@ function motifAt(e) {
   }
   return near;
 }
-function startDrag() {
-  const { part, copy } = drag, dpr = Math.min(2, window.devicePixelRatio || 1);
+function openLive(dpr) {
   live.width = Math.round(stage.clientWidth * dpr); live.height = Math.round(stage.clientHeight * dpr);
+  live.style.background = background() ? '' : `${CHECKER} 0 0 / 20px 20px`;
+}
+// By hand: the new pattern at once, while its preview picture is still being made (render), so the motif
+// is never seen lagging behind its frame.
+let waiting = null;
+function showAtOnce(tile) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), cv = document.createElement('canvas'), bg = background();
+  cv.width = tile.width; cv.height = tile.height;
+  const g = cv.getContext('2d');
+  if (bg) { g.fillStyle = bg; g.fillRect(0, 0, cv.width, cv.height); }
+  g.drawImage(tile, 0, 0);
+  waiting = () => { openLive(dpr); tileLive(cv, dpr); live.hidden = false; };
+  waiting();
+}
+function startDrag() {
+  waiting = null;
+  const { part, copy } = drag, dpr = Math.min(2, window.devicePixelRatio || 1);
+  openLive(dpr);
   const px = Math.min(1200, Math.round(tilePx() * dpr)), k = px / T, parts = getScene(), at = parts.indexOf(part);
   const sheet = (w = px, h = tilePy(px)) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv; };
   const under = sheet(), over = sheet(), tile = sheet(), half = Math.ceil(Math.hypot(copy.w, copy.h) * k / 2) + 1, one = sheet(half * 2, half * 2);
   drawTile(under.getContext('2d'), px, [], [], background());
-  parts.forEach((q, i) => q.copies.forEach(c => { if (c.p !== copy.p) drawCopy((i > at ? over : under).getContext('2d'), k, c, true); }));
+  const byHand = copy.p.item !== undefined, group = byHand ? part.list.filter(p => p.item === copy.p.item) : [copy.p];
+  const above = (c, i) => i > at || (byHand && i === at && c.p.item > copy.p.item);      // By hand keeps the order while moving
+  parts.forEach((q, i) => q.copies.forEach(c => { if (!group.includes(c.p)) drawCopy((above(c, i) ? over : under).getContext('2d'), k, c, true); }));
   const g = one.getContext('2d');
   g.translate(half, half);
   drawCopy(g, k, { ...copy, x: 0, y: 0 }, true);
-  Object.assign(drag, { on: true, k, dpr, under, over: at < parts.length - 1 && over, tile, one, half });
-  live.style.background = background() ? '' : `${CHECKER} 0 0 / 20px 20px`;
+  Object.assign(drag, { on: true, k, dpr, group, under, over: (byHand || at < parts.length - 1) && over, tile, one, half });
   stage.classList.add('moving');
   drawDrag();
   live.hidden = false;
@@ -1631,18 +1765,23 @@ function startDrag() {
 function drawDrag() {
   frame = 0;
   if (!drag || !drag.on) return;
-  const { copy, k, dpr, under, over, tile, one, half } = drag, px = tile.width, g = tile.getContext('2d');
+  const { copy, group, knob, k, dpr, under, over, tile, one, half } = drag, px = tile.width, g = tile.getContext('2d');
   g.clearRect(0, 0, px, tile.height);
   g.drawImage(under, 0, 0);
-  for (const { x, y } of copies([{ ...copy.p, x: drag.x, y: drag.y }], { [copy.p.m]: copy.m })) {
-    g.drawImage(one, x * k - half, y * k - half);
+  const list = group.map(p => ({ ...p, x: wrap(p.x + drag.dx), y: wrap(p.y + drag.dy, tileH()), s: p.s * drag.grow, rot: (p.rot || 0) + drag.turn }));
+  for (const c of copies(list, { [copy.p.m]: copy.m })) {
+    const { x, y } = c;
+    if (knob) drawCopy(g, k, c, true); else g.drawImage(one, x * k - half, y * k - half);
     g.save();                   // a thin frame shows what is held
-    g.translate(x * k, y * k); g.rotate((copy.p.rot || 0) * Math.PI / 180);
+    g.translate(x * k, y * k); g.rotate((c.p.rot || 0) * Math.PI / 180);
     g.strokeStyle = '#F9618F'; g.lineWidth = 2 * px / tilePx(); g.setLineDash([g.lineWidth * 3, g.lineWidth * 2]);
-    g.strokeRect(-copy.w * k / 2, -copy.h * k / 2, copy.w * k, copy.h * k);
+    g.strokeRect(-c.w * k / 2, -c.h * k / 2, c.w * k, c.h * k);
     g.restore();
   }
   if (over) g.drawImage(over, 0, 0);
+  tileLive(tile, dpr);
+}
+function tileLive(tile, dpr) {
   const ctx = live.getContext('2d'), step = tilePx() * dpr, down = step * stretch();
   const left = view.x * dpr - step, up = view.y * dpr - down;
   ctx.clearRect(0, 0, live.width, live.height);
@@ -1653,12 +1792,24 @@ function drawDrag() {
 }
 function endDrag(keep) {
   if (!drag) return;
-  const { on, part, copy, x, y, moved } = drag, { layer, from } = part;
+  const { on, part, copy, dx: goX, dy: goY, grow, turn, moved } = drag, { layer, from } = part, { item } = copy.p;
   clearTimeout(drag.hold);
   drag = null;
+  if (keep && item !== undefined && S.layers.includes(layer)) {        // a click or a drag chooses the motif
+    if (S.L !== layer) toLayer(S.layers.indexOf(layer));
+    chosen = item;
+    showPick();
+  }
   if (!on) return;
   stage.classList.remove('moving');
   if (!keep || !moved || !S.layers.includes(layer)) { live.hidden = true; return; }
+  if (item !== undefined) {
+    const c = T / handCount(layer), far = tilePx() / T;
+    chosenAt = { x: chosenAt.x + goX * far, y: chosenAt.y + goY * far };
+    changeItem(it => ({ ...it, x: wrap(it.x + goX / c, 1), y: wrap(it.y + goY / stretch() / c, 1), s: it.s * grow, rot: (it.rot + turn) % 360 }));
+    return;
+  }
+  const x = wrap(copy.p.x + goX), y = wrap(copy.p.y + goY, tileH());
   const [dx, dy] = shiftOf(layer, from);         // the list keeps places without the layer's shift
   const top = Math.max(0, ...from.map(p => p.top || 0)) + 1;
   layer.own = { id: ++ownId, key: ownKey(layer), size: layer.size,
@@ -1668,20 +1819,30 @@ function endDrag(keep) {
   keepStep();                   // every drag is a step of its own
 }
 stage.addEventListener('pointerdown', e => {
-  if (!e.isPrimary || e.button || e.target.closest('.zoom') || !filled().length) return;
+  if (!e.isPrimary || e.button || e.target.closest('.zoom, .handbar') || !filled().length) return;
   endDrag(false);
   if (bgMode()) { if (shown) { picked = { id: e.pointerId }; pickAt(e); } return; }
-  const found = motifAt(e);
-  if (!found) return;
-  const { x, y } = found.copy;
-  drag = { ...found, id: e.pointerId, x0: e.clientX, y0: e.clientY, x, y, moved: false, touch: e.pointerType !== 'mouse' };
-  if (drag.touch) drag.hold = setTimeout(startDrag, HOLD);
+  const knob = e.target.closest('.knob'), found = knob ? chosenCopy() : motifAt(e);
+  if (!found) { if (chosen >= 0) { chosen = -1; showPick(); } return; }
+  if (document.activeElement.type === 'range') document.activeElement.blur();      // arrow keys go to the motif
+  const box = stage.getBoundingClientRect(), { item } = found.copy.p;
+  const mine = item !== undefined && item === chosen && found.part.layer === S.L;
+  drag = { ...found, id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, grow: 1, turn: 0, moved: false, touch: e.pointerType !== 'mouse' };
+  if (knob) {
+    const b = $('pickbox').getBoundingClientRect();
+    Object.assign(drag, { knob: knob.dataset.knob, cx: b.left + b.width / 2, cy: b.top + b.height / 2 });
+  } else if (item !== undefined) chosenAt = { x: e.clientX - box.left - stage.clientLeft, y: e.clientY - box.top - stage.clientTop };
+  if (knob || drag.touch && mine) {       // the chosen motif moves at once, without holding
+    e.preventDefault();
+    stage.setPointerCapture(e.pointerId);
+    startDrag();
+  } else if (drag.touch) drag.hold = setTimeout(startDrag, HOLD);
   else e.preventDefault();
 });
 stage.addEventListener('pointermove', e => {
   if (picked) { if (e.pointerId === picked.id) pickAt(e); return; }
   if (!drag) {
-    if (e.pointerType === 'mouse') stage.classList.toggle('grab', !e.target.closest('.zoom') && filled().length > 0 && !!motifAt(e));
+    if (e.pointerType === 'mouse') stage.classList.toggle('grab', !e.target.closest('.zoom, .handbar') && filled().length > 0 && !!motifAt(e));
     return;
   }
   if (e.pointerId !== drag.id) return;
@@ -1693,7 +1854,8 @@ stage.addEventListener('pointermove', e => {
     startDrag();
   }
   if (Math.hypot(dx, dy) >= 3) drag.moved = true;
-  drag.x = wrap(drag.copy.x + dx * T / tilePx()); drag.y = wrap(drag.copy.y + dy * T / tilePx(), tileH());
+  if (drag.knob) turnOrGrow(e);
+  else { drag.dx = dx * T / tilePx(); drag.dy = dy * T / tilePx(); }
   if (!frame) frame = requestAnimationFrame(drawDrag);
 });
 stage.addEventListener('pointerup', e => { if (picked && e.pointerId === picked.id) endPick(true); if (drag && e.pointerId === drag.id) endDrag(true); });
@@ -1725,7 +1887,118 @@ stage.addEventListener('touchmove', e => {
 ['touchend', 'touchcancel'].forEach(t => stage.addEventListener(t, () => { pinch = null; }));
 stage.addEventListener('gesturestart', e => { if (filled().length) e.preventDefault(); });
 stage.addEventListener('contextmenu', e => { if (picked || drag && drag.touch) e.preventDefault(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { endDrag(false); chosen = -1; showPick(); } });
+
+/* ---------- building by hand ----------
+   `chosen` is the item of the current layer that has the frame and the buttons. It is in the pattern many
+   times; the frame stands on the repeat nearest to chosenAt, the place where it was clicked. */
+let chosen = -1, chosenAt = null;
+const chosenItem = () => S.layout === 'hand' && S.L.hand && S.L.hand.list[chosen];
+const chosenCopy = () => {
+  const part = getScene().find(q => q.layer === S.L), copy = part && part.copies.find(c => c.p.item === chosen);
+  return copy && { part, copy };
+};
+function showPick() {
+  const it = chosenItem(), has = S.motifs.length > 0, by = tilePx() / T;
+  if (!it) chosen = -1;
+  const found = it && filled().length ? chosenCopy() : null;
+  $('cellbox').hidden = S.layout !== 'hand' || !has;
+  $('pickbox').hidden = $('handbar').hidden = !found;
+  stage.classList.toggle('picked', !!found);
+  // the repeat of the point x, y (in the tile) nearest to a point of the stage
+  const near = (x, y, to) => {
+    const px = tilePx(), py = px * stretch(), at = (v, side, want) => v + Math.round((want - v) / side) * side;
+    return [at(view.x + x * by, px, to.x), at(view.y + y * by, py, to.y)];
+  };
+  const mid = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+  const closest = (points, to) => points.map(([x, y]) => near(x, y, to)).sort((a, b) => Math.hypot(a[0] - to.x, a[1] - to.y) - Math.hypot(b[0] - to.x, b[1] - to.y))[0];
+  if (!$('cellbox').hidden) {
+    const n = handCount(S.L), c = T / n, [sx, sy] = shiftOf(S.L, places(S.L)), { drop } = S.L.hand || {}, cells = [];
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++)
+      cells.push([(k + .5 + (drop === 'brick' ? r % 2 / 2 : 0)) * c + sx, ((r + .5 + (drop === 'half' ? k % 2 / 2 : 0)) * c + sy) * stretch()]);
+    const [x, y] = closest(cells, mid), w = c * by, h = w * stretch();
+    Object.assign($('cellbox').style, { left: x - w / 2 + 'px', top: y - h / 2 + 'px', width: w + 'px', height: h + 'px' });
+  }
+  if (!found) return;
+  const inside = (v, side) => Math.max(0, Math.min(side, v));
+  chosenAt = chosenAt ? { x: inside(chosenAt.x, stage.clientWidth), y: inside(chosenAt.y, stage.clientHeight) } : mid;
+  const { p, w, h } = found.copy, [x, y] = closest(found.part.list.filter(q => q.item === chosen).map(q => [q.x, q.y]), chosenAt);
+  const W = Math.max(36, w * by), H = Math.max(36, h * by);        // room between the knobs of a tiny motif
+  Object.assign($('pickbox').style, { left: x - W / 2 + 'px', top: y - H / 2 + 'px', width: W + 'px', height: H + 'px', transform: `rotate(${p.rot || 0}deg)` });
+}
+function turnOrGrow(e) {
+  const { knob, cx, cy, x0, y0, copy, part } = drag;
+  if (knob === 'size') {
+    const s = part.layer.hand.list[copy.p.item].s, by = Math.hypot(e.clientX - cx, e.clientY - cy) / Math.max(1, Math.hypot(x0 - cx, y0 - cy));
+    drag.grow = Math.max(.05, Math.min(1.4, s * by)) / s;
+    return;
+  }
+  const rot = copy.p.rot || 0, to = rot + (Math.atan2(e.clientY - cy, e.clientX - cx) - Math.atan2(y0 - cy, x0 - cx)) * 180 / Math.PI;
+  const straight = Math.round(to / 45) * 45;
+  drag.turn = (Math.abs(to - straight) < 4 ? straight : Math.round(to)) - rot;      // sticks a little to the straight angles
+}
+function changeItem(f) {
+  setHand(S.L, { list: S.L.hand.list.map((it, i) => i === chosen ? f(it) : it) });
+  render();
+  keepStep();
+}
+function handDo(what) {
+  const it = chosenItem();
+  if (!it) return;
+  const list = [...S.L.hand.list];
+  if (what === 'flip') return changeItem(q => ({ ...q, fx: !q.fx, rot: -q.rot }));
+  if (what === 'copy') {
+    addByHand(S.L, it.m);
+    const { x, y } = S.L.hand.list[chosen];
+    chosenAt = null;
+    return changeItem(() => ({ ...it, x, y }));
+  }
+  list.splice(chosen, 1);
+  if (what === 'del') chosen = -1;
+  else {
+    chosen = Math.max(0, Math.min(list.length, chosen + (what === 'up' ? 1 : -1)));
+    list.splice(chosen, 0, it);
+  }
+  setHand(S.L, { list });
+  render();
+  keepStep();
+}
+$('handbar').onclick = e => { const b = e.target.closest('button'); if (b) handDo(b.dataset.do); };
+document.addEventListener('keydown', e => {
+  if (!chosenItem() || drag || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (go && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const by = (e.shiftKey ? 5 : .5) / 100;
+    changeItem(it => ({ ...it, x: wrap(it.x + go[0] * by, 1), y: wrap(it.y + go[1] * by, 1) }));
+  } else if (e.key === 'Delete' || e.key === 'Backspace') handDo('del');
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') handDo('copy');
+  else return;
+  e.preventDefault();
+});
+const DROPS = { full: ['Full drop: straight rows and columns', 'grid'], half: ['Half drop: every other column half a block lower', 'halfdrop'],
+                brick: ['Brick: every other row half a block aside', 'brick'] };
+function showHand() {           // under the By hand button: add a copy of a motif, and how the block repeats
+  const on = S.layout === 'hand', box = $('handrows'), drop = S.L.hand ? S.L.hand.drop : 'full';
+  box.hidden = !on;
+  if (!on) return;
+  const adds = S.motifs.map((m, i) => m.band ? '' : `<button data-add="${i}" title="Add a copy: ${escHtml(m.name)}" aria-label="Add a copy: ${escHtml(m.name)}"><img src="${m.url}" alt=""></button>`).join('');
+  box.innerHTML = (adds ? `<div class="row"><span>Add</span>${adds}</div>` : '')
+    + '<div class="row"><span>Repeat</span>' + Object.entries(DROPS).map(([id, [name, icon]]) =>
+      `<button data-drop="${id}" class="${id === drop ? 'on' : ''}" aria-pressed="${id === drop}" title="${name}" aria-label="${name}"><svg viewBox="0 0 48 36">${ICONS[icon]}</svg></button>`).join('') + '</div>';
+}
+$('handrows').onclick = e => {
+  const b = e.target.closest('button'), layer = S.L;
+  if (!b) return;
+  if (b.dataset.add) { addByHand(layer, +b.dataset.add); chosenAt = null; }
+  else {
+    const was = handCount(layer);
+    setHand(layer, { drop: b.dataset.drop });
+    layer.count = b.dataset.drop === 'full' ? (was === 2 ? 1 : was) : even(was);
+    showSliders();
+    zoomTo(tilePx() * layer.count / was, stage.clientWidth / 2, stage.clientHeight / 2);        // the block keeps its size on the screen
+  }
+  render();
+};
 
 /* ---------- undo and redo ----------
    render() runs after every change and calls remember(). A step is a copy of all the settings with
@@ -1745,7 +2018,7 @@ function snapshot() {
 }
 const motifIds = new WeakMap(); let motifCount = 0;
 const motifId = m => { if (!motifIds.has(m)) motifIds.set(m, ++motifCount); return motifIds.get(m); };
-const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.gap, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.dx, l.dy, l.own && l.own.id,
+const looks = s => JSON.stringify([s.bg, s.clear, s.blend, s.gap, s.layers.map(l => [l.layout, l.seed, l.size, l.count, l.dx, l.dy, l.own && l.own.id, l.hand && l.hand.id,
   l.motifs.map(({ m, copy }) => [motifId(m), copy.url, copy.flip || '', copy.scale, !!copy.upside, copy.angle || 0])])]);
 function remember() {
   if (!now) now = snapshot();
