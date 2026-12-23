@@ -454,7 +454,7 @@
 <div class="bgpanel" id="bgpanel" hidden>
   <div class="top"><b>Background</b><i id="bgnow"></i><span id="bgcode"></span><button class="btn" id="bgdone">Done</button></div>
   <p><svg viewBox="0 0 24 24"><path d="M4 20L5 16L13 8L16 11L8 19ZM12 7L17 12M14.500 6.500L17 4A2.100 2.100 0 0 1 20 7L17.500 9.500"/></svg>Touch the pattern to pick a colour</p>
-  <div class="swatches" id="swatches" role="group" aria-label="Colours from your motifs"></div>
+  <div class="swatches" id="swatches" role="group" aria-label="Backgrounds that suit your motifs"></div>
   <button class="fold" id="mix" aria-expanded="false">Custom colour <svg viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></svg></button>
   <div id="mixer" hidden>
     <label class="row"><span>Colour</span><input type="range" id="hue" min="0" max="359" step="any"></label>
@@ -464,7 +464,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v33 (23 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v34 (23 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -1901,7 +1901,7 @@ document.addEventListener('input', paintSliders);
 
 /* ---------- background colour on phones ----------
    The system colour picker covers the pattern there, so a panel of our own opens under it: a finger on the
-   pattern picks a colour with a magnifier, or take a colour of the motifs, or mix one with the sliders. */
+   pattern picks a colour with a magnifier, or take one of the suggested backgrounds, or mix one with the sliders. */
 const hex2 = v => Math.round(v).toString(16).padStart(2, '0');
 const toHex = c => '#' + [...c].slice(0, 3).map(hex2).join('');
 function toHsl(hex) {
@@ -1940,13 +1940,81 @@ function motifColours(noShapes = false, most = 6) {
   }
   return out.map(toHex);
 }
+// Backgrounds that suit the motifs, from light to dark. A motif's own colour swallows the parts painted in it, so
+// the hues come from the motifs (and the one opposite their main colour), but lightness and strength are chosen
+// so that every motif, its outer edge above all, stands out. A colour of the motifs that does so is offered as it is.
+const BG_TONES = [[95, .3], [87, .5], [74, .6], [50, .7], [32, .7], [19, .6]];    // lightness, share of the hue's strength
+function suggestBgs() {
+  const art = S.motifs.filter(m => !m.shape), arts = (art.length ? art : S.motifs).map(bgPixels).filter(l => l.length);
+  if (!arts.length) return [];
+  const own = motifColours().map(hex => ({ hex, lab: hexLab(hex) }));
+  const hues = own.map(o => ({ h: Math.atan2(o.lab[2], o.lab[1]), c: Math.hypot(o.lab[1], o.lab[2]) }));
+  const main = hues.find(o => o.c > 15);
+  if (main) hues.push({ h: main.h + Math.PI, c: Math.max(30, main.c * .6), other: true });
+  else hues.push(...[85, 20, 145, 250].map(h => ({ h: h * Math.PI / 180, c: 40 })));    // black or grey motifs: cream, blush, sage, blue
+  const out = [], near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const rate = (lab, bonus) => {
+    const seen = arts.map(l => standsOut(l, lab));
+    return Math.min(.8, .6 * Math.min(...seen) + .4 * seen.reduce((a, b) => a + b) / seen.length) + bonus;    // over .8 all are seen well
+  };
+  const all = own.map(o => ({ ...o, tone: BG_TONES.reduce((a, t, i) => Math.abs(t[0] - o.lab[0]) < Math.abs(BG_TONES[a][0] - o.lab[0]) ? i : a, 0), score: rate(o.lab, .1) }));
+  BG_TONES.forEach(([l, k], tone) => hues.forEach(({ h, c, other }) => {
+    const hex = lchHex(l, Math.min(c * k, l > 90 ? 10 : 40), h), lab = hexLab(hex);
+    all.push({ hex, lab, tone, other, score: rate(lab, (l < 80 && Math.hypot(lab[1], lab[2]) < 15 ? -.15 : 0) - (other ? .06 : 0)) });
+  }));
+  all.sort((a, b) => b.score - a.score);
+  // the best of each tone, in a hue not taken yet if there is one, then the best of the rest
+  const good = all.filter(a => a.score > .65), fresh = (a, gap) => out.every(o => near(o.lab, a.lab) > gap && !(o.other && a.other));
+  const hueGap = a => Math.min(...out.map(o => Math.hypot(a.lab[1] - o.lab[1], a.lab[2] - o.lab[2])), 30) / 30;
+  const take = list => { const best = list.reduce((a, b) => !a || b.score + .15 * hueGap(b) > a.score + .15 * hueGap(a) ? b : a, null); if (best) out.push(best); return best; };
+  BG_TONES.forEach((_, tone) => take(good.filter(a => a.tone === tone && fresh(a, 16))));
+  while (out.length < 6 && take(good.filter(a => fresh(a, 12))));
+  while (out.length < 3 && take(all.filter(a => fresh(a, 12))));       // motifs both light and dark: the least bad ones
+  return out.sort((a, b) => b.lab[0] - a.lab[0]).map(o => o.hex);
+}
+// The colours of a motif in Lab; those on its outer edge, which touch the background, count four times.
+function bgPixels(m) {
+  const cv = document.createElement('canvas'), N = 64, g = cv.getContext('2d', { willReadFrequently: true });
+  cv.width = cv.height = N;
+  const [w, h] = fit(m, N - 2), out = [];
+  g.drawImage(m.img, 1, 1, w, h);
+  const d = g.getImageData(0, 0, N, N).data, solid = i => d[i * 4 + 3] > 127;
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    const i = y * N + x;
+    if (!solid(i)) continue;
+    const edge = !solid(i - 1) || !solid(i + 1) || !solid(i - N) || !solid(i + N);
+    out.push([...toLab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]), edge ? 4 : 1]);
+  }
+  return out;
+}
+// 0..1: how well these colours are seen on the background; light against dark tells more than hue, and a colour
+// almost like the background is lost: a stem or an outline in it would vanish
+function standsOut(pixels, [l, a, b]) {
+  let sum = 0, lost = 0, edge = 0, n = 0;
+  for (const p of pixels) {
+    const seen = clip((Math.hypot(p[0] - l, (p[1] - a) / 2, (p[2] - b) / 2) - 10) / 30, 1);
+    sum += p[3] * seen; n += p[3];
+    if (p[3] > 1) { edge++; if (seen < .1) lost++; }
+  }
+  return sum / n - 2 * Math.max(0, lost / edge - .15);
+}
+const hexLab = hex => toLab(...[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+function lchHex(l, c, h) {      // a colour the screen cannot show is made weaker until it can
+  for (; ; c -= 1) {
+    const y = (l + 16) / 116, f = [y + Math.max(0, c) * Math.cos(h) / 500, y, y - Math.max(0, c) * Math.sin(h) / 200];
+    const [X, Y, Z] = f.map((t, i) => [.95047, 1, 1.08883][i] * (t > 6 / 29 ? t ** 3 : (t - 4 / 29) * 108 / 841));
+    const rgb = [3.2406 * X - 1.5372 * Y - .4986 * Z, -.9689 * X + 1.8758 * Y + .0415 * Z, .0557 * X - .2040 * Y + 1.0570 * Z];
+    if (c > 0 && rgb.some(v => v < 0 || v > 1)) continue;
+    return toHex(rgb.map(v => 255 * Math.max(0, Math.min(1, v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055))));
+  }
+}
 const bgMode = () => !$('bgpanel').hidden;
 function showMix() { [$('hue').value, $('sat').value, $('lum').value] = toHsl($('bg').value); paintSliders(); }
 function setBg(hex) { $('bg').value = hex; $('clear').checked = false; newBg(); }
 let pageY = 0;
 $('bgopen').onclick = () => {
   pageY = window.scrollY;
-  $('swatches').innerHTML = motifColours().map(c => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
+  $('swatches').innerHTML = suggestBgs().map(c => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
   $('bgpanel').hidden = false;
   showBg(); showMix();
   document.body.classList.toggle('bgmode', filled());       // no motifs yet: only the panel
