@@ -464,7 +464,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v32 (23 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v33 (23 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -2648,6 +2648,11 @@ function checkMagic() {
 }
 document.querySelectorAll('.magic').forEach(b => { b.onclick = runMagic; });
 $('magicclose').onclick = () => { magic = null; showMagic(); };
+$('variants').addEventListener('wheel', e => {      // a mouse wheel goes along the row
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  $('variants').scrollLeft += e.deltaMode ? e.deltaY * 30 : e.deltaY;
+  e.preventDefault();
+}, { passive: false });
 $('variants').onclick = e => {
   const b = e.target.closest('button');
   if (!b) return;
