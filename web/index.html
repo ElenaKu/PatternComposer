@@ -468,7 +468,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v35 (26 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v36 (26 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -905,13 +905,59 @@ function drawTile(ctx, px, list, motifs, bg, clear = true, quick = false) {
   for (const c of copies(list, motifs)) drawCopy(ctx, k, c, quick);
   ctx.restore();
 }
+/* An SVG drawn as separate colour areas that only touch: the browser smooths the edge of each area on its
+   own, so the line where two meet is left partly see-through and the background shows there as a row of
+   pale pixels. Such a pixel has solid paint on two opposite sides, close by; it becomes solid too (its
+   colour is already the mix of the two areas). The outline and wide see-through paint stay as they are. */
+function closeSeams(g, W, H) {
+  const im = g.getImageData(0, 0, W, H), d = im.data, a = new Uint8Array(W * H), SOLID = 235;
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+  let found = false;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const v = a[i];
+    if (v <= 64 || v === 255) continue;
+    const at = (dx, dy) => x + dx >= 0 && x + dx < W && y + dy >= 0 && y + dy < H && a[i + dy * W + dx] >= SOLID;
+    const side = (dx, dy) => at(dx, dy) || at(2 * dx, 2 * dy);
+    if (!(side(1, 0) && side(-1, 0) || side(0, 1) && side(0, -1) || side(1, 1) && side(-1, -1) || side(1, -1) && side(-1, 1))) continue;
+    d[i * 4 + 3] = v >= 160 ? 255 : Math.round(64 + (v - 64) * 191 / 96);      // a fainter pixel may be the end of a real gap: no sudden step
+    found = true;
+  }
+  if (found) g.putImageData(im, 0, 0);
+}
+/* The exact drawing of an SVG copy, for the PNG: the copy is drawn as a vector on a sheet of its own, at its
+   final size, angle and place, the seams are closed there, and the sheet is laid on the tile pixel to pixel.
+   Copies that differ by whole pixels share the sheet. ctx is already moved and turned to the copy. */
+let sheetKey = null, sheet = null;
+function dropSheet() { if (sheet) sheet.width = sheet.height = 0; sheet = sheetKey = null; }
+function drawClosed(ctx, m, w, h) {
+  const t = ctx.getTransform(), PAD = 4;
+  const rx = (Math.abs(t.a) * w + Math.abs(t.c) * h) / 2, ry = (Math.abs(t.b) * w + Math.abs(t.d) * h) / 2;
+  const x0 = Math.max(-PAD, Math.floor(t.e - rx) - 1), x1 = Math.min(ctx.canvas.width + PAD, Math.ceil(t.e + rx) + 1);
+  const y0 = Math.max(-PAD, Math.floor(t.f - ry) - 1), y1 = Math.min(ctx.canvas.height + PAD, Math.ceil(t.f + ry) + 1);
+  const W = x1 - x0, H = y1 - y0;
+  if (W <= 0 || H <= 0) return;
+  const key = [m.url, W, H, ...[w, h, t.a, t.b, t.c, t.d, t.e - x0, t.f - y0].map(v => v.toFixed(3))].join();
+  if (key !== sheetKey) {
+    dropSheet();
+    sheet = document.createElement('canvas'); sheet.width = W; sheet.height = H;
+    const g = sheet.getContext('2d', { willReadFrequently: true });
+    g.setTransform(t.a, t.b, t.c, t.d, t.e - x0, t.f - y0);
+    g.drawImage(m.img, -w / 2, -h / 2, w, h);
+    closeSeams(g, W, H);
+    sheetKey = key;
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(sheet, x0, y0);
+}
 // Quick drawing, for the screen only: an SVG motif is turned into a bitmap once, not once per copy.
 function bitmapOf(m, size) {
   const want = Math.ceil(size * 1.5 / 64) * 64;
   if (m.bitImg !== m.img || m.bitSize < want || m.bitSize > want * 2) {
     const [w, h] = fit(m, want), cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(w)); cv.height = Math.max(1, Math.round(h));
-    cv.getContext('2d').drawImage(m.img, 0, 0, cv.width, cv.height);
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(m.img, 0, 0, cv.width, cv.height);
+    closeSeams(g, cv.width, cv.height);
     m.bit = cv; m.bitImg = m.img; m.bitSize = want;
   }
   return m.bit;
@@ -922,7 +968,9 @@ function drawCopy(ctx, k, { p, m, w, h, x, y }, quick) {
   ctx.translate(x * k, y * k);
   if (p.rot) ctx.rotate(p.rot * Math.PI / 180);
   ctx.scale(p.fx ? -1 : 1, p.fy ? -1 : 1);
-  ctx.drawImage(quick && pic === m.img && m.kind === 'svg' && !m.band ? bitmapOf(m, Math.max(w, h) * k) : pic, -w * k / 2, -h * k / 2, w * k, h * k);
+  const vector = pic === m.img && m.kind === 'svg' && !m.band;
+  if (vector && !quick) drawClosed(ctx, m, w * k, h * k);
+  else ctx.drawImage(vector ? bitmapOf(m, Math.max(w, h) * k) : pic, -w * k / 2, -h * k / 2, w * k, h * k);
   ctx.restore();
 }
 
@@ -940,6 +988,7 @@ function blended(m) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.drawImage(m.kind === 'svg' ? m.img : (m.canvas || m.img), 0, 0, W, H);
+  if (m.kind === 'svg' && !m.band) closeSeams(g, W, H);
   const im = g.getImageData(0, 0, W, H), d = im.data;
   for (let i = 0; i < d.length; i += 4) {
     if (!d[i + 3]) continue;
@@ -2782,6 +2831,7 @@ async function drawPng(px) {
   const cv = document.createElement('canvas');      // px is the longer side
   cv.width = Math.round(px / Math.max(1, stretch())); cv.height = Math.min(px, tilePy(cv.width));
   drawAll(cv.getContext('2d'), cv.width);
+  dropSheet();
   return new Promise(ok => cv.toBlob(b => { cv.width = cv.height = 0; ok(b); }, 'image/png'));
 }
 async function savePng(px) { save(await drawPng(px), fileName('png')); hit('png'); }
