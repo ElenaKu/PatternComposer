@@ -272,6 +272,9 @@
   .swatches { display: flex; justify-content: space-between; gap: 6px; }
   .swatches button { width: 42px; height: 42px; border: var(--line); border-radius: 50%; padding: 0; cursor: pointer; }
   .swatches button.on { box-shadow: 0 0 0 3px var(--brand); }
+  .c4 .swatches { justify-content: flex-start; }
+  .c4 .swatches button { flex: 0 1 31px; width: auto; min-width: 0; height: auto; aspect-ratio: 1; }
+  @media (hover: none) { .c4 .swatches { display: none; } }       /* there they are in the panel */
   .fold { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 42px; margin-top: 4px; border: 0; background: none; padding: 0; font-weight: 700; cursor: pointer; }
   .fold[aria-expanded=true] svg { transform: rotate(90deg); }
   .bgpanel .check { min-height: 36px; }
@@ -407,6 +410,7 @@
     </section>
     <section class="c4">
       <h2>Background</h2>
+      <div class="swatches only" id="bgs" role="group" aria-label="Backgrounds that suit your motifs"></div>
       <div class="row bgrow"><span>Colour</span><input type="color" id="bg" value="#fff3ba" aria-label="Background colour"><button id="bgopen" aria-label="Background colour"></button>
         <input type="text" id="bghex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background colour code"></div>
       <label class="check only" title="No background: a transparent PNG or SVG"><input type="checkbox" id="clear"> Transparent background</label>
@@ -464,7 +468,7 @@
   <label class="check"><input type="checkbox" id="clear2"> Transparent background</label>
 </div>
 <canvas class="loupe" id="loupe" hidden></canvas>
-<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v34 (23 Dec)</footer>
+<footer>Your motifs are not uploaded anywhere. You must have the rights to the motifs you use. · <a href="/about">About</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · v35 (26 Dec)</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -970,6 +974,7 @@ function render() {
   showPick();
   paintGroups();
   checkMagic();
+  showBgs();
   if (!has) { $('live').hidden = true; stage.style.backgroundImage = ''; stage.style.backgroundColor = ''; return; }
   const cv = document.createElement('canvas'); cv.width = 1200; cv.height = tilePy(1200);
   drawAll(cv.getContext('2d'), 1200, true, null);
@@ -1877,7 +1882,21 @@ function newBg() { showBg(); paintBg(); paintGroups(); remember(); if (picking) 
 function showBg() { $('bghex').value = $('bg').value.toUpperCase(); 
   $('bgopen').style.background = $('bgnow').style.background = $('bg').value; $('bgcode').textContent = $('bghex').value;
   $('clear2').checked = $('clear').checked;
-  for (const b of $('swatches').children) b.classList.toggle('on', b.dataset.c === $('bg').value && !$('clear').checked);
+  for (const b of document.querySelectorAll('.swatches button')) {
+    const on = b.dataset.c === $('bg').value && !$('clear').checked;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
+}
+// the suggested backgrounds, in the Background block and in the phone panel; worked out again only when the motifs change
+let bgsFor = null;
+function showBgs() {
+  const now = S.motifs.map(m => m.img);
+  if (bgsFor && now.length === bgsFor.length && now.every((img, i) => img === bgsFor[i])) return;
+  bgsFor = now;
+  $('swatches').innerHTML = $('bgs').innerHTML =
+    suggestBgs().map(c => `<button data-c="${c}" style="background:${c}" title="${c.toUpperCase()}" aria-label="${c}"></button>`).join('');
+  showBg();
 }
 $('bghex').onchange = () => {
   const h = $('bghex').value.trim().replace(/^#?/, '#');
@@ -2014,7 +2033,7 @@ function setBg(hex) { $('bg').value = hex; $('clear').checked = false; newBg(); 
 let pageY = 0;
 $('bgopen').onclick = () => {
   pageY = window.scrollY;
-  $('swatches').innerHTML = suggestBgs().map(c => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
+  showBgs();
   $('bgpanel').hidden = false;
   showBg(); showMix();
   document.body.classList.toggle('bgmode', filled());       // no motifs yet: only the panel
@@ -2033,7 +2052,7 @@ $('bgdone').onclick = () => {
   window.scrollTo(0, pageY);
   zoom();
 };
-$('swatches').onclick = e => { const c = e.target.dataset.c; if (c) { setBg(c); showMix(); } };
+$('swatches').onclick = $('bgs').onclick = e => { const c = e.target.dataset.c; if (c) { setBg(c); showMix(); } };
 ['hue', 'sat', 'lum'].forEach(id => $(id).oninput = () => setBg(fromHsl(+$('hue').value, +$('sat').value, +$('lum').value)));
 
 let picked = null;              // the finger that picks: { id, hex }
